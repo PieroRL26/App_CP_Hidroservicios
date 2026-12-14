@@ -1,0 +1,16 @@
+services:
+  acqua-erp:
+    build: .
+    container_name: acqua-erp
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:8000:8000"
+    environment:
+      - ERP_DB_PATH=/app/data/erp_acqua.db
+      - ERP_AUTO_SEED=1
+    volumes:
+      - ./data:/app/data
+      - ./uploads:/app/uploads
+      - ./static/promos:/app/static/promos
+      - ./backups:/app/backups
+    mem_limit: 512m

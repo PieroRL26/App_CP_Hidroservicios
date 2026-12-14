@@ -10,6 +10,8 @@ venv/
 _legacy_v1/
 backups/
 uploads/
+data/
+*.desktop
 static/promos/*
 !static/promos/.gitkeep
 *.log

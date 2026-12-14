@@ -468,7 +468,7 @@ def init_db(db_path: Path | None = None) -> None:
     from models import ITEMS_DEFAULT, TARIFAS_DEFAULT
     import security
 
-    for d in (PROMOS_DIR, DOCS_DIR, BACKUPS_DIR):
+    for d in (PROMOS_DIR, DOCS_DIR, BACKUPS_DIR, Path(db_path or DB_PATH).parent):
         d.mkdir(parents=True, exist_ok=True)
 
     with db_session(db_path) as conn:
