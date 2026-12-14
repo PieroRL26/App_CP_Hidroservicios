@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- 1. CRÉDITOS, PRÉSTAMOS Y TABLAS DE AMORTIZACIÓN -->
+<section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="text-sm font-bold text-slate-900">1. Créditos, Préstamos e Inversión (Amortización Francesa en Flujo de Caja)</h2>
+      <p class="text-xs text-slate-500">Los desembolsos suman en Flujo de Caja y las cuotas pagadas descuentan caja sin alterar IGV ni Renta.</p>
+    </div>
+    <span class="badge badge-warning badge-outline text-xs font-bold">Deuda Capital Vigente: S/ {{ "{:,.2f}".format(deuda_total) }}</span>
+  </div>
+
+  <form method="post" action="/finanzas/prestamos" class="grid grid-cols-2 md:grid-cols-7 gap-2 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
+    <input type="text" name="nombre" placeholder="Nombre crédito" required class="md:col-span-2 input input-bordered input-xs bg-white" />
+    <select name="tipo" class="select select-bordered select-xs bg-white"><option value="BANCARIO">BANCARIO</option><option value="PERSONAL">PERSONAL</option><option value="LEASING">LEASING</option></select>
+    <input type="text" name="entidad" placeholder="Banco / Acreedor" class="input input-bordered input-xs bg-white" />
+    <input type="date" name="fecha_desembolso" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
+    <input type="number" step="0.01" name="monto" placeholder="Capital S/" required class="input input-bordered input-xs bg-white" />
+    <div class="flex gap-1">
+      <input type="number" step="0.1" name="tasa_anual" value="18.0" placeholder="% TEA" class="input input-bordered input-xs w-1/2 bg-white" />
+      <input type="number" min="1" name="plazo_meses" value="12" placeholder="Meses" class="input input-bordered input-xs w-1/2 bg-white" />
+    </div>
+    <input type="text" name="observaciones" placeholder="Observaciones..." class="col-span-full md:col-span-5 input input-bordered input-xs bg-white" />
+    <button type="submit" class="col-span-full md:col-span-2 btn btn-primary btn-xs text-white">Crear Préstamo y Cronograma</button>
+  </form>
+
+  {% for p in prestamos %}
+  <details class="border border-slate-200 rounded-xl p-3" {{ 'open' if loop.first else '' }}>
+    <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+      <span>🏦 {{ p.nombre }} ({{ p.tipo }} · {{ p.entidad }}) · Desembolso: {{ p.fecha_desembolso }} · Capital: S/ {{ "{:,.2f}".format(p.monto) }} · TEA {{ p.tasa_anual }}%</span>
+      <span class="space-x-2">
+        <span class="badge badge-xs {{ 'badge-success text-white' if p.estado=='CANCELADO' else 'badge-info text-white' }}">{{ p.estado }}</span>
+        <span class="text-amber-700">Saldo: S/ {{ "{:,.2f}".format(p.saldo_capital) }}</span>
+      </span>
+    </summary>
+    <div class="mt-3 overflow-x-auto">
+      <table class="table table-xs w-full">
+        <thead><tr class="text-slate-500"><th>#</th><th>Vencimiento</th><th>Saldo Ini.</th><th>Amortización</th><th>Interés</th><th>Cuota Total</th><th>Saldo Fin.</th><th>Estado / Acción</th></tr></thead>
+        <tbody class="tabular-nums">
+          {% for q in p.cuotas %}
+          <tr class="{{ 'bg-emerald-50/50' if q.estado=='PAGADA' else '' }}">
+            <td>{{ q.nro_cuota }}</td><td>{{ q.fecha_vencimiento }}</td>
+            <td>S/ {{ "%.2f"|format(q.saldo_inicial) }}</td><td>S/ {{ "%.2f"|format(q.amortizacion) }}</td>
+            <td>S/ {{ "%.2f"|format(q.interes) }}</td><td class="font-bold">S/ {{ "%.2f"|format(q.cuota_total) }}</td>
+            <td>S/ {{ "%.2f"|format(q.saldo_final) }}</td>
+            <td>
+              {% if q.estado == 'PAGADA' %}
+              <span class="text-emerald-700 font-semibold">✅ Pagada ({{ q.fecha_pago }})</span>
+              {% else %}
+              <form method="post" action="/finanzas/prestamos/cuota/{{ q.id }}/pagar" class="flex gap-1 items-center">
+                <input type="date" name="fecha_pago" value="{{ hoy }}" class="input input-bordered input-xs bg-white" />
+                <input type="hidden" name="medio_pago" value="TRANSFERENCIA" />
+                <button type="submit" class="btn btn-success btn-xs text-white">Pagar</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <form method="post" action="/finanzas/prestamos/{{ p.id }}/eliminar" class="mt-2 text-right" onsubmit="return confirm('¿Eliminar préstamo y cronograma?')">
+        <button type="submit" class="btn btn-xs btn-ghost text-red-600">Eliminar Préstamo</button>
+      </form>
+    </div>
+  </details>
+  {% endfor %}
+</section>
+
+<!-- 2. GASTOS DE PERSONAL + 3. ARCHIVO DIGITAL -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+  <!-- Gastos de Personal -->
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+    <div class="flex justify-between items-center">
+      <h2 class="text-sm font-bold text-slate-900">2. Gastos de Personal (Salarios y Bonos)</h2>
+      <span class="text-xs font-bold text-sky-700">Total: S/ {{ "{:,.2f}".format(total_personal) }}</span>
+    </div>
+    <form method="post" action="/finanzas/personal" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+      <input type="date" name="fecha_pago" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
+      <input type="month" name="periodo" value="{{ hoy[:7] }}" required class="input input-bordered input-xs bg-white" />
+      <select name="centro_costo" class="select select-bordered select-xs bg-white">
+        <option value="PLANTA_COGS">Planta (COGS)</option><option value="ADMIN_VENTAS_OPEX">Admin / Ventas (OPEX)</option>
+      </select>
+      <input type="text" name="empleado" placeholder="Nombre trabajador" required class="sm:col-span-2 input input-bordered input-xs bg-white" />
+      <input type="text" name="cargo" placeholder="Cargo" class="input input-bordered input-xs bg-white" />
+      <input type="number" step="0.01" name="monto_base" placeholder="Sueldo Base S/" required class="input input-bordered input-xs bg-white" />
+      <input type="number" step="0.01" name="bonificacion" value="0" placeholder="Bono S/" class="input input-bordered input-xs bg-white" />
+      <input type="number" step="0.01" name="descuento" value="0" placeholder="Desc. S/" class="input input-bordered input-xs bg-white" />
+      <button type="submit" class="col-span-full btn btn-primary btn-xs text-white">Registrar Pago Personal (enlaza a Compras/PLA)</button>
+    </form>
+
+    <div class="overflow-x-auto">
+      <table class="table table-xs w-full">
+        <thead><tr class="text-slate-500"><th>Fecha</th><th>Empleado</th><th>Centro</th><th>Base+Bono</th><th>Neto</th><th></th></tr></thead>
+        <tbody>
+          {% for pl in personal %}
+          <tr>
+            <td>{{ pl.fecha_pago }}</td>
+            <td><div class="font-semibold">{{ pl.empleado }}</div><div class="text-[10px] text-slate-400">{{ pl.cargo }} · {{ pl.periodo }}</div></td>
+            <td><span class="badge badge-ghost badge-xs">{{ 'COGS' if pl.centro_costo=='PLANTA_COGS' else 'OPEX' }}</span></td>
+            <td>S/ {{ "%.2f"|format(pl.monto_base) }} + {{ "%.2f"|format(pl.bonificacion) }}</td>
+            <td class="font-bold">S/ {{ "%.2f"|format(pl.neto_pagar) }}</td>
+            <td><form method="post" action="/finanzas/personal/{{ pl.id }}/eliminar"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Archivo Digital -->
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+    <h2 class="text-sm font-bold text-slate-900">3. Archivo Digital (Facturas Proveedores y Certificados Sanitarios)</h2>
+    <form method="post" action="/finanzas/documentos" enctype="multipart/form-data" class="grid grid-cols-2 gap-2 text-xs">
+      <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
+      <select name="categoria" class="select select-bordered select-xs bg-white">
+        <option value="FACTURA_PROVEEDOR">Factura de Proveedor</option>
+        <option value="CERT_SANITARIO">Certificado Sanitario / Lab.</option>
+        <option value="CONTRATO">Contrato / Alquiler FV 1683</option>
+        <option value="OTRO">Otro Documento</option>
+      </select>
+      <input type="text" name="titulo" placeholder="Título del documento" required class="col-span-2 input input-bordered input-xs bg-white" />
+      <select name="compra_id" class="select select-bordered select-xs bg-white">
+        <option value="">-- Compra vinculada (opc.) --</option>
+        {% for c in compras %}<option value="{{ c.id }}">{{ c.fecha }} · {{ c.prov_nombre[:20] }} S/{{ "%.0f"|format(c.total) }}</option>{% endfor %}
+      </select>
+      <select name="lote_id" class="select select-bordered select-xs bg-white">
+        <option value="">-- Lote vinculado (opc.) --</option>
+        {% for l in lotes %}<option value="{{ l.id }}">{{ l.codigo }}</option>{% endfor %}
+      </select>
+      <input type="file" name="archivo" accept=".pdf,.png,.jpg,.jpeg,.webp" required class="col-span-2 file-input file-input-bordered file-input-xs bg-white" />
+      <button type="submit" class="col-span-2 btn btn-success btn-xs text-white">Archivar PDF / Imagen</button>
+    </form>
+
+    <div class="overflow-x-auto max-h-72 overflow-y-auto">
+      <table class="table table-xs w-full">
+        <thead><tr class="text-slate-500"><th>Fecha</th><th>Categoría</th><th>Título</th><th>Vínculo</th><th>Acciones</th></tr></thead>
+        <tbody>
+          {% for d in documentos %}
+          <tr>
+            <td>{{ d.fecha }}</td><td><span class="badge badge-ghost badge-xs">{{ d.categoria }}</span></td>
+            <td class="font-medium">{{ d.titulo }}</td>
+            <td class="text-[10px] text-slate-500">{{ d.lote_codigo or d.prov_nombre or 'General' }}</td>
+            <td class="whitespace-nowrap space-x-1">
+              <a href="/finanzas/documentos/{{ d.id }}/ver" target="_blank" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver</a>
+              <form method="post" action="/finanzas/documentos/{{ d.id }}/eliminar" class="inline"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="text-center text-slate-400 py-4">Sin documentos digitales cargados aún.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

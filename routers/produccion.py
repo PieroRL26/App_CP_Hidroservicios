@@ -1,0 +1,369 @@
+"""routers/produccion.py - Módulos 1 y 2: Producción 300 LPH, Inventario, Calidad e Inocuidad."""
+from __future__ import annotations
+
+from datetime import date
+from typing import Dict, Optional
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse
+
+import security
+from database import db_session, rows
+from models import (
+    LIMITES_MICRO,
+    LIMITES_VMA,
+    PARAMETROS_QC,
+    PUNTOS_MUESTREO,
+    LavadoIn,
+    LineaLote,
+    LoteIn,
+)
+from routers.deps import base_ctx, redir, require_module, templates, to_float
+from services import (
+    BusinessError,
+    actualizar_lote,
+    ajustar_inventario,
+    crear_lote,
+    descartar_lote,
+    eliminar_lote,
+    flota_disponible,
+    liberar_tras_reanalisis,
+    lotes_listado,
+    registrar_descarga,
+    registrar_micro,
+    registrar_qc,
+    siguiente_codigo_lote,
+    stock_producto_terminado,
+)
+
+router = APIRouter()
+
+
+def _build_lote_in(
+    fecha: str, hora_inicio: str, hora_fin: str, turno: str, operador: str,
+    agua_cruda_l: float, permeado_l: float,
+    qty_agua10: int, merma_agua10: int,
+    qty_bid20c: int, merma_bid20c: int,
+    qty_bid20r: int, merma_bid20r: int,
+    lav_recibidos: int, lav_aptos: int, lav_contaminados: int, lav_deformados: int,
+    lav_detergente: float, lav_sanitizante: float, lav_ppm: Optional[str], lav_min: Optional[str],
+    observaciones: str,
+) -> LoteIn:
+    lineas = [
+        LineaLote(producto="AGUA10", cantidad=qty_agua10, merma=merma_agua10),
+        LineaLote(producto="BID20C", cantidad=qty_bid20c, merma=merma_bid20c),
+        LineaLote(producto="BID20R", cantidad=qty_bid20r, merma=merma_bid20r),
+    ]
+    lav = None
+    if qty_bid20r + merma_bid20r > 0 or lav_recibidos > 0:
+        lav = LavadoIn(
+            recibidos=lav_recibidos, aptos=lav_aptos,
+            rechazados_contaminados=lav_contaminados, rechazados_deformados=lav_deformados,
+            detergente_l=lav_detergente, sanitizante_l=lav_sanitizante,
+            concentracion_ppm=to_float(lav_ppm), tiempo_contacto_min=to_float(lav_min),
+            responsable=operador,
+        )
+    return LoteIn(
+        fecha=fecha, hora_inicio=hora_inicio, hora_fin=hora_fin, turno=turno,
+        operador=operador, agua_cruda_l=agua_cruda_l, permeado_l=permeado_l,
+        observaciones=observaciones, lineas=lineas, lavado=lav,
+    )
+
+
+@router.get("/produccion", response_class=HTMLResponse)
+def produccion_page(request: Request):
+    with db_session() as conn:
+        user = require_module(request, conn, "produccion")
+        ctx = base_ctx(request, "produccion", "Producción 300 LPH, Lotes y Rotulado", conn, user)
+        hoy = date.today().isoformat()
+        lotes = lotes_listado(conn)
+        lav_map = {lv["lote_id"]: lv for lv in rows(conn.execute("SELECT * FROM lavados"))}
+        for l in lotes:
+            l["lavado"] = lav_map.get(l["id"])
+        ctx.update({
+            "lotes": lotes,
+            "stock_pt": stock_producto_terminado(conn),
+            "items": rows(conn.execute("SELECT * FROM items ORDER BY tipo, nombre")),
+            "next_code": siguiente_codigo_lote(conn, hoy),
+            "lavados": rows(conn.execute(
+                "SELECT lv.*, l.codigo FROM lavados lv JOIN lotes l ON l.id=lv.lote_id ORDER BY lv.id DESC LIMIT 30"
+            )),
+        })
+        return templates.TemplateResponse(request, "produccion.html", ctx)
+
+
+@router.post("/produccion/lotes")
+def post_lote_form(
+    request: Request,
+    fecha: str = Form(...), hora_inicio: str = Form(...), hora_fin: str = Form(...),
+    turno: str = Form("Mañana"), operador: str = Form(...),
+    agua_cruda_l: float = Form(...), permeado_l: float = Form(...),
+    qty_agua10: int = Form(0), merma_agua10: int = Form(0),
+    qty_bid20c: int = Form(0), merma_bid20c: int = Form(0),
+    qty_bid20r: int = Form(0), merma_bid20r: int = Form(0),
+    lav_recibidos: int = Form(0), lav_aptos: int = Form(0),
+    lav_contaminados: int = Form(0), lav_deformados: int = Form(0),
+    lav_detergente: float = Form(0.0), lav_sanitizante: float = Form(0.0),
+    lav_ppm: Optional[str] = Form(None), lav_min: Optional[str] = Form(None),
+    observaciones: str = Form(""),
+):
+    payload = _build_lote_in(
+        fecha, hora_inicio, hora_fin, turno, operador, agua_cruda_l, permeado_l,
+        qty_agua10, merma_agua10, qty_bid20c, merma_bid20c, qty_bid20r, merma_bid20r,
+        lav_recibidos, lav_aptos, lav_contaminados, lav_deformados,
+        lav_detergente, lav_sanitizante, lav_ppm, lav_min, observaciones,
+    )
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "produccion")
+            lid = crear_lote(conn, payload)
+            cod = conn.execute("SELECT codigo FROM lotes WHERE id=?", (lid,)).fetchone()[0]
+            security.log_audit(conn, user, "produccion", "CREAR", "lote", lid,
+                               f"Creó lote {cod} ({permeado_l:g} L permeado)")
+        return redir("/produccion", msg=f"Lote {cod} registrado. Pase a Calidad para liberar.")
+    except BusinessError as e:
+        return redir("/produccion", err=str(e))
+
+
+@router.post("/produccion/lotes/{lote_id}/editar")
+def post_editar_lote(
+    request: Request, lote_id: int,
+    fecha: str = Form(...), hora_inicio: str = Form(...), hora_fin: str = Form(...),
+    turno: str = Form("Mañana"), operador: str = Form(...),
+    agua_cruda_l: float = Form(...), permeado_l: float = Form(...),
+    qty_agua10: int = Form(0), merma_agua10: int = Form(0),
+    qty_bid20c: int = Form(0), merma_bid20c: int = Form(0),
+    qty_bid20r: int = Form(0), merma_bid20r: int = Form(0),
+    lav_recibidos: int = Form(0), lav_aptos: int = Form(0),
+    lav_contaminados: int = Form(0), lav_deformados: int = Form(0),
+    lav_detergente: float = Form(0.0), lav_sanitizante: float = Form(0.0),
+    lav_ppm: Optional[str] = Form(None), lav_min: Optional[str] = Form(None),
+    observaciones: str = Form(""),
+):
+    payload = _build_lote_in(
+        fecha, hora_inicio, hora_fin, turno, operador, agua_cruda_l, permeado_l,
+        qty_agua10, merma_agua10, qty_bid20c, merma_bid20c, qty_bid20r, merma_bid20r,
+        lav_recibidos, lav_aptos, lav_contaminados, lav_deformados,
+        lav_detergente, lav_sanitizante, lav_ppm, lav_min, observaciones,
+    )
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "produccion")
+            actualizar_lote(conn, lote_id, payload)
+            cod = conn.execute("SELECT codigo FROM lotes WHERE id=?", (lote_id,)).fetchone()[0]
+            security.log_audit(conn, user, "produccion", "EDITAR", "lote", lote_id,
+                               f"Editó lote {cod} (re-evaluación sanitaria activada)")
+        return redir("/produccion", msg=f"Lote {cod} actualizado y enviado a revalidación en Calidad.")
+    except BusinessError as e:
+        return redir("/produccion", err=str(e))
+
+
+@router.post("/produccion/lotes/{lote_id}/eliminar")
+def post_eliminar_lote(request: Request, lote_id: int):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "produccion")
+            row = conn.execute("SELECT codigo FROM lotes WHERE id=?", (lote_id,)).fetchone()
+            eliminar_lote(conn, lote_id)
+            security.log_audit(conn, user, "produccion", "ELIMINAR", "lote", lote_id,
+                               f"Eliminó lote {row['codigo'] if row else lote_id}")
+        return redir("/produccion", msg="Lote eliminado y stock de insumos revertido.")
+    except BusinessError as e:
+        return redir("/produccion", err=str(e))
+
+
+@router.get("/lote/{lote_id}/rotulo", response_class=HTMLResponse)
+def rotulo_page(request: Request, lote_id: int):
+    with db_session() as conn:
+        user = require_module(request, conn, "produccion")
+        lote = conn.execute("SELECT * FROM lotes WHERE id=?", (lote_id,)).fetchone()
+        if not lote:
+            raise HTTPException(404, "Lote no encontrado")
+        ctx = base_ctx(request, "produccion", f"Rótulo {lote['codigo']}", conn, user)
+        ctx["lote"] = dict(lote)
+        ctx["lineas"] = rows(conn.execute("SELECT * FROM lote_lineas WHERE lote_id=?", (lote_id,)))
+        return templates.TemplateResponse(request, "rotulo.html", ctx)
+
+
+@router.post("/api/lotes")
+def api_crear_lote(request: Request, payload: LoteIn):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "produccion")
+            lid = crear_lote(conn, payload)
+            security.log_audit(conn, user, "produccion", "CREAR", "lote", lid, f"API creó lote #{lid}")
+            return {"ok": True, "lote_id": lid}
+    except BusinessError as e:
+        raise HTTPException(400, str(e))
+
+
+# =============================================================================
+# INVENTARIO
+# =============================================================================
+@router.get("/inventario", response_class=HTMLResponse)
+def inventario_page(request: Request):
+    with db_session() as conn:
+        user = require_module(request, conn, "inventario")
+        ctx = base_ctx(request, "inventario", "Inventario de Insumos y Envases", conn, user)
+        ctx.update({
+            "items": rows(conn.execute("SELECT * FROM items ORDER BY tipo, nombre")),
+            "movimientos": rows(conn.execute(
+                "SELECT m.*, i.codigo, i.nombre, i.unidad FROM movimientos_inv m "
+                "JOIN items i ON i.id=m.item_id ORDER BY m.id DESC LIMIT 60"
+            )),
+            "activos_aux": rows(conn.execute(
+                "SELECT * FROM activos WHERE categoria IN ('PALETS','FLOTA_BIDONES','DISPENSADORES') ORDER BY id"
+            )),
+            "flota_bidon": flota_disponible(conn, "BIDON20"),
+            "flota_disp": flota_disponible(conn, "DISPENSADOR"),
+        })
+        return templates.TemplateResponse(request, "inventario.html", ctx)
+
+
+@router.post("/inventario/ajustar")
+def post_ajustar_inventario(
+    request: Request, item_id: int = Form(...), fecha: str = Form(...),
+    tipo: str = Form(...), cantidad: float = Form(...), motivo: str = Form(""),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "inventario")
+            ajustar_inventario(conn, item_id, fecha, cantidad, tipo, motivo)
+            security.log_audit(conn, user, "inventario", "AJUSTAR", "item", item_id,
+                               f"{tipo} de {cantidad} und ({motivo})")
+        return redir("/inventario", msg="Movimiento de inventario registrado.")
+    except BusinessError as e:
+        return redir("/inventario", err=str(e))
+
+
+# =============================================================================
+# MÓDULO 2: CALIDAD
+# =============================================================================
+@router.get("/calidad", response_class=HTMLResponse)
+def calidad_page(request: Request):
+    with db_session() as conn:
+        user = require_module(request, conn, "calidad")
+        lotes = lotes_listado(conn)
+        lecturas = rows(conn.execute(
+            "SELECT q.*, l.codigo FROM qc_lecturas q JOIN lotes l ON l.id=q.lote_id ORDER BY q.id DESC LIMIT 80"
+        ))
+        puntos_por_lote: Dict[int, Dict[str, Dict]] = {}
+        for q in lecturas:
+            puntos_por_lote.setdefault(q["lote_id"], {})[q["punto"]] = q
+        ctx = base_ctx(request, "calidad", "Control de Calidad e Inocuidad", conn, user)
+        ctx.update({
+            "lotes": lotes, "lecturas": lecturas, "puntos_por_lote": puntos_por_lote,
+            "micros": rows(conn.execute(
+                "SELECT m.*, l.codigo FROM micro_analisis m LEFT JOIN lotes l ON l.id=m.lote_id ORDER BY m.fecha DESC, m.id DESC"
+            )),
+            "descargas": rows(conn.execute(
+                "SELECT d.*, l.codigo FROM descargas d LEFT JOIN lotes l ON l.id=d.lote_id ORDER BY d.fecha DESC, d.id DESC"
+            )),
+            "PUNTOS_MUESTREO": PUNTOS_MUESTREO, "PARAMETROS_QC": PARAMETROS_QC,
+            "LIMITES_MICRO": LIMITES_MICRO, "LIMITES_VMA": LIMITES_VMA,
+        })
+        return templates.TemplateResponse(request, "calidad.html", ctx)
+
+
+@router.post("/calidad/lectura")
+def post_qc_lectura(
+    request: Request, lote_id: int = Form(...), punto: str = Form(...),
+    fecha: str = Form(...), hora: str = Form("10:00"),
+    ph: Optional[str] = Form(None), tds: Optional[str] = Form(None),
+    conductividad: Optional[str] = Form(None), dureza: Optional[str] = Form(None),
+    cloro: Optional[str] = Form(None), ozono: Optional[str] = Form(None),
+    turbiedad: Optional[str] = Form(None), analista: str = Form(""),
+):
+    valores = {
+        "ph": to_float(ph), "tds": to_float(tds), "conductividad": to_float(conductividad),
+        "dureza": to_float(dureza), "cloro": to_float(cloro), "ozono": to_float(ozono),
+        "turbiedad": to_float(turbiedad),
+    }
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "calidad")
+            res = registrar_qc(conn, lote_id, punto, fecha, hora, valores, analista)
+            security.log_audit(conn, user, "calidad", "CREAR", "qc_lectura", lote_id,
+                               f"Muestra {punto} -> {res['estado_lote']}")
+        if res["conforme"]:
+            return redir("/calidad", msg=f"Muestra conforme ({PUNTOS_MUESTREO[punto]['nombre']}). Estado del lote: {res['estado_lote']}.")
+        return redir("/calidad", err=f"LOTE EN CUARENTENA: {', '.join(res['desviaciones'])}")
+    except BusinessError as e:
+        return redir("/calidad", err=str(e))
+
+
+@router.post("/calidad/liberar/{lote_id}")
+def post_liberar_lote(request: Request, lote_id: int, responsable: str = Form(...), justificacion: str = Form(...)):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "calidad")
+            est = liberar_tras_reanalisis(conn, lote_id, responsable, justificacion)
+            security.log_audit(conn, user, "calidad", "LIBERAR", "lote", lote_id,
+                               f"Liberó lote tras reanálisis ({responsable}: {justificacion})")
+        return redir("/calidad", msg=f"Lote liberado formalmente ({est}).")
+    except BusinessError as e:
+        return redir("/calidad", err=str(e))
+
+
+@router.post("/calidad/descartar/{lote_id}")
+def post_descartar_lote(request: Request, lote_id: int, motivo: str = Form("Producto no conforme")):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "calidad")
+            descartar_lote(conn, lote_id, motivo)
+            security.log_audit(conn, user, "calidad", "DESCARTAR", "lote", lote_id, f"Descartó lote: {motivo}")
+        return redir("/calidad", msg="Lote descartado y enviado a merma sanitaria.")
+    except BusinessError as e:
+        return redir("/calidad", err=str(e))
+
+
+@router.post("/calidad/micro")
+def post_micro(
+    request: Request, lote_id: Optional[str] = Form(None), fecha: str = Form(...),
+    laboratorio: str = Form(""), informe: str = Form(""), acreditado: Optional[str] = Form(None),
+    coliformes_totales: Optional[str] = Form(None), coliformes_termotolerantes: Optional[str] = Form(None),
+    e_coli: Optional[str] = Form(None), pseudomonas: Optional[str] = Form(None),
+    heterotrofos: Optional[str] = Form(None), observaciones: str = Form(""),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "calidad")
+            ok = registrar_micro(conn, {
+                "lote_id": int(lote_id) if lote_id else None,
+                "fecha": fecha, "laboratorio": laboratorio, "informe": informe,
+                "acreditado": bool(acreditado),
+                "coliformes_totales": to_float(coliformes_totales),
+                "coliformes_termotolerantes": to_float(coliformes_termotolerantes),
+                "e_coli": to_float(e_coli), "pseudomonas": to_float(pseudomonas),
+                "heterotrofos": to_float(heterotrofos), "observaciones": observaciones,
+            })
+            security.log_audit(conn, user, "calidad", "CREAR", "micro", lote_id or "general",
+                               f"Ensayo microbiológico {'CONFORME' if ok else 'NO CONFORME'}")
+        return redir("/calidad", msg="Ensayo microbiológico CONFORME." if ok else "ALERTA: Ensayo microbiológico NO CONFORME (lote bloqueado).")
+    except BusinessError as e:
+        return redir("/calidad", err=str(e))
+
+
+@router.post("/calidad/descarga")
+def post_descarga(
+    request: Request, fecha: str = Form(...), lote_id: Optional[str] = Form(None),
+    volumen_m3: Optional[str] = Form(None), destino: str = Form("Alcantarillado SEDAPAL"),
+    ph: Optional[str] = Form(None), temperatura: Optional[str] = Form(None),
+    sst: Optional[str] = Form(None), aceites: Optional[str] = Form(None),
+    dbo: Optional[str] = Form(None), observaciones: str = Form(""),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "calidad")
+            ok = registrar_descarga(conn, {
+                "fecha": fecha, "lote_id": int(lote_id) if lote_id else None,
+                "volumen_m3": to_float(volumen_m3), "destino": destino,
+                "ph": to_float(ph), "temperatura": to_float(temperatura),
+                "sst": to_float(sst), "aceites": to_float(aceites), "dbo": to_float(dbo),
+                "observaciones": observaciones,
+            })
+            security.log_audit(conn, user, "calidad", "CREAR", "descarga_vma", lote_id or "",
+                               f"Descarga VMA {'conforme' if ok else 'fuera de VMA'}")
+        return redir("/calidad", msg="Descarga VMA registrada." if ok else "ALERTA: Parámetro de descarga fuera de VMA.")
+    except BusinessError as e:
+        return redir("/calidad", err=str(e))

@@ -1,15 +1,15 @@
-/* styles.css - Estilos complementarios e impresión para ACQUA Nova ERP */
+/* styles.css - Clean UI + DaisyUI e Impresión para ACQUA Nova ERP v2.0 */
 @layer utilities {
   .tabular-nums { font-variant-numeric: tabular-nums; }
 }
 
 ::-webkit-scrollbar { width: 7px; height: 7px; }
-::-webkit-scrollbar-track { background: #0f172a; }
-::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
-::-webkit-scrollbar-thumb:hover { background: #475569; }
+::-webkit-scrollbar-track { background: #f1f5f9; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
 @media print {
   aside, header, .no-print { display: none !important; }
   main { margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
-  .print-card { border: 2px solid #000 !important; box-shadow: none !important; color: #000 !important; background: #fff !important; }
+  .print-card { border: 1.5px solid #1e293b !important; box-shadow: none !important; color: #000 !important; background: #fff !important; }
 }

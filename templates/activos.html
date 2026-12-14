@@ -1,72 +1,49 @@
 {% extends "base.html" %}
 {% block content %}
 
-<!-- Resumen Activos -->
 <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-    <div class="text-[11px] text-slate-400">Inversión Bruta (inc. IGV)</div>
-    <div class="text-xl font-bold text-white tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_valor) }}</div>
+  <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+    <div class="text-[11px] text-slate-500">Inversión Bruta (inc. IGV)</div>
+    <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_valor) }}</div>
   </div>
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-    <div class="text-[11px] text-slate-400">Valor Base Activos</div>
-    <div class="text-xl font-bold text-sky-400 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_base) }}</div>
+  <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+    <div class="text-[11px] text-slate-500">Valor Base Activos</div>
+    <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_base) }}</div>
   </div>
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-    <div class="text-[11px] text-slate-400">IGV Crédito Fiscal Inicial</div>
-    <div class="text-xl font-bold text-emerald-400 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_igv) }}</div>
+  <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+    <div class="text-[11px] text-slate-500">IGV Crédito Fiscal Inicial</div>
+    <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_igv) }}</div>
   </div>
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-    <div class="text-[11px] text-slate-400">Depreciación Mensual Total</div>
-    <div class="text-xl font-bold text-amber-300 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_depr_mes) }}</div>
+  <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+    <div class="text-[11px] text-slate-500">Depreciación Mensual Total</div>
+    <div class="text-xl font-bold text-amber-600 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_depr_mes) }}</div>
   </div>
 </div>
 
-<!-- Tabla Activos Fijos -->
-<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
-  <h2 class="text-sm font-bold text-white mb-3">Inventario de Activos Fijos (Planta 300 LPH Inversiones RYO + Auxiliares)</h2>
-  <table class="w-full text-xs text-left">
-    <thead class="text-[11px] text-slate-400 border-b border-slate-800">
-      <tr><th class="py-2 pr-2">Cód.</th><th>Equipo / Activo</th><th>Categoría</th><th>Adq.</th><th>Total</th><th>Base</th><th>IGV</th><th>Tasa</th><th>Depr. Mes</th><th>Horas Op.</th></tr>
-    </thead>
-    <tbody class="divide-y divide-slate-800">
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+  <h2 class="text-sm font-bold text-slate-900 mb-3">Inventario de Activos Fijos (Planta 300 LPH Inversiones RYO + Auxiliares)</h2>
+  <table class="table table-xs w-full">
+    <thead><tr class="text-slate-500"><th>Cód.</th><th>Equipo / Activo</th><th>Categoría</th><th>Adq.</th><th>Total</th><th>Base</th><th>IGV</th><th>Tasa</th><th>Depr. Mes</th><th>Horas</th><th>Acción</th></tr></thead>
+    <tbody>
       {% for a in activos %}
-      <tr class="hover:bg-slate-800/40">
-        <td class="py-2 pr-2 font-mono text-sky-300">{{ a.codigo }}</td>
-        <td class="font-medium max-w-md">{{ a.nombre }}{% if a.cantidad > 1 %} <span class="text-sky-400">(x{{ a.cantidad }})</span>{% endif %}</td>
-        <td class="text-slate-400">{{ a.categoria_nombre }}</td>
+      <tr class="hover">
+        <td class="font-mono text-sky-700">{{ a.codigo }}</td>
+        <td class="font-medium max-w-md">{{ a.nombre }}{% if a.cantidad > 1 %} <span class="text-sky-600">(x{{ a.cantidad }})</span>{% endif %}</td>
+        <td class="text-slate-500">{{ a.categoria_nombre }}</td>
         <td>{{ a.fecha_adquisicion }}</td>
         <td class="tabular-nums">S/ {{ "{:,.2f}".format(a.valor_total) }}</td>
         <td class="tabular-nums">S/ {{ "{:,.2f}".format(a.base) }}</td>
-        <td class="tabular-nums text-emerald-400">S/ {{ "{:,.2f}".format(a.igv) }}</td>
+        <td class="tabular-nums text-emerald-600">S/ {{ "{:,.2f}".format(a.igv) }}</td>
         <td>{{ "%.0f"|format(a.tasa_depr * 100) if a.depreciable else '0' }}%</td>
-        <td class="tabular-nums text-amber-300">S/ {{ "{:,.2f}".format(a.depr_mensual) }}</td>
+        <td class="tabular-nums text-amber-700">S/ {{ "{:,.2f}".format(a.depr_mensual) }}</td>
         <td class="tabular-nums">{{ "%.1f"|format(a.horas_operacion) }} h</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-
-<!-- Planes de Mantenimiento Preventivo y Calibración -->
-<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
-  <h2 class="text-sm font-bold text-white mb-3">Planes de Mantenimiento Preventivo & Calibración (Alertas por Horas / Días)</h2>
-  <table class="w-full text-xs text-left">
-    <thead class="text-[11px] text-slate-400 border-b border-slate-800">
-      <tr><th class="py-2">Equipo</th><th>Tarea</th><th>Tipo</th><th>Frecuencia</th><th>Uso Actual</th><th>Próx. Fecha</th><th>Estado</th></tr>
-    </thead>
-    <tbody class="divide-y divide-slate-800">
-      {% for p in planes %}
-      <tr>
-        <td class="py-2 font-medium text-sky-300">{{ p.activo_codigo }} · {{ p.activo[:40] }}</td>
-        <td>{{ p.tarea }}</td>
-        <td><span class="px-2 py-0.5 rounded bg-slate-800 text-[10px]">{{ p.tipo }}</span></td>
-        <td>{{ (p.frecuencia_horas|string + ' h') if p.frecuencia_horas else '' }} {{ ('/ ' + p.frecuencia_dias|int|string + ' d') if p.frecuencia_dias else '' }}</td>
-        <td>{{ p.horas_desde }} h · {{ p.dias_desde }} d ({{ p.avance }}%)</td>
-        <td>{{ p.proxima_fecha or '-' }}</td>
-        <td>
-          {% if p.estado == 'VENCIDO' %}<span class="px-2 py-0.5 rounded-full bg-red-950 text-red-300 font-bold">🔴 VENCIDO</span>
-          {% elif p.estado == 'PRÓXIMO' %}<span class="px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 font-bold">🟠 PRÓXIMO</span>
-          {% else %}<span class="px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300">✅ AL DÍA</span>{% endif %}
+        <td class="whitespace-nowrap">
+          <button type="button" onclick='abrirEditarActivo({{ a|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+          {% if not a.compra_id %}
+          <form method="post" action="/activos/{{ a.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar activo?')">
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+          </form>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}
@@ -74,73 +51,142 @@
   </table>
 </section>
 
-<!-- Formularios -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+  <h2 class="text-sm font-bold text-slate-900 mb-3">Planes de Mantenimiento Preventivo & Calibración</h2>
+  <table class="table table-xs w-full">
+    <thead><tr class="text-slate-500"><th>Equipo</th><th>Tarea</th><th>Tipo</th><th>Frecuencia</th><th>Uso Actual</th><th>Próx. Fecha</th><th>Estado</th></tr></thead>
+    <tbody>
+      {% for p in planes %}
+      <tr class="hover">
+        <td class="font-medium text-sky-700">{{ p.activo_codigo }} · {{ p.activo[:40] }}</td>
+        <td>{{ p.tarea }}</td>
+        <td><span class="badge badge-ghost badge-xs">{{ p.tipo }}</span></td>
+        <td>{{ (p.frecuencia_horas|string + ' h') if p.frecuencia_horas else '' }} {{ ('/ ' + p.frecuencia_dias|int|string + ' d') if p.frecuencia_dias else '' }}</td>
+        <td>{{ p.horas_desde }} h · {{ p.dias_desde }} d ({{ p.avance }}%)</td>
+        <td>{{ p.proxima_fecha or '-' }}</td>
+        <td>
+          {% if p.estado == 'VENCIDO' %}<span class="badge badge-error badge-xs text-white">🔴 VENCIDO</span>
+          {% elif p.estado == 'PRÓXIMO' %}<span class="badge badge-warning badge-xs">🟠 PRÓXIMO</span>
+          {% else %}<span class="badge badge-success badge-xs text-white">✅ AL DÍA</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-    <h3 class="text-sm font-bold text-sky-300">Registrar Nuevo Activo Fijo</h3>
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+    <h3 class="text-sm font-bold text-sky-700">Registrar Nuevo Activo Fijo</h3>
     <form method="post" action="/activos/nuevo" class="space-y-2 text-xs">
-      <input type="text" name="nombre" placeholder="Nombre del activo / mejora" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
-      <select name="categoria" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+      <input type="text" name="nombre" placeholder="Nombre del activo / mejora" required class="input input-bordered input-xs w-full bg-white" />
+      <select name="categoria" class="select select-bordered select-xs w-full bg-white">
         {% for k, v in CATEGORIAS_ACTIVO.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}
       </select>
       <div class="grid grid-cols-2 gap-2">
-        <input type="date" name="fecha_adquisicion" value="{{ hoy }}" required class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
-        <input type="number" name="cantidad" value="1" min="1" placeholder="Cantidad" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
+        <input type="date" name="fecha_adquisicion" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
+        <input type="number" name="cantidad" value="1" min="1" class="input input-bordered input-xs bg-white" />
       </div>
       <div class="grid grid-cols-2 gap-2">
-        <input type="number" step="0.01" name="valor_total" placeholder="Importe S/" required class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
-        <input type="number" step="0.1" name="tasa_depr" placeholder="% Depr. (10)" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
+        <input type="number" step="0.01" name="valor_total" placeholder="Importe S/" required class="input input-bordered input-xs bg-white" />
+        <input type="number" step="0.1" name="tasa_depr" placeholder="% Depr. (10)" class="input input-bordered input-xs bg-white" />
       </div>
-      <div class="flex gap-4 text-slate-300">
-        <label class="flex items-center gap-1.5"><input type="checkbox" name="con_igv" checked /> Incluye IGV</label>
-        <label class="flex items-center gap-1.5"><input type="checkbox" name="en_linea" /> En línea prod.</label>
+      <div class="flex gap-4">
+        <label class="flex items-center gap-1.5"><input type="checkbox" name="con_igv" checked class="checkbox checkbox-xs" /> Incluye IGV</label>
+        <label class="flex items-center gap-1.5"><input type="checkbox" name="en_linea" class="checkbox checkbox-xs" /> En línea prod.</label>
       </div>
-      <button type="submit" class="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Guardar Activo</button>
+      <button type="submit" class="btn btn-primary btn-sm w-full text-white">Guardar Activo</button>
     </form>
   </section>
 
-  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-    <h3 class="text-sm font-bold text-amber-300">Nuevo Plan Preventivo / Calibración</h3>
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+    <h3 class="text-sm font-bold text-amber-700">Nuevo Plan Preventivo / Calibración</h3>
     <form method="post" action="/activos/plan" class="space-y-2 text-xs">
-      <select name="activo_id" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+      <select name="activo_id" required class="select select-bordered select-xs w-full bg-white">
         {% for a in activos %}<option value="{{ a.id }}">{{ a.codigo }} · {{ a.nombre[:40] }}</option>{% endfor %}
       </select>
-      <input type="text" name="tarea" placeholder="Ej. Cambio de cartucho 2 micras" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
-      <select name="tipo" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+      <input type="text" name="tarea" placeholder="Ej. Cambio cartucho 2 micras" required class="input input-bordered input-xs w-full bg-white" />
+      <select name="tipo" class="select select-bordered select-xs w-full bg-white">
         <option value="PREVENTIVO">PREVENTIVO</option><option value="REEMPLAZO">REEMPLAZO</option><option value="CALIBRACION">CALIBRACIÓN</option>
       </select>
       <div class="grid grid-cols-2 gap-2">
-        <input type="number" step="1" name="frecuencia_horas" placeholder="Cada X horas" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
-        <input type="number" step="1" name="frecuencia_dias" placeholder="Cada X días" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
+        <input type="number" step="1" name="frecuencia_horas" placeholder="Cada X horas" class="input input-bordered input-xs bg-white" />
+        <input type="number" step="1" name="frecuencia_dias" placeholder="Cada X días" class="input input-bordered input-xs bg-white" />
       </div>
-      <button type="submit" class="w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold">Crear Plan</button>
+      <button type="submit" class="btn btn-warning btn-sm w-full">Crear Plan</button>
     </form>
   </section>
 
-  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-    <h3 class="text-sm font-bold text-emerald-400">Registrar Mantenimiento Ejecutado</h3>
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+    <h3 class="text-sm font-bold text-emerald-700">Registrar Mantenimiento Ejecutado</h3>
     <form method="post" action="/activos/mantenimiento" class="space-y-2 text-xs">
-      <select name="activo_id" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+      <select name="activo_id" required class="select select-bordered select-xs w-full bg-white">
         {% for a in activos %}<option value="{{ a.id }}">{{ a.codigo }} · {{ a.nombre[:40] }}</option>{% endfor %}
       </select>
-      <select name="plan_id" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
-        <option value="">-- Mantenimiento sin plan (correctivo/general) --</option>
+      <select name="plan_id" class="select select-bordered select-xs w-full bg-white">
+        <option value="">-- Sin plan (correctivo/general) --</option>
         {% for p in planes %}<option value="{{ p.id }}">{{ p.activo_codigo }}: {{ p.tarea }}</option>{% endfor %}
       </select>
       <div class="grid grid-cols-2 gap-2">
-        <input type="date" name="fecha" value="{{ hoy }}" required class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
-        <select name="tipo" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5">
+        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
+        <select name="tipo" class="select select-bordered select-xs bg-white">
           <option value="PREVENTIVO">PREVENTIVO</option><option value="CORRECTIVO">CORRECTIVO</option><option value="CALIBRACION">CALIBRACIÓN</option>
         </select>
       </div>
       <div class="grid grid-cols-2 gap-2">
-        <input type="number" step="0.01" name="costo" placeholder="Costo S/" value="0" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
-        <input type="number" step="0.1" name="horas_parada" placeholder="Horas parada" value="0.5" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
+        <input type="number" step="0.01" name="costo" placeholder="Costo S/" value="0" class="input input-bordered input-xs bg-white" />
+        <input type="number" step="0.1" name="horas_parada" placeholder="Horas parada" value="0.5" class="input input-bordered input-xs bg-white" />
       </div>
-      <input type="text" name="descripcion" placeholder="Descripción / repuestos cambiados" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
-      <input type="text" name="tecnico" placeholder="Técnico responsable" value="Carlos Mendoza" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
-      <button type="submit" class="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Guardar Mantenimiento</button>
+      <input type="text" name="descripcion" placeholder="Descripción" class="input input-bordered input-xs w-full bg-white" />
+      <input type="text" name="tecnico" placeholder="Técnico" value="Carlos Mendoza" class="input input-bordered input-xs w-full bg-white" />
+      <button type="submit" class="btn btn-success btn-sm w-full text-white">Guardar Mantenimiento</button>
     </form>
   </section>
 </div>
+
+<!-- Modal Editar Activo -->
+<dialog id="modal-edit-activo" class="modal">
+  <div class="modal-box bg-white">
+    <h3 class="font-bold text-sm mb-3">Editar Activo Fijo</h3>
+    <form id="ea-form" method="post" class="space-y-2.5 text-xs">
+      <div class="grid grid-cols-2 gap-2">
+        <div><label>Código</label><input type="text" name="codigo" id="ea-cod" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Estado</label><select name="estado" id="ea-est" class="select select-bordered select-xs w-full bg-white"><option value="OPERATIVO">OPERATIVO</option><option value="MANTENIMIENTO">MANTENIMIENTO</option><option value="BAJA">BAJA</option></select></div>
+      </div>
+      <div><label>Nombre</label><input type="text" name="nombre" id="ea-nom" required class="input input-bordered input-xs w-full bg-white" /></div>
+      <div><label>Categoría</label><select name="categoria" id="ea-cat" class="select select-bordered select-xs w-full bg-white">{% for k, v in CATEGORIAS_ACTIVO.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select></div>
+      <div class="grid grid-cols-3 gap-2">
+        <div><label>Fecha Adq.</label><input type="date" name="fecha_adquisicion" id="ea-fec" required class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Cantidad</label><input type="number" name="cantidad" id="ea-cant" min="1" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Total (S/)</label><input type="number" step="0.01" name="valor_total" id="ea-tot" required class="input input-bordered input-xs w-full bg-white" /></div>
+      </div>
+      <div class="flex gap-4">
+        <label class="flex items-center gap-1"><input type="checkbox" name="con_igv" id="ea-igv" class="checkbox checkbox-xs" /> Incluye IGV</label>
+        <label class="flex items-center gap-1"><input type="checkbox" name="en_linea" id="ea-lin" class="checkbox checkbox-xs" /> En línea</label>
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-edit-activo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Actualizar</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function abrirEditarActivo(a) {
+  document.getElementById('ea-form').action = `/activos/${a.id}/editar`;
+  document.getElementById('ea-cod').value = a.codigo || '';
+  document.getElementById('ea-nom').value = a.nombre || '';
+  document.getElementById('ea-cat').value = a.categoria;
+  document.getElementById('ea-fec').value = a.fecha_adquisicion;
+  document.getElementById('ea-cant').value = a.cantidad || 1;
+  document.getElementById('ea-tot').value = a.valor_total;
+  document.getElementById('ea-est').value = a.estado || 'OPERATIVO';
+  document.getElementById('ea-igv').checked = Number(a.igv || 0) > 0;
+  document.getElementById('ea-lin').checked = Boolean(a.en_linea);
+  openModal('modal-edit-activo');
+}
+</script>
 {% endblock %}

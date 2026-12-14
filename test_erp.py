@@ -40,8 +40,24 @@ from services import (
 
 @pytest.fixture()
 def seeded_env(tmp_path: Path, monkeypatch):
+    import routers.admin as r_admin
+    import routers.crm as r_crm
+    import routers.finanzas as r_fin
+
     db_file = tmp_path / "test_erp.db"
+    promos_dir = tmp_path / "promos"
+    docs_dir = tmp_path / "docs"
+    bkps_dir = tmp_path / "backups"
+    for d in (promos_dir, docs_dir, bkps_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
     monkeypatch.setattr(database, "DB_PATH", db_file)
+    monkeypatch.setattr(database, "PROMOS_DIR", promos_dir)
+    monkeypatch.setattr(database, "DOCS_DIR", docs_dir)
+    monkeypatch.setattr(database, "BACKUPS_DIR", bkps_dir)
+    monkeypatch.setattr(r_crm, "PROMOS_DIR", promos_dir)
+    monkeypatch.setattr(r_fin, "DOCS_DIR", docs_dir)
+    monkeypatch.setattr(r_admin, "BACKUPS_DIR", bkps_dir)
     monkeypatch.setenv("ERP_DB_PATH", str(db_file))
     seed.seed_data(db_path=db_file, reset=True, ref_date=date(2026, 12, 13))
     return db_file
@@ -316,7 +332,9 @@ def test_http_routes_all_modules(seeded_env):
     with TestClient(erp_app.app) as client:
         for route in [
             "/", "/produccion", "/inventario", "/calidad", "/activos",
-            "/ventas", "/compras", "/tributario", "/radar-reposicion", "/health",
+            "/ventas", "/clientes", "/radar-reposicion", "/logistica",
+            "/crm-whatsapp", "/compras", "/finanzas", "/tributario",
+            "/configuracion", "/login", "/health",
         ]:
             resp = client.get(route)
             assert resp.status_code == 200, f"Fallo en ruta {route}: {resp.status_code}"
@@ -327,3 +345,195 @@ def test_http_routes_all_modules(seeded_env):
         resp_xlsx = client.get("/export/excel?anio=2026")
         assert resp_xlsx.status_code == 200
         assert resp_xlsx.content[:2] == b"PK"
+
+
+def test_v2_security_rbac_config_and_audit(seeded_env):
+    import app as erp_app
+    with TestClient(erp_app.app) as client:
+        # Login como OPERADOR: accede a producción, bloqueado en tributario (403)
+        r_login = client.post("/login", data={"usuario": "operador", "password": "operador123"}, follow_redirects=False)
+        assert r_login.status_code == 303
+        assert client.get("/produccion").status_code == 200
+        assert client.get("/tributario").status_code == 403
+
+        # Login como VENTAS: accede a radar y logística, bloqueado en producción (403)
+        client.post("/login", data={"usuario": "ventas", "password": "ventas123"}, follow_redirects=False)
+        assert client.get("/radar-reposicion").status_code == 200
+        assert client.get("/produccion").status_code == 403
+
+        # Login como ADMIN: actualiza configuración y registra en audit_log
+        client.post("/login", data={"usuario": "admin", "password": "admin123"}, follow_redirects=False)
+        r_cfg = client.post(
+            "/configuracion/empresa",
+            data={
+                "nombre_comercial": "ACQUA Nova Pro",
+                "razon_social": "ACQUA NOVA HIDROSERVICIOS S.A.C.",
+                "ruc": "20612345678",
+                "ruc_fecha_obtencion": "2026-09-15",
+                "direccion": "Av. Industrial Ancón",
+                "registro_sanitario": "DIGESA P9988776N",
+                "fecha_instalacion": "2026-10-05",
+                "fecha_inicio_operaciones": "2026-10-10",
+            },
+            follow_redirects=False,
+        )
+        assert r_cfg.status_code == 303
+
+    with database.db_session(seeded_env) as conn:
+        cfg = database.get_config(conn)
+        assert cfg["nombre_comercial"] == "ACQUA Nova Pro"
+        assert cfg["registro_sanitario"] == "DIGESA P9988776N"
+        aud = conn.execute("SELECT COUNT(*) FROM audit_log WHERE usuario='admin' AND modulo='configuracion'").fetchone()[0]
+        assert aud >= 2
+
+
+def test_v2_crud_edit_lote_venta_compra(seeded_env):
+    import app as erp_app
+    from services import actualizar_compra, actualizar_lote
+
+    with database.db_session(seeded_env) as conn:
+        # 1) Crear y editar lote sin ventas
+        lid = crear_lote(conn, LoteIn(
+            fecha="2026-12-13", hora_inicio="08:00", hora_fin="10:00", operador="Operador 1",
+            agua_cruda_l=500, permeado_l=320, lineas=[LineaLote(producto="AGUA10", cantidad=10)],
+        ))
+        actualizar_lote(conn, lid, LoteIn(
+            fecha="2026-12-13", hora_inicio="08:00", hora_fin="11:00", operador="Operador Editado",
+            agua_cruda_l=600, permeado_l=400, lineas=[LineaLote(producto="AGUA10", cantidad=15)],
+        ))
+        lote = conn.execute("SELECT * FROM lotes WHERE id=?", (lid,)).fetchone()
+        assert lote["operador"] == "Operador Editado"
+        assert lote["estado"] == "EN_ANALISIS"
+        _aprobar_lote(conn, lid)
+        ll_id = conn.execute("SELECT id FROM lote_lineas WHERE lote_id=?", (lid,)).fetchone()[0]
+
+        # 2) Editar compra y recalcular crédito fiscal
+        cid = crear_compra(conn, {
+            "fecha": "2026-12-10", "tipo_doc": "01", "serie": "F001", "numero": "555",
+            "prov_doc_num": "20555666777", "prov_nombre": "PROV TEST",
+            "categoria": "OPEX - Combustible de reparto", "descripcion": "Combustible",
+            "total": 118.00, "medio_pago": "YAPE_PLIN", "nro_operacion": "YP-1",
+        })
+        new_cid = actualizar_compra(conn, cid, {
+            "fecha": "2026-12-10", "tipo_doc": "01", "serie": "F001", "numero": "555",
+            "prov_doc_num": "20555666777", "prov_nombre": "PROV TEST",
+            "categoria": "OPEX - Combustible de reparto", "descripcion": "Combustible editado",
+            "total": 236.00, "medio_pago": "YAPE_PLIN", "nro_operacion": "YP-2",
+        })
+        comp_row = conn.execute("SELECT * FROM compras WHERE id=?", (new_cid,)).fetchone()
+        assert comp_row["credito_fiscal"] == pytest.approx(36.00)
+
+        cli_id = conn.execute("SELECT id FROM clientes LIMIT 1").fetchone()[0]
+
+    # 3) Crear y editar venta vía API
+    with TestClient(erp_app.app) as client:
+        r_post = client.post("/api/ventas", json={
+            "fecha": "2026-12-13", "tipo_doc": "03", "cliente_id": cli_id,
+            "items": [{"producto": "AGUA10", "cantidad": 2, "lote_linea_id": ll_id}],
+        })
+        assert r_post.status_code == 200
+        vid = r_post.json()["venta_id"]
+        comp_num = r_post.json()["comprobante"]
+
+        r_put = client.put(f"/api/ventas/{vid}", json={
+            "fecha": "2026-12-13", "tipo_doc": "03", "cliente_id": cli_id,
+            "items": [{"producto": "AGUA10", "cantidad": 4, "lote_linea_id": ll_id}],
+        })
+        assert r_put.status_code == 200
+        assert r_put.json()["comprobante"] == comp_num
+        assert r_put.json()["total"] == pytest.approx(14.00)
+
+
+def test_v2_crm_logistica_whatsapp_y_finanzas(seeded_env, tmp_path):
+    import app as erp_app
+    from services import crear_prestamo, estado_resultados_y_flujo, listar_prestamos, pagar_cuota_prestamo
+
+    with TestClient(erp_app.app) as client:
+        # Ficha CRM + ajuste frecuencia
+        with database.db_session(seeded_env) as conn:
+            cli = conn.execute("SELECT id FROM clientes LIMIT 1").fetchone()
+            cid = cli["id"]
+            tpl = conn.execute("SELECT id FROM whatsapp_templates WHERE categoria='CONCRETAR' LIMIT 1").fetchone()
+            tpl_id = tpl["id"]
+
+        assert client.get(f"/clientes/{cid}").status_code == 200
+        client.post(f"/clientes/{cid}/frecuencia", data={"frecuencia_estimada_dias": "3.5", "meta_mensual": "6", "zona": "Ancón Centro"})
+
+        # Hoja de Ruta desde Radar 2.0
+        r_hr = client.post(
+            "/logistica/hoja-ruta",
+            data={
+                "fecha": "2026-12-13",
+                "chofer": "Chofer Test",
+                "vehiculo": "Kia K2700",
+                "cliente_ids": [str(cid)],
+                f"bid20r_{cid}": "3",
+                f"bid20c_{cid}": "1",
+                f"agua10_{cid}": "2",
+            },
+            follow_redirects=False,
+        )
+        assert r_hr.status_code == 303
+        hr_url = r_hr.headers["location"].split("?")[0]
+        resp_hr = client.get(hr_url)
+        assert resp_hr.status_code == 200
+        assert "Chofer Test" in resp_hr.text
+
+        # WhatsApp Booster preview con cálculo de monto
+        r_wa = client.post("/api/whatsapp/preview", json={
+            "template_id": tpl_id, "cliente_id": cid, "producto": "BID20R", "cantidad": 5
+        })
+        assert r_wa.status_code == 200
+        assert r_wa.json()["precio_unit"] == pytest.approx(6.50)
+
+        # Subir flyer promo y eliminar
+        r_promo = client.post(
+            "/crm-whatsapp/promo",
+            data={"titulo": "Flyer Verano"},
+            files={"archivo": ("promo_test.png", b"\x89PNG\r\n\x1a\nFAKEPNG", "image/png")},
+            follow_redirects=False,
+        )
+        assert r_promo.status_code == 303
+
+        # Préstamo con tabla de amortización cuadrada + impacto Flujo de Caja
+        with database.db_session(seeded_env) as conn:
+            pid = crear_prestamo(conn, {
+                "nombre": "Crédito Equipos", "tipo": "BANCARIO", "entidad": "BCP",
+                "fecha_desembolso": "2026-12-01", "monto": 6000.00, "tasa_anual": 12.0, "plazo_meses": 6,
+            })
+            prest = next(p for p in listar_prestamos(conn) if p["id"] == pid)
+            assert sum(q["amortizacion"] for q in prest["cuotas"]) == pytest.approx(6000.00)
+            cuota1 = prest["cuotas"][0]["id"]
+            pagar_cuota_prestamo(conn, cuota1, "2026-12-12", "TRANSFERENCIA")
+            fin = estado_resultados_y_flujo(conn, 2026)
+            dic = fin["flujo"][11]
+            assert dic["prestamos"] == pytest.approx(6000.00)
+            assert dic["cuotas"] < 0
+
+        # Personal (enlace a compras PLA) + Archivo Digital + Backup/Restore
+        r_pers = client.post("/finanzas/personal", data={
+            "fecha_pago": "2026-12-13", "periodo": "2026-12", "empleado": "Rosa López",
+            "cargo": "Ventas", "tipo_pago": "BONIFICACION", "centro_costo": "ADMIN_VENTAS_OPEX",
+            "monto_base": "1200", "bonificacion": "300", "descuento": "0",
+        }, follow_redirects=False)
+        assert r_pers.status_code == 303
+
+        r_doc = client.post(
+            "/finanzas/documentos",
+            data={"fecha": "2026-12-13", "categoria": "CERT_SANITARIO", "titulo": "Certificado Lab"},
+            files={"archivo": ("cert.pdf", b"%PDF-1.4\n%fake\n", "application/pdf")},
+            follow_redirects=False,
+        )
+        assert r_doc.status_code == 303
+
+        # Backup descargar actual y restaurar
+        bkp = client.get("/configuracion/backup/descargar-actual")
+        assert bkp.status_code == 200
+        assert bkp.content[:15] == b"SQLite format 3"
+        r_rest = client.post(
+            "/configuracion/backup/restaurar",
+            files={"archivo": ("restaurar.db", bkp.content, "application/octet-stream")},
+            follow_redirects=False,
+        )
+        assert r_rest.status_code == 303
+

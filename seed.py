@@ -20,15 +20,20 @@ from typing import Optional
 
 from database import DB_PATH, db_session, init_db
 from models import LavadoIn, LineaLote, LoteIn, VentaIn, VentaItemIn
+import security
 from services import (
     crear_compra,
+    crear_hoja_ruta,
     crear_lote,
+    crear_prestamo,
     crear_venta,
     guardar_cliente,
+    pagar_cuota_prestamo,
     r2,
     registrar_descarga,
     registrar_mantenimiento,
     registrar_micro,
+    registrar_pago_personal,
     registrar_qc,
 )
 
@@ -459,6 +464,55 @@ def seed_data(db_path=None, reset: bool = False, ref_date: Optional[date] = None
         _vender("Hotel Playa Hermosa S.R.L.", _this_month_day(hoy, -2), "01",
                 [VentaItemIn(producto="BID20R", cantidad=5, lote_linea_id=_ll_id(4, "BID20R"))],
                 medio="TRANSFERENCIA", dev=2)
+
+        # ---------------------------------------------------------------------
+        # 7. V2.0: PLANTILLAS WHATSAPP, HOJA DE RUTA, PRÉSTAMO, PERSONAL, AUDITORÍA
+        # ---------------------------------------------------------------------
+        security.ensure_default_users(conn)
+        plantillas = [
+            ("Recordatorio Estándar Ruta", "OFRECER",
+             "Hola {nombre}, te saludamos de {marca} 💧. Hoy cubrimos la ruta de {zona} sin costo de envío. ¿Te separamos tus {cantidad} {producto}?"),
+            ("Bono Cliente Frecuente", "NEGOCIAR",
+             "Hola {nombre} 🎉 Por tu recurrencia en {marca}, tienes S/ {descuento} de descuento en tu próximo pedido de {producto}. Pasamos por {zona}, ¿te lo reservamos?"),
+            ("Cierre con Monto Calculado", "CONCRETAR",
+             "Perfecto {nombre} ✅ Confirmamos tu pedido de {cantidad}x {producto} (P.U. S/ {precio_unit}). Total a pagar: S/ {monto} (Yape/Plin/Efectivo). ¡En camino hacia {zona}! 🚚"),
+            ("Promoción Pack 5 Bidones", "NEGOCIAR",
+             "¡Hola {nombre}! En {marca} tenemos tarifa mayorista desde 5 recargas a S/ 6.50 c/u (total S/ 32.50). ¿Aprovechas el reparto de hoy en {zona}? 💧"),
+        ]
+        for nom_t, cat_t, body_t in plantillas:
+            conn.execute("INSERT INTO whatsapp_templates(nombre, categoria, cuerpo) VALUES (?,?,?)",
+                         (nom_t, cat_t, body_t))
+
+        # Hoja de Ruta inicial con clientes de Ancón Centro
+        hr_clientes = [
+            {"cliente_id": cli_ids["Restaurante El Puerto Ancón S.A.C."], "bid20r": 2, "bid20c": 0, "agua10": 0, "acc": 0},
+            {"cliente_id": cli_ids["Policlínico Salud Ancón S.A.C."], "bid20r": 3, "bid20c": 0, "agua10": 0, "acc": 0},
+        ]
+        crear_hoja_ruta(conn, hoy.isoformat(), "Luis Paredes", "Furgoneta Kia K2700 (A1B-452)", hr_clientes,
+                        "Ruta prioritaria mañana Ancón Centro")
+
+        # Préstamo bancario MYPE de capital de trabajo (S/ 15,000, 18% TEA, 12 meses, cuota 1 pagada)
+        pid = crear_prestamo(conn, {
+            "nombre": "Capital de Trabajo MYPE", "tipo": "BANCARIO", "entidad": "MiBanco",
+            "fecha_desembolso": f_m2_05, "monto": 15000.00, "tasa_anual": 18.0, "plazo_meses": 12,
+            "observaciones": "Línea de crédito capital de trabajo y flota de bidones",
+        })
+        primera_cuota = conn.execute(
+            "SELECT id FROM prestamo_cuotas WHERE prestamo_id=? AND nro_cuota=1", (pid,)
+        ).fetchone()[0]
+        pagar_cuota_prestamo(conn, primera_cuota, f_m1_05, "TRANSFERENCIA")
+
+        # Pago de personal mes actual (genera asiento en compras PLA automáticamente)
+        registrar_pago_personal(conn, {
+            "fecha_pago": f_m0_04, "periodo": f"{hoy.year:04d}-{hoy.month:02d}",
+            "empleado": "Carlos Mendoza Ruiz", "dni": "45889911", "cargo": "Operario Planta 300 LPH",
+            "tipo_pago": "SALARIO", "centro_costo": "PLANTA_COGS",
+            "monto_base": 1800.00, "bonificacion": 200.00, "descuento": 0.00,
+            "medio_pago": "TRANSFERENCIA", "nro_operacion": "BCP-PLA-001",
+        })
+
+        security.log_audit(conn, {"usuario": "admin", "rol": "ADMIN"}, "configuracion", "CREAR",
+                           "sistema", "2.0", "Inicialización de datos demo ACQUA Nova ERP v2.0")
 
     return True
 

@@ -1,4 +1,4 @@
-/* app.js - Utilidades transversales del ERP ACQUA Nova */
+/* app.js - Utilidades transversales Clean UI v2.0 */
 function fmtSoles(n) {
   return 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -20,3 +20,13 @@ document.addEventListener('click', (e) => {
     pop.classList.add('hidden');
   }
 });
+
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (el && typeof el.showModal === 'function') el.showModal();
+}
+
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (el && typeof el.close === 'function') el.close();
+}

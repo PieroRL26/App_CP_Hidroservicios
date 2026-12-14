@@ -8,5 +8,9 @@ venv/
 .pytest_cache/
 .vscode/
 _legacy_v1/
+backups/
+uploads/
+static/promos/*
+!static/promos/.gitkeep
 *.log
 .DS_Store

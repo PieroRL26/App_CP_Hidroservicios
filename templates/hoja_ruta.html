@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="no-print flex flex-wrap items-center justify-between gap-2">
+  <a href="/logistica" class="btn btn-ghost btn-sm text-sky-700">← Volver a Logística</a>
+  <div class="flex flex-wrap gap-2">
+    <form method="post" action="/logistica/hoja-ruta/{{ hoja.id }}/estado" class="flex gap-1">
+      <select name="estado" class="select select-bordered select-sm bg-white">
+        <option value="PLANIFICADA" {{ 'selected' if hoja.estado=='PLANIFICADA' }}>PLANIFICADA</option>
+        <option value="EN_RUTA" {{ 'selected' if hoja.estado=='EN_RUTA' }}>EN_RUTA</option>
+        <option value="COMPLETADA" {{ 'selected' if hoja.estado=='COMPLETADA' }}>COMPLETADA</option>
+      </select>
+      <button type="submit" class="btn btn-outline btn-sm">Actualizar Estado</button>
+    </form>
+    <button onclick="window.print()" class="btn btn-primary btn-sm text-white">🖨️ Imprimir / PDF</button>
+  </div>
+</div>
+
+<!-- Hoja de Reparto Imprimible y Vista Móvil -->
+<div class="print-card bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-5">
+  <div class="flex flex-wrap justify-between items-start gap-3 border-b border-slate-200 pb-4">
+    <div>
+      <div class="text-lg font-black text-sky-800">🚚 HOJA DE REPARTO · {{ hoja.codigo }}</div>
+      <div class="text-xs text-slate-600">{{ cfg.nombre_comercial }} · {{ cfg.razon_social }}</div>
+      <div class="text-xs text-slate-500 mt-1">Zonas: <strong>{{ hoja.zonas }}</strong></div>
+    </div>
+    <div class="text-xs sm:text-right space-y-0.5">
+      <div><strong>Fecha:</strong> {{ hoja.fecha }}</div>
+      <div><strong>Chofer:</strong> {{ hoja.chofer }}</div>
+      <div><strong>Vehículo:</strong> {{ hoja.vehiculo }}</div>
+      <div><strong>Estado:</strong> <span class="badge badge-sm badge-info text-white">{{ hoja.estado }}</span></div>
+    </div>
+  </div>
+
+  <!-- Manifiesto Total de Carga del Camión -->
+  <div class="bg-sky-50 border border-sky-200 rounded-xl p-4">
+    <div class="text-xs font-bold text-sky-900 uppercase mb-2">📦 Manifiesto de Carga Total para el Camión</div>
+    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 text-center">
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Bidones 20L Recarga</div><div class="text-2xl font-black text-sky-700">{{ totales.bid20r }}</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Bidones 20L Completos</div><div class="text-2xl font-black text-emerald-700">{{ totales.bid20c }}</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Botellas 10L</div><div class="text-2xl font-black text-amber-600">{{ totales.agua10 }}</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Accesorios</div><div class="text-2xl font-black text-purple-700">{{ totales.acc }}</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Volumen / Peso Est.</div><div class="text-lg font-bold text-slate-900">{{ totales.litros }} L</div><div class="text-[10px] text-slate-400">~{{ totales.peso_kg }} kg</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Cobranza Est.</div><div class="text-lg font-bold text-emerald-700">S/ {{ "{:,.2f}".format(totales.monto_estimado) }}</div></div>
+    </div>
+  </div>
+
+  <!-- Paradas de Reparto (Responsive Cards en Móvil / Tabla en Desktop) -->
+  <div class="overflow-x-auto">
+    <table class="table table-sm w-full text-xs">
+      <thead>
+        <tr class="text-slate-500">
+          <th>#</th><th>Zona</th><th>Cliente / Dirección / Teléfono</th>
+          <th class="text-center">20L Rec.</th><th class="text-center">20L Comp.</th><th class="text-center">10L</th><th class="text-center">Acc.</th>
+          <th class="text-right">Monto Est.</th><th class="no-print text-center">Entrega</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in items %}
+        <tr class="{{ 'bg-emerald-50/70' if it.entregado else 'hover' }}">
+          <td class="font-bold">{{ loop.index }}</td>
+          <td><span class="badge badge-ghost badge-xs">{{ it.zona }}</span></td>
+          <td>
+            <div class="font-bold text-slate-900">{{ it.cliente }}</div>
+            <div class="text-[11px] text-slate-500">📍 {{ it.direccion or 'Sin dirección' }} · 📱 {{ it.telefono or '-' }}</div>
+          </td>
+          <td class="text-center font-bold text-sky-700">{{ it.bid20r }}</td>
+          <td class="text-center font-bold text-emerald-700">{{ it.bid20c }}</td>
+          <td class="text-center font-bold text-amber-700">{{ it.agua10 }}</td>
+          <td class="text-center">{{ it.acc }}</td>
+          <td class="text-right tabular-nums font-semibold">S/ {{ "%.2f"|format(it.monto_estimado) }}</td>
+          <td class="no-print text-center">
+            <form method="post" action="/logistica/hoja-ruta/item/{{ it.id }}/toggle">
+              <button type="submit" class="btn btn-xs {{ 'btn-success text-white' if it.entregado else 'btn-outline' }}">
+                {{ '✅ Entregado' if it.entregado else 'Marcar' }}
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if hoja.observaciones %}
+  <div class="text-xs text-slate-600 border-t border-slate-200 pt-2"><strong>Observaciones:</strong> {{ hoja.observaciones }}</div>
+  {% endif %}
+</div>
+{% endblock %}

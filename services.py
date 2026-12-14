@@ -171,8 +171,7 @@ def siguiente_codigo_lote(conn, fecha: str) -> str:
     return f"{pref}{n:03d}"
 
 
-def crear_lote(conn, data: LoteIn) -> int:
-    cfg = get_config(conn)
+def _validar_lote_datos(cfg: Dict[str, Any], data: LoteIn) -> Tuple[date, float, List[Any], float]:
     f = parse_date(data.fecha)
     horas = horas_entre(data.hora_inicio, data.hora_fin)
     lineas = [l for l in data.lineas if (l.cantidad or 0) > 0 or (l.merma or 0) > 0]
@@ -206,19 +205,12 @@ def crear_lote(conn, data: LoteIn) -> int:
                                 f"intenta llenar {recarga}. No se reutilizan envases contaminados o deformados.")
         if lav.sanitizante_l <= 0 or lav.detergente_l <= 0:
             raise BusinessError("Registre el consumo de detergente y sanitizante del ciclo de lavado.")
+    return f, horas, lineas, litros_env
 
-    codigo = siguiente_codigo_lote(conn, data.fecha)
-    venc = (f + timedelta(days=int(cfg_float(cfg, "vida_util_dias") or 180))).isoformat()
-    merma_total = sum(l.merma for l in lineas)
-    cur = conn.execute(
-        "INSERT INTO lotes(codigo,fecha,hora_inicio,hora_fin,horas,turno,operador,registro_sanitario,"
-        "fecha_vencimiento,agua_cruda_l,permeado_l,rechazo_l,litros_envasados,envases_merma,estado,observaciones) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'EN_ANALISIS', ?)",
-        (codigo, data.fecha, data.hora_inicio, data.hora_fin, horas, data.turno, data.operador,
-         data.registro_sanitario or cfg.get("registro_sanitario"), venc, data.agua_cruda_l, data.permeado_l,
-         r2(data.agua_cruda_l - data.permeado_l), litros_env, merma_total, data.observaciones))
-    lote_id = cur.lastrowid
 
+def _aplicar_lote_bom(conn, lote_id: int, codigo: str, data: LoteIn, horas: float, lineas: List[Any]) -> None:
+    recarga = sum(l.cantidad + l.merma for l in lineas if l.producto == "BID20R")
+    lav = data.lavado
     costo_lavado = 0.0
     if recarga > 0 and lav:
         costo_lavado += inv_salida(conn, "DET", data.fecha, lav.detergente_l, "CONSUMO", f"Lavado {codigo}", lote_id)
@@ -233,7 +225,6 @@ def crear_lote(conn, data: LoteIn) -> int:
 
     costo_total = 0.0
     for l in lineas:
-        unidades = l.cantidad + l.merma
         costo = 0.0
         for cod, qty in BOM[l.producto]:
             if l.merma:
@@ -245,10 +236,55 @@ def crear_lote(conn, data: LoteIn) -> int:
         costo_unit = costo / l.cantidad if l.cantidad else 0
         conn.execute("INSERT INTO lote_lineas(lote_id,producto,cantidad,merma,costo_unit) VALUES (?,?,?,?,?)",
                      (lote_id, l.producto, l.cantidad, l.merma, round(costo_unit, 4)))
-        _ = unidades
     conn.execute("UPDATE lotes SET costo_materiales=? WHERE id=?", (r2(costo_total), lote_id))
     conn.execute("UPDATE activos SET horas_operacion = horas_operacion + ? WHERE en_linea=1", (horas,))
+
+
+def crear_lote(conn, data: LoteIn) -> int:
+    cfg = get_config(conn)
+    f, horas, lineas, litros_env = _validar_lote_datos(cfg, data)
+    codigo = siguiente_codigo_lote(conn, data.fecha)
+    venc = (f + timedelta(days=int(cfg_float(cfg, "vida_util_dias") or 180))).isoformat()
+    merma_total = sum(l.merma for l in lineas)
+    cur = conn.execute(
+        "INSERT INTO lotes(codigo,fecha,hora_inicio,hora_fin,horas,turno,operador,registro_sanitario,"
+        "fecha_vencimiento,agua_cruda_l,permeado_l,rechazo_l,litros_envasados,envases_merma,estado,observaciones) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'EN_ANALISIS', ?)",
+        (codigo, data.fecha, data.hora_inicio, data.hora_fin, horas, data.turno, data.operador,
+         data.registro_sanitario or cfg.get("registro_sanitario"), venc, data.agua_cruda_l, data.permeado_l,
+         r2(data.agua_cruda_l - data.permeado_l), litros_env, merma_total, data.observaciones))
+    lote_id = cur.lastrowid
+    _aplicar_lote_bom(conn, lote_id, codigo, data, horas, lineas)
     return lote_id
+
+
+def actualizar_lote(conn, lote_id: int, data: LoteIn) -> None:
+    lote = conn.execute("SELECT * FROM lotes WHERE id=?", (lote_id,)).fetchone()
+    if not lote:
+        raise BusinessError("Lote no encontrado.")
+    vendido = conn.execute("SELECT COALESCE(SUM(vendido),0) FROM lote_lineas WHERE lote_id=?", (lote_id,)).fetchone()[0]
+    if vendido:
+        raise BusinessError("El lote ya tiene ventas vinculadas: no se puede editar (trazabilidad).")
+    cfg = get_config(conn)
+    # Revertir consumo y horas previas antes de validar el nuevo BOM
+    _revertir_movimientos(conn, "lote_id", lote_id)
+    conn.execute("UPDATE activos SET horas_operacion = MAX(0, horas_operacion - ?) WHERE en_linea=1", (lote["horas"],))
+    conn.execute("DELETE FROM lote_lineas WHERE lote_id=?", (lote_id,))
+    conn.execute("DELETE FROM lavados WHERE lote_id=?", (lote_id,))
+
+    f, horas, lineas, litros_env = _validar_lote_datos(cfg, data)
+    venc = (f + timedelta(days=int(cfg_float(cfg, "vida_util_dias") or 180))).isoformat()
+    merma_total = sum(l.merma for l in lineas)
+    conn.execute(
+        "UPDATE lotes SET fecha=?,hora_inicio=?,hora_fin=?,horas=?,turno=?,operador=?,registro_sanitario=?,"
+        "fecha_vencimiento=?,agua_cruda_l=?,permeado_l=?,rechazo_l=?,litros_envasados=?,envases_merma=?,"
+        "estado='EN_ANALISIS', motivo_bloqueo='Modificado: requiere revalidación de calidad', liberacion_manual=NULL, "
+        "observaciones=? WHERE id=?",
+        (data.fecha, data.hora_inicio, data.hora_fin, horas, data.turno, data.operador,
+         data.registro_sanitario or cfg.get("registro_sanitario"), venc, data.agua_cruda_l, data.permeado_l,
+         r2(data.agua_cruda_l - data.permeado_l), litros_env, merma_total, data.observaciones, lote_id))
+    _aplicar_lote_bom(conn, lote_id, lote["codigo"], data, horas, lineas)
+    reevaluar_lote(conn, lote_id)
 
 
 def eliminar_lote(conn, lote_id: int) -> None:
@@ -733,6 +769,66 @@ def anular_venta(conn, venta_id: int) -> None:
     conn.execute("DELETE FROM ventas WHERE id=?", (venta_id,))
 
 
+def actualizar_venta(conn, venta_id: int, v: VentaIn) -> int:
+    actual = conn.execute("SELECT * FROM ventas WHERE id=?", (venta_id,)).fetchone()
+    if not actual:
+        raise BusinessError("Venta no encontrada.")
+    serie, numero = actual["serie"], actual["numero"]
+    anular_venta(conn, venta_id)
+    nuevo_id = crear_venta(conn, v)
+    conn.execute("UPDATE ventas SET serie=?, numero=? WHERE id=?", (serie, numero, nuevo_id))
+    return nuevo_id
+
+
+def eliminar_cliente(conn, cliente_id: int) -> str:
+    cli = conn.execute("SELECT * FROM clientes WHERE id=?", (cliente_id,)).fetchone()
+    if not cli:
+        raise BusinessError("Cliente no encontrado.")
+    tiene_hist = (
+        conn.execute("SELECT COUNT(*) FROM ventas WHERE cliente_id=?", (cliente_id,)).fetchone()[0] > 0
+        or conn.execute("SELECT COUNT(*) FROM envases_mov WHERE cliente_id=?", (cliente_id,)).fetchone()[0] > 0
+    )
+    if tiene_hist:
+        conn.execute("UPDATE clientes SET activo=0 WHERE id=?", (cliente_id,))
+        return "desactivado"
+    conn.execute("DELETE FROM clientes WHERE id=?", (cliente_id,))
+    return "eliminado"
+
+
+def ficha_cliente(conn, cliente_id: int) -> Dict[str, Any]:
+    cli = conn.execute("SELECT * FROM clientes WHERE id=?", (cliente_id,)).fetchone()
+    if not cli:
+        raise BusinessError("Cliente no encontrado.")
+    c = dict(cli)
+    saldos = saldo_envases(conn)[cliente_id]
+    c["bidones_prestados"] = saldos["BIDON20"]
+    c["dispensadores_prestados"] = saldos["DISPENSADOR"]
+    ventas_cli = rows(conn.execute(
+        "SELECT * FROM ventas WHERE cliente_id=? ORDER BY fecha DESC, id DESC", (cliente_id,)
+    ))
+    items_map = defaultdict(list)
+    for it in rows(conn.execute(
+        "SELECT vi.*, l.codigo AS lote FROM venta_items vi LEFT JOIN lote_lineas ll ON ll.id=vi.lote_linea_id "
+        "LEFT JOIN lotes l ON l.id=ll.lote_id"
+    )):
+        items_map[it["venta_id"]].append(it)
+    for vt in ventas_cli:
+        vt["items"] = items_map.get(vt["id"], [])
+        vt["comprobante"] = f"{vt['serie']}-{int(vt['numero']):08d}"
+    envases = rows(conn.execute(
+        "SELECT * FROM envases_mov WHERE cliente_id=? ORDER BY fecha DESC, id DESC", (cliente_id,)
+    ))
+    cxc = r2(sum((x["total"] - x["pagado"]) for x in ventas_cli))
+    total_comprado = r2(sum(x["total"] for x in ventas_cli))
+    fidelizacion = prediction_engine.estado_fidelizacion(conn, cliente_id)
+    radar = prediction_engine.calcular_radar(conn)
+    pred = next((x for x in radar["clientes"] if x["cliente_id"] == cliente_id), None)
+    return {
+        "cliente": c, "ventas": ventas_cli, "envases": envases, "cxc": cxc,
+        "total_comprado": total_comprado, "fidelizacion": fidelizacion, "radar": pred,
+    }
+
+
 def registrar_cobro(conn, venta_id: int, fecha: str, monto: float, medio: str, nro_operacion: str = "") -> None:
     v = conn.execute("SELECT * FROM ventas WHERE id=?", (venta_id,)).fetchone()
     if not v:
@@ -892,6 +988,44 @@ def eliminar_compra(conn, compra_id: int) -> None:
     conn.execute("DELETE FROM compras WHERE id=?", (compra_id,))
 
 
+def actualizar_compra(conn, compra_id: int, d: Dict[str, Any]) -> int:
+    actual = conn.execute("SELECT * FROM compras WHERE id=?", (compra_id,)).fetchone()
+    if not actual:
+        raise BusinessError("Compra no encontrada.")
+    eliminar_compra(conn, compra_id)
+    return crear_compra(conn, d)
+
+
+def actualizar_activo(conn, activo_id: int, d: Dict[str, Any]) -> None:
+    a = conn.execute("SELECT * FROM activos WHERE id=?", (activo_id,)).fetchone()
+    if not a:
+        raise BusinessError("Activo no encontrado.")
+    cat = d.get("categoria") or a["categoria"]
+    if cat not in CATEGORIAS_ACTIVO:
+        raise BusinessError("Categoría de activo inválida.")
+    valor_total = float(d.get("valor_total") or 0)
+    con_igv = bool(d.get("con_igv"))
+    tasa = float(d["tasa_depr"]) / 100 if d.get("tasa_depr") not in (None, "") else CATEGORIAS_ACTIVO[cat][1]
+    base = r2(valor_total / 1.18) if con_igv else r2(valor_total)
+    igv = r2(valor_total - base) if con_igv else 0.0
+    conn.execute(
+        "UPDATE activos SET codigo=?,nombre=?,categoria=?,fecha_adquisicion=?,cantidad=?,valor_total=?,"
+        "base=?,igv=?,tasa_depr=?,depreciable=?,proveedor=?,comprobante=?,en_linea=?,estado=? WHERE id=?",
+        (d.get("codigo") or a["codigo"], d["nombre"], cat, d["fecha_adquisicion"],
+         int(d.get("cantidad") or 1), r2(valor_total), base, igv, tasa,
+         int(cat != "INSTRUMENTOS" and tasa > 0), d.get("proveedor") or "", d.get("comprobante") or "",
+         int(bool(d.get("en_linea"))), d.get("estado") or "OPERATIVO", activo_id))
+
+
+def eliminar_activo(conn, activo_id: int) -> None:
+    a = conn.execute("SELECT * FROM activos WHERE id=?", (activo_id,)).fetchone()
+    if not a:
+        raise BusinessError("Activo no encontrado.")
+    if a["compra_id"]:
+        raise BusinessError("Este activo proviene de una compra registrada: elimine la compra en Módulo 5.")
+    conn.execute("DELETE FROM activos WHERE id=?", (activo_id,))
+
+
 def compras_listado(conn, d1: Optional[str] = None, d2: Optional[str] = None) -> List[Dict]:
     q, p = "SELECT * FROM compras WHERE 1=1", []
     if d1:
@@ -1009,8 +1143,11 @@ def estado_resultados_y_flujo(conn, anio: int) -> Dict[str, Any]:
     acum_base, ir_acum = 0.0, 0.0
     saldo_caja = conn.execute(
         "SELECT (SELECT COALESCE(SUM(monto),0) FROM capital WHERE fecha < ?) + "
-        "(SELECT COALESCE(SUM(monto),0) FROM cobros WHERE fecha < ?) - "
-        "(SELECT COALESCE(SUM(total),0) FROM compras WHERE fecha < ?)", (f"{anio}-01-01",) * 3).fetchone()[0]
+        "(SELECT COALESCE(SUM(monto),0) FROM cobros WHERE fecha < ?) + "
+        "(SELECT COALESCE(SUM(monto),0) FROM prestamos WHERE fecha_desembolso < ?) - "
+        "(SELECT COALESCE(SUM(total),0) FROM compras WHERE fecha < ?) - "
+        "(SELECT COALESCE(SUM(cuota_total),0) FROM prestamo_cuotas WHERE estado='PAGADA' AND fecha_pago < ?)",
+        (f"{anio}-01-01",) * 5).fetchone()[0]
     prev_anio = f"{anio - 1}12"
     impuestos_prev = liq.get(prev_anio, {})
     pendiente_pago = (impuestos_prev.get("igv_pagar", 0) + impuestos_prev.get("ir_pago_cuenta", 0)) if impuestos_prev else 0
@@ -1029,6 +1166,11 @@ def estado_resultados_y_flujo(conn, anio: int) -> Dict[str, Any]:
 
         cap = conn.execute("SELECT COALESCE(SUM(monto),0) FROM capital WHERE fecha BETWEEN ? AND ?", (d1, d2)).fetchone()[0]
         cob = conn.execute("SELECT COALESCE(SUM(monto),0) FROM cobros WHERE fecha BETWEEN ? AND ?", (d1, d2)).fetchone()[0]
+        desemb = conn.execute("SELECT COALESCE(SUM(monto),0) FROM prestamos WHERE fecha_desembolso BETWEEN ? AND ?",
+                              (d1, d2)).fetchone()[0]
+        cuotas_p = conn.execute(
+            "SELECT COALESCE(SUM(cuota_total),0) FROM prestamo_cuotas WHERE estado='PAGADA' AND fecha_pago BETWEEN ? AND ?",
+            (d1, d2)).fetchone()[0]
         inv = conn.execute("SELECT COALESCE(SUM(total),0) FROM compras WHERE grupo='ACTIVO' AND fecha BETWEEN ? AND ?",
                            (d1, d2)).fetchone()[0]
         pag = conn.execute("SELECT COALESCE(SUM(total),0) FROM compras WHERE grupo!='ACTIVO' AND fecha BETWEEN ? AND ?",
@@ -1036,9 +1178,10 @@ def estado_resultados_y_flujo(conn, anio: int) -> Dict[str, Any]:
         imp = pendiente_pago  # impuestos del mes anterior se pagan según cronograma en el mes siguiente
         l = liq.get(p, {})
         pendiente_pago = l.get("igv_pagar", 0) + l.get("ir_pago_cuenta", 0) if l else 0
-        neto = cap + cob - inv - pag - imp
+        neto = cap + cob + desemb - inv - pag - imp - cuotas_p
         saldo_caja += neto
-        flujo.append({"periodo": p, "capital": r2(cap), "cobros": r2(cob), "inversion": r2(-inv),
+        flujo.append({"periodo": p, "capital": r2(cap), "cobros": r2(cob), "prestamos": r2(desemb),
+                      "cuotas": r2(-cuotas_p), "inversion": r2(-inv),
                       "pagos": r2(-pag), "impuestos": r2(-imp), "neto": r2(neto), "saldo": r2(saldo_caja)})
     tot = {k: r2(sum(x[k] for x in pnl)) for k in pnl[0] if k != "periodo"}
     totf = {k: r2(sum(x[k] for x in flujo)) for k in flujo[0] if k not in ("periodo", "saldo")}
@@ -1161,8 +1304,11 @@ def compute_kpis(conn, d1: str, d2: str) -> Dict[str, Any]:
     ir_est = impuesto_rmt_anual(uai + res["no_deducible"], cfg_float(cfg, "uit"))
     caja = conn.execute(
         "SELECT (SELECT COALESCE(SUM(monto),0) FROM capital WHERE fecha <= ?) + "
-        "(SELECT COALESCE(SUM(monto),0) FROM cobros WHERE fecha <= ?) - "
-        "(SELECT COALESCE(SUM(total),0) FROM compras WHERE fecha <= ?)", (d2, d2, d2)).fetchone()[0]
+        "(SELECT COALESCE(SUM(monto),0) FROM cobros WHERE fecha <= ?) + "
+        "(SELECT COALESCE(SUM(monto),0) FROM prestamos WHERE fecha_desembolso <= ?) - "
+        "(SELECT COALESCE(SUM(total),0) FROM compras WHERE fecha <= ?) - "
+        "(SELECT COALESCE(SUM(cuota_total),0) FROM prestamo_cuotas WHERE estado='PAGADA' AND fecha_pago <= ?)",
+        (d2,) * 5).fetchone()[0]
     liq = [l for l in liquidacion_621(conn) if l["periodo"] < periodo_de(d2)]
     impuestos_pagados = sum(l["igv_pagar"] + l["ir_pago_cuenta"] for l in liq)
     cxc = conn.execute("SELECT COALESCE(SUM(total - pagado),0) FROM ventas").fetchone()[0]
@@ -1221,3 +1367,290 @@ def alertas_sistema(conn) -> List[Dict[str, str]]:
         if p["estado"] == "VENCIDO":
             al.append({"nivel": "ambar", "texto": f"Mantenimiento vencido: {p['tarea']} · {p['activo']}", "url": "/activos"})
     return al
+
+
+# =============================================================================
+# V2.0: LOGÍSTICA (HOJA DE RUTA), WHATSAPP BOOSTER, PRÉSTAMOS Y PERSONAL
+# =============================================================================
+def _add_months(d: date, months: int) -> date:
+    m = d.month - 1 + months
+    y = d.year + m // 12
+    m = m % 12 + 1
+    import calendar
+    day = min(d.day, calendar.monthrange(y, m)[1])
+    return date(y, m, day)
+
+
+def crear_hoja_ruta(
+    conn,
+    fecha: str,
+    chofer: str,
+    vehiculo: str,
+    items_input: List[Dict[str, Any]],
+    observaciones: str = "",
+) -> int:
+    parse_date(fecha)
+    validos = [
+        it for it in items_input
+        if (int(it.get("bid20r") or 0) + int(it.get("bid20c") or 0) + int(it.get("agua10") or 0) + int(it.get("acc") or 0)) > 0
+    ]
+    if not validos:
+        raise BusinessError("Seleccione al menos un cliente con cantidades mayores a cero para la Hoja de Ruta.")
+
+    pref = f"HR-{fecha.replace('-', '')}-"
+    row = conn.execute("SELECT codigo FROM hojas_ruta WHERE codigo LIKE ? ORDER BY codigo DESC LIMIT 1",
+                       (pref + "%",)).fetchone()
+    seq = int(row["codigo"].split("-")[-1]) + 1 if row else 1
+    codigo = f"{pref}{seq:02d}"
+
+    zonas_set = []
+    enriched = []
+    for idx, it in enumerate(validos, start=1):
+        cid = int(it["cliente_id"])
+        cli = conn.execute("SELECT id, zona FROM clientes WHERE id=?", (cid,)).fetchone()
+        if not cli:
+            continue
+        if cli["zona"] and cli["zona"] not in zonas_set:
+            zonas_set.append(cli["zona"])
+        b20r = int(it.get("bid20r") or 0)
+        b20c = int(it.get("bid20c") or 0)
+        a10 = int(it.get("agua10") or 0)
+        acc = int(it.get("acc") or 0)
+        monto = 0.0
+        for prod, q in (("BID20R", b20r), ("BID20C", b20c), ("AGUA10", a10), ("ACC", acc)):
+            if q > 0:
+                p_u, _ = precio_unitario(conn, prod, q)
+                monto += p_u * q
+        enriched.append((cid, b20r, b20c, a10, acc, r2(monto), idx))
+
+    if not enriched:
+        raise BusinessError("No hay clientes válidos para la Hoja de Ruta.")
+
+    hoja_id = conn.execute(
+        "INSERT INTO hojas_ruta(codigo, fecha, chofer, vehiculo, zonas, estado, observaciones) "
+        "VALUES (?,?,?,?,?,'PLANIFICADA',?)",
+        (codigo, fecha, chofer or "Por asignar", vehiculo or "Furgoneta Reparto", ", ".join(zonas_set) or "General", observaciones),
+    ).lastrowid
+    for cid, b20r, b20c, a10, acc, monto, idx in enriched:
+        conn.execute(
+            "INSERT INTO hoja_ruta_items(hoja_id, cliente_id, bid20r, bid20c, agua10, acc, monto_estimado, orden) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (hoja_id, cid, b20r, b20c, a10, acc, monto, idx),
+        )
+    return hoja_id
+
+
+def hoja_ruta_detalle(conn, hoja_id: int) -> Dict[str, Any]:
+    h = conn.execute("SELECT * FROM hojas_ruta WHERE id=?", (hoja_id,)).fetchone()
+    if not h:
+        raise BusinessError("Hoja de Ruta no encontrada.")
+    items = rows(conn.execute(
+        "SELECT hi.*, c.nombre AS cliente, c.telefono, c.direccion, c.zona "
+        "FROM hoja_ruta_items hi JOIN clientes c ON c.id=hi.cliente_id "
+        "WHERE hi.hoja_id=? ORDER BY c.zona, hi.orden, hi.id", (hoja_id,)
+    ))
+    tot_b20r = sum(x["bid20r"] for x in items)
+    tot_b20c = sum(x["bid20c"] for x in items)
+    tot_a10 = sum(x["agua10"] for x in items)
+    tot_acc = sum(x["acc"] for x in items)
+    tot_litros = (tot_b20r + tot_b20c) * 20 + tot_a10 * 10
+    totales = {
+        "paradas": len(items),
+        "entregados": sum(1 for x in items if x["entregado"]),
+        "bid20r": tot_b20r,
+        "bid20c": tot_b20c,
+        "total_bidones_20l": tot_b20r + tot_b20c,
+        "agua10": tot_a10,
+        "acc": tot_acc,
+        "litros": tot_litros,
+        "peso_kg": round(tot_litros * 1.05, 1),
+        "monto_estimado": r2(sum(x["monto_estimado"] for x in items)),
+    }
+    return {"hoja": dict(h), "items": items, "totales": totales}
+
+
+def listar_hojas_ruta(conn) -> List[Dict[str, Any]]:
+    hojas = rows(conn.execute("SELECT * FROM hojas_ruta ORDER BY fecha DESC, id DESC LIMIT 50"))
+    for h in hojas:
+        agg = conn.execute(
+            "SELECT COUNT(*) n, COALESCE(SUM(bid20r),0) b20r, COALESCE(SUM(bid20c),0) b20c, "
+            "COALESCE(SUM(agua10),0) a10, COALESCE(SUM(acc),0) acc, COALESCE(SUM(monto_estimado),0) monto "
+            "FROM hoja_ruta_items WHERE hoja_id=?", (h["id"],)
+        ).fetchone()
+        h["paradas"] = agg["n"]
+        h["total_bid20"] = agg["b20r"] + agg["b20c"]
+        h["total_a10"] = agg["a10"]
+        h["total_acc"] = agg["acc"]
+        h["monto_estimado"] = r2(agg["monto"])
+    return hojas
+
+
+def render_whatsapp_template(
+    conn,
+    template_id: int,
+    cliente_id: int,
+    producto: str = "BID20R",
+    cantidad: int = 2,
+    promo_url: str = "",
+) -> Dict[str, Any]:
+    from urllib.parse import quote
+    tpl = conn.execute("SELECT * FROM whatsapp_templates WHERE id=?", (template_id,)).fetchone()
+    if not tpl:
+        raise BusinessError("Plantilla no encontrada.")
+    cli = conn.execute("SELECT * FROM clientes WHERE id=?", (cliente_id,)).fetchone()
+    if not cli:
+        raise BusinessError("Cliente no encontrado.")
+    cfg = get_config(conn)
+    cant = max(1, int(cantidad or 1))
+    p_unit, tramo = precio_unitario(conn, producto, cant)
+    fid = prediction_engine.estado_fidelizacion(conn, cliente_id)
+    desc = cfg_float(cfg, "descuento_fidelidad_monto") if fid["aplica_descuento_fin_mes"] else 0.0
+    monto = r2(max(0.0, p_unit * cant - desc))
+
+    reemplazos = {
+        "{nombre}": cli["nombre"],
+        "{zona}": cli["zona"] or "General",
+        "{cantidad}": str(cant),
+        "{producto}": PRODUCTOS[producto]["nombre"],
+        "{precio_unit}": f"{p_unit:.2f}",
+        "{monto}": f"{monto:.2f}",
+        "{descuento}": f"{desc:.2f}",
+        "{marca}": cfg.get("nombre_comercial") or "ACQUA Nova",
+        "{promo_url}": promo_url or "",
+    }
+    mensaje = tpl["cuerpo"]
+    for k, v in reemplazos.items():
+        mensaje = mensaje.replace(k, v)
+    mensaje = " ".join(mensaje.split()) if "\n" not in mensaje else mensaje.strip()
+    tel = prediction_engine.normalize_phone_pe(cli["telefono"])
+    url = f"https://wa.me/51{tel}?text={quote(mensaje, safe='')}" if tel else ""
+    return {
+        "mensaje": mensaje, "whatsapp_url": url, "telefono": tel,
+        "monto": monto, "precio_unit": p_unit, "tramo": tramo, "descuento": desc,
+    }
+
+
+def crear_prestamo(conn, d: Dict[str, Any]) -> int:
+    parse_date(d["fecha_desembolso"])
+    monto = float(d["monto"])
+    plazo = int(d["plazo_meses"])
+    tasa_anual = float(d.get("tasa_anual") or 0.0)
+    if monto <= 0 or plazo <= 0:
+        raise BusinessError("El monto y el plazo en meses deben ser mayores a cero.")
+    if tasa_anual < 0:
+        raise BusinessError("La tasa anual no puede ser negativa.")
+
+    pid = conn.execute(
+        "INSERT INTO prestamos(nombre, tipo, entidad, fecha_desembolso, monto, tasa_anual, plazo_meses, observaciones) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (d["nombre"].strip(), d.get("tipo") or "BANCARIO", d.get("entidad") or "", d["fecha_desembolso"],
+         r2(monto), round(tasa_anual, 4), plazo, d.get("observaciones") or ""),
+    ).lastrowid
+
+    f_des = parse_date(d["fecha_desembolso"])
+    i_mensual = (1 + tasa_anual / 100.0) ** (1 / 12) - 1 if tasa_anual > 0 else 0.0
+    if i_mensual > 0:
+        cuota_fija = monto * i_mensual / (1 - (1 + i_mensual) ** (-plazo))
+    else:
+        cuota_fija = monto / plazo
+
+    saldo = monto
+    for k in range(1, plazo + 1):
+        vence = _add_months(f_des, k).isoformat()
+        interes = r2(saldo * i_mensual)
+        if k == plazo:
+            amort = r2(saldo)
+            cuota_tot = r2(amort + interes)
+            saldo_fin = 0.0
+        else:
+            cuota_tot = r2(cuota_fija)
+            amort = r2(cuota_tot - interes)
+            saldo_fin = r2(max(0.0, saldo - amort))
+        conn.execute(
+            "INSERT INTO prestamo_cuotas(prestamo_id, nro_cuota, fecha_vencimiento, saldo_inicial, amortizacion, "
+            "interes, cuota_total, saldo_final, estado) VALUES (?,?,?,?,?,?,?,?,'PENDIENTE')",
+            (pid, k, vence, r2(saldo), amort, interes, cuota_tot, saldo_fin),
+        )
+        saldo = saldo_fin
+    return pid
+
+
+def pagar_cuota_prestamo(conn, cuota_id: int, fecha_pago: str, medio_pago: str = "TRANSFERENCIA") -> None:
+    parse_date(fecha_pago)
+    c = conn.execute("SELECT * FROM prestamo_cuotas WHERE id=?", (cuota_id,)).fetchone()
+    if not c:
+        raise BusinessError("Cuota no encontrada.")
+    if c["estado"] == "PAGADA":
+        raise BusinessError("La cuota ya figura pagada.")
+    conn.execute("UPDATE prestamo_cuotas SET estado='PAGADA', fecha_pago=?, medio_pago=? WHERE id=?",
+                 (fecha_pago, medio_pago, cuota_id))
+    pend = conn.execute("SELECT COUNT(*) FROM prestamo_cuotas WHERE prestamo_id=? AND estado='PENDIENTE'",
+                        (c["prestamo_id"],)).fetchone()[0]
+    if pend == 0:
+        conn.execute("UPDATE prestamos SET estado='CANCELADO' WHERE id=?", (c["prestamo_id"],))
+
+
+def eliminar_prestamo(conn, prestamo_id: int) -> None:
+    if not conn.execute("SELECT id FROM prestamos WHERE id=?", (prestamo_id,)).fetchone():
+        raise BusinessError("Préstamo no encontrado.")
+    conn.execute("DELETE FROM prestamos WHERE id=?", (prestamo_id,))
+
+
+def listar_prestamos(conn) -> List[Dict[str, Any]]:
+    data = rows(conn.execute("SELECT * FROM prestamos ORDER BY fecha_desembolso DESC, id DESC"))
+    cuotas = defaultdict(list)
+    for q in rows(conn.execute("SELECT * FROM prestamo_cuotas ORDER BY nro_cuota")):
+        cuotas[q["prestamo_id"]].append(q)
+    for p in data:
+        qs = cuotas.get(p["id"], [])
+        p["cuotas"] = qs
+        p["pagado_capital"] = r2(sum(q["amortizacion"] for q in qs if q["estado"] == "PAGADA"))
+        p["saldo_capital"] = r2(p["monto"] - p["pagado_capital"])
+        p["interes_total"] = r2(sum(q["interes"] for q in qs))
+    return data
+
+
+def registrar_pago_personal(conn, d: Dict[str, Any]) -> int:
+    parse_date(d["fecha_pago"])
+    base = float(d.get("monto_base") or 0)
+    bono = float(d.get("bonificacion") or 0)
+    desc = float(d.get("descuento") or 0)
+    neto = r2(base + bono - desc)
+    if neto <= 0:
+        raise BusinessError("El neto a pagar del trabajador debe ser mayor a cero.")
+    centro = d.get("centro_costo") or "PLANTA_COGS"
+    cat = ("COGS - Mano de Obra Directa (planilla operarios)" if centro == "PLANTA_COGS"
+           else "OPEX - Planilla administrativa y ventas")
+    medio = d.get("medio_pago") or "TRANSFERENCIA"
+    compra_id = crear_compra(conn, {
+        "fecha": d["fecha_pago"],
+        "tipo_doc": "PLA",
+        "serie": "PLAME",
+        "numero": d["periodo"].replace("-", ""),
+        "prov_doc_tipo": "1" if d.get("dni") else "0",
+        "prov_doc_num": d.get("dni") or "-",
+        "prov_nombre": d["empleado"].strip(),
+        "categoria": cat,
+        "descripcion": f"{d.get('tipo_pago') or 'SALARIO'} {d['periodo']} · {d.get('cargo') or ''} (Base {base:.2f} + Bono {bono:.2f} - Desc {desc:.2f})",
+        "total": neto,
+        "medio_pago": medio,
+        "nro_operacion": d.get("nro_operacion") or f"PLA-{d['periodo']}",
+    })
+    return conn.execute(
+        "INSERT INTO planilla_pagos(fecha_pago, periodo, empleado, dni, cargo, tipo_pago, centro_costo,"
+        "monto_base, bonificacion, descuento, neto_pagar, medio_pago, nro_operacion, compra_id) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (d["fecha_pago"], d["periodo"], d["empleado"].strip(), d.get("dni") or "", d.get("cargo") or "",
+         d.get("tipo_pago") or "SALARIO", centro, r2(base), r2(bono), r2(desc), neto, medio,
+         d.get("nro_operacion") or "", compra_id),
+    ).lastrowid
+
+
+def eliminar_pago_personal(conn, pago_id: int) -> None:
+    row = conn.execute("SELECT * FROM planilla_pagos WHERE id=?", (pago_id,)).fetchone()
+    if not row:
+        raise BusinessError("Registro de personal no encontrado.")
+    conn.execute("DELETE FROM planilla_pagos WHERE id=?", (pago_id,))
+    if row["compra_id"]:
+        eliminar_compra(conn, row["compra_id"])
+

@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
 
-<!-- Barra de filtros -->
-<form method="get" action="/" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-end justify-between gap-3">
+<!-- Barra de filtros Clean UI -->
+<form method="get" action="/" class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-end justify-between gap-3">
   <div class="flex flex-wrap items-end gap-3">
     <div>
-      <label class="block text-[11px] text-slate-400 mb-1">Periodo Mensual</label>
-      <select name="periodo" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white">
+      <label class="block text-[11px] font-semibold text-slate-500 mb-1">Periodo Mensual</label>
+      <select name="periodo" class="select select-bordered select-sm bg-white">
         <option value="ALL" {{ 'selected' if sel_periodo == 'ALL' }}>Acumulado Global</option>
         {% for p in periodos %}
         <option value="{{ p }}" {{ 'selected' if sel_periodo == p }}>{{ p[:4] }}-{{ p[4:] }}</option>
@@ -14,65 +14,81 @@
       </select>
     </div>
     <div>
-      <label class="block text-[11px] text-slate-400 mb-1">Desde</label>
-      <input type="date" name="d1" value="{{ d1 }}" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white" />
+      <label class="block text-[11px] font-semibold text-slate-500 mb-1">Desde</label>
+      <input type="date" name="d1" value="{{ d1 }}" class="input input-bordered input-sm bg-white" />
     </div>
     <div>
-      <label class="block text-[11px] text-slate-400 mb-1">Hasta</label>
-      <input type="date" name="d2" value="{{ d2 }}" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white" />
+      <label class="block text-[11px] font-semibold text-slate-500 mb-1">Hasta</label>
+      <input type="date" name="d2" value="{{ d2 }}" class="input input-bordered input-sm bg-white" />
     </div>
-    <button type="submit" class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Aplicar Filtro</button>
-    <a href="/" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">Mes Actual</a>
+    <button type="submit" class="btn btn-primary btn-sm text-white">Aplicar Filtro</button>
+    <a href="/" class="btn btn-ghost btn-sm border border-slate-200">Mes Actual</a>
   </div>
-  <div class="text-xs text-slate-400">
-    Rango activo: <span class="text-sky-300 font-semibold">{{ kpis.d1 }}</span> al <span class="text-sky-300 font-semibold">{{ kpis.d2 }}</span> ({{ kpis.dias_habiles }} días oper.)
+  <div class="text-xs text-slate-500">
+    Rango activo: <strong class="text-sky-700">{{ kpis.d1 }}</strong> al <strong class="text-sky-700">{{ kpis.d2 }}</strong> ({{ kpis.dias_habiles }} días oper.)
   </div>
 </form>
 
-<!-- Banner Radar Rápido -->
-<div class="bg-gradient-to-r from-slate-900 via-sky-950/40 to-slate-900 border border-sky-800/50 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-  <div class="flex flex-wrap items-center gap-4 text-xs">
-    <span class="font-bold text-sky-300 text-sm">📡 Radar de Reposición Hoy:</span>
-    <span class="px-2.5 py-1 rounded-full bg-red-950 border border-red-700 text-red-300 font-semibold">🔴 {{ radar_resumen.clientes_rojo }} Críticos</span>
-    <span class="px-2.5 py-1 rounded-full bg-amber-950 border border-amber-700 text-amber-300 font-semibold">🟡 {{ radar_resumen.clientes_ambar }} Próximos</span>
-    <span class="px-2.5 py-1 rounded-full bg-yellow-950 border border-yellow-600 text-yellow-300 font-semibold">🎁 {{ radar_resumen.clientes_con_descuento }} Con descuento mes</span>
-    <span class="text-slate-300">Proyección semana: <strong>{{ radar_resumen.bidones_proyectados_semana }} bidones</strong></span>
+<!-- Widgets rápidos DaisyUI + Accesos SUNAT/Radar -->
+<div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+  <div class="xl:col-span-2 bg-gradient-to-r from-sky-50 via-white to-teal-50 border border-sky-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+    <div class="flex flex-wrap items-center gap-2.5 text-xs">
+      <span class="font-bold text-sky-900 text-sm">📡 Radar de Reposición Hoy:</span>
+      <span class="badge badge-error text-white font-semibold py-2.5">🔴 {{ radar_resumen.clientes_rojo }} Críticos</span>
+      <span class="badge badge-warning font-semibold py-2.5">🟡 {{ radar_resumen.clientes_ambar }} Próximos</span>
+      <span class="badge badge-outline border-amber-500 text-amber-700 font-semibold py-2.5">🎁 {{ radar_resumen.clientes_con_descuento }} Desc. Mes</span>
+      <span class="text-slate-600">Semana: <strong>{{ radar_resumen.bidones_proyectados_semana }} bid.</strong></span>
+    </div>
+    <div class="flex gap-2">
+      <a href="/radar-reposicion" class="btn btn-success btn-sm text-white">Radar 2.0 →</a>
+      <a href="/logistica" class="btn btn-outline btn-sm border-sky-300 text-sky-700">🚚 Hojas de Ruta</a>
+    </div>
   </div>
-  <a href="/radar-reposicion" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Ir al Radar y WhatsApp →</a>
+
+  <div class="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+    <div class="text-xs">
+      <div class="font-bold text-slate-900">🏛️ Reportes SUNAT RMT</div>
+      <div class="text-slate-500">PLE 14.1, PLE 8.1, Diario 5.3 y Excel</div>
+    </div>
+    <div class="flex gap-1.5">
+      <a href="/tributario" class="btn btn-primary btn-xs text-white">Ver Libros TXT</a>
+      <a href="/export/excel" class="btn btn-outline btn-xs border-emerald-400 text-emerald-700">Excel (.xlsx)</a>
+    </div>
+  </div>
 </div>
 
 <!-- 1. KPIs DE PRODUCCIÓN -->
-<section class="space-y-3">
-  <h2 class="text-sm font-bold text-sky-300 uppercase tracking-wider">1. KPIs de Producción & Balance Hídrico (Planta 300 LPH)</h2>
+<section class="space-y-2.5">
+  <h2 class="text-xs font-bold text-sky-700 uppercase tracking-wider">1. KPIs de Producción & Balance Hídrico (Planta {{ cfg.capacidad_lph }} LPH)</h2>
   <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Litros Envasados</div>
-      <div class="text-xl font-bold text-white tabular-nums mt-1">{{ "{:,.0f}".format(kpis.produccion.litros_envasados) }} L</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Litros Envasados</div>
+      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ "{:,.0f}".format(kpis.produccion.litros_envasados) }} L</div>
       <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.produccion.lotes }} lotes · {{ kpis.produccion.horas }} h</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Uso Capacidad (300 LPH)</div>
-      <div class="text-xl font-bold text-sky-400 tabular-nums mt-1">{{ kpis.produccion.utilizacion }}%</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Uso Capacidad (300 LPH)</div>
+      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.produccion.utilizacion }}%</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Inst: {{ "{:,.0f}".format(kpis.produccion.capacidad_instalada) }} L · {{ kpis.produccion.rendimiento_lph }} LPH</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Eficiencia Conversión</div>
-      <div class="text-xl font-bold text-emerald-400 tabular-nums mt-1">{{ kpis.produccion.eficiencia_conversion }}%</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Eficiencia Conversión</div>
+      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.produccion.eficiencia_conversion }}%</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Recup. OI: {{ kpis.produccion.recuperacion_oi }}%</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Ratio Tratada / Rechazo</div>
-      <div class="text-xl font-bold text-white tabular-nums mt-1">{{ kpis.produccion.ratio_tratada_rechazo }}x</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Ratio Tratada / Rechazo</div>
+      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ kpis.produccion.ratio_tratada_rechazo }}x</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Rechazo OI: {{ "{:,.0f}".format(kpis.produccion.rechazo) }} L</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Merma de Envases</div>
-      <div class="text-xl font-bold {{ 'text-amber-400' if kpis.produccion.merma_pct > 2 else 'text-emerald-400' }} tabular-nums mt-1">{{ kpis.produccion.merma_pct }}%</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Merma de Envases</div>
+      <div class="text-xl font-bold {{ 'text-amber-600' if kpis.produccion.merma_pct > 2 else 'text-emerald-600' }} tabular-nums mt-1">{{ kpis.produccion.merma_pct }}%</div>
       <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.produccion.envases_merma }} und mermadas</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Costo Unit. (20L Rec / 10L)</div>
-      <div class="text-base font-bold text-white tabular-nums mt-1">
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Costo Unit. (20L Rec / 10L)</div>
+      <div class="text-base font-bold text-slate-900 tabular-nums mt-1">
         S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.BID20R.total) }} / S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.AGUA10.total) }}
       </div>
       <div class="text-[11px] text-slate-400 mt-0.5">20L Comp: S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.BID20C.total) }}</div>
@@ -80,34 +96,34 @@
   </div>
 </section>
 
-<!-- 2. KPIs DE CALIDAD FISICOQUÍMICA -->
-<section class="space-y-3">
-  <h2 class="text-sm font-bold text-emerald-400 uppercase tracking-wider">2. KPIs de Calidad Fisicoquímica & Inocuidad</h2>
+<!-- 2. KPIs DE CALIDAD -->
+<section class="space-y-2.5">
+  <h2 class="text-xs font-bold text-emerald-700 uppercase tracking-wider">2. KPIs de Calidad Fisicoquímica & Inocuidad</h2>
   <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">% Aprobados a la Primera</div>
-      <div class="text-xl font-bold text-emerald-400 tabular-nums mt-1">{{ kpis.calidad.pct_primera }}%</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">% Aprobados a la Primera</div>
+      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.calidad.pct_primera }}%</div>
       <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.calidad.aprobados_primera }} de {{ kpis.calidad.evaluados }} evaluados</div>
     </div>
-    <div class="bg-slate-900 border {{ 'border-red-700 bg-red-950/30' if kpis.calidad.cuarentena_total > 0 else 'border-slate-800' }} rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Lotes en Cuarentena / Bloqueados</div>
-      <div class="text-xl font-bold {{ 'text-red-400' if kpis.calidad.cuarentena_total > 0 else 'text-emerald-400' }} tabular-nums mt-1">{{ kpis.calidad.cuarentena_total }}</div>
+    <div class="bg-white border {{ 'border-red-300 bg-red-50/40' if kpis.calidad.cuarentena_total > 0 else 'border-slate-200' }} rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Lotes en Cuarentena / Bloqueados</div>
+      <div class="text-xl font-bold {{ 'text-red-600' if kpis.calidad.cuarentena_total > 0 else 'text-emerald-600' }} tabular-nums mt-1">{{ kpis.calidad.cuarentena_total }}</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Bloqueo sanitario activo</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Lotes Liberados (Rango)</div>
-      <div class="text-xl font-bold text-sky-400 tabular-nums mt-1">{{ kpis.calidad.estados.get('LIBERADO', 0) }}</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Lotes Liberados (Rango)</div>
+      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.calidad.estados.get('LIBERADO', 0) }}</div>
       <div class="text-[11px] text-slate-400 mt-0.5">En análisis: {{ kpis.calidad.estados.get('EN_ANALISIS', 0) }}</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Ensayos Microbiológicos</div>
-      <div class="text-xl font-bold text-white tabular-nums mt-1">{{ kpis.calidad.micro_ok }} / {{ kpis.calidad.micro_n }}</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Ensayos Microbiológicos</div>
+      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ kpis.calidad.micro_ok }} / {{ kpis.calidad.micro_n }}</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Conformes DS 031-2010-SA</div>
     </div>
   </div>
   {% if kpis.calidad.alertas %}
-  <div class="bg-red-950/40 border border-red-800 rounded-xl p-3 text-xs text-red-200 space-y-1">
-    <div class="font-bold text-red-300">🚨 Alertas de Desviación Fisicoquímica en el periodo:</div>
+  <div class="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800 space-y-1">
+    <div class="font-bold text-red-900">🚨 Alertas de Desviación Fisicoquímica en el periodo:</div>
     {% for a in kpis.calidad.alertas %}
     <div>• <strong>{{ a.codigo }}</strong> ({{ a.fecha }} · {{ a.punto }}): {{ a.desviaciones }}</div>
     {% endfor %}
@@ -116,123 +132,122 @@
 </section>
 
 <!-- 3. KPIs DE VENTAS Y RENTABILIDAD -->
-<section class="space-y-3">
-  <h2 class="text-sm font-bold text-amber-400 uppercase tracking-wider">3. KPIs de Ventas, Rentabilidad y Flujo de Caja</h2>
+<section class="space-y-2.5">
+  <h2 class="text-xs font-bold text-amber-700 uppercase tracking-wider">3. KPIs de Ventas, Rentabilidad y Flujo de Caja</h2>
   <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Ventas Totales (inc. IGV)</div>
-      <div class="text-xl font-bold text-white tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.total) }}</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Ventas Totales (inc. IGV)</div>
+      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.total) }}</div>
       <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.ventas.n }} comp. · Base S/ {{ "{:,.2f}".format(kpis.ventas.base) }}</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Ticket Promedio</div>
-      <div class="text-xl font-bold text-sky-400 tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.ticket_promedio) }}</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Ticket Promedio</div>
+      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.ticket_promedio) }}</div>
       <div class="text-[11px] text-slate-400 mt-0.5">CxC Pendiente: S/ {{ "{:,.2f}".format(kpis.ventas.cxc) }}</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Margen Bruto</div>
-      <div class="text-xl font-bold text-emerald-400 tabular-nums mt-1">{{ kpis.ventas.margen_bruto }}%</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Margen Bruto</div>
+      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.ventas.margen_bruto }}%</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Bruta: S/ {{ "{:,.2f}".format(kpis.ventas.utilidad_bruta) }}</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Utilidad Neta Est.</div>
-      <div class="text-xl font-bold {{ 'text-emerald-400' if kpis.ventas.utilidad_neta >= 0 else 'text-red-400' }} tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.utilidad_neta) }}</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Utilidad Neta Est.</div>
+      <div class="text-xl font-bold {{ 'text-emerald-600' if kpis.ventas.utilidad_neta >= 0 else 'text-red-600' }} tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.utilidad_neta) }}</div>
       <div class="text-[11px] text-slate-400 mt-0.5">EBIT: S/ {{ "{:,.2f}".format(kpis.ventas.ebit) }}</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Flujo de Caja Disponible</div>
-      <div class="text-xl font-bold text-amber-300 tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.caja) }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Capital + Cobros - Egresos</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Flujo de Caja Disponible</div>
+      <div class="text-xl font-bold text-amber-600 tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.caja) }}</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">Capital + Cobros + Prést. - Egresos</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Bidones en Préstamo</div>
-      <div class="text-xl font-bold text-white tabular-nums mt-1">{{ kpis.ventas.bidones_prestados }} / {{ kpis.ventas.flota_bidones }}</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Bidones en Préstamo</div>
+      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ kpis.ventas.bidones_prestados }} / {{ kpis.ventas.flota_bidones }}</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Dispensadores: {{ kpis.ventas.dispensadores_prestados }} prest.</div>
     </div>
   </div>
 </section>
 
 <!-- 4. KPIs DE MANTENIMIENTO -->
-<section class="space-y-3">
-  <h2 class="text-sm font-bold text-purple-400 uppercase tracking-wider">4. KPIs de Equipos y Mantenimiento (300 LPH)</h2>
+<section class="space-y-2.5">
+  <h2 class="text-xs font-bold text-purple-700 uppercase tracking-wider">4. KPIs de Equipos y Mantenimiento ({{ cfg.capacidad_lph }} LPH)</h2>
   <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Disponibilidad de Planta</div>
-      <div class="text-xl font-bold text-emerald-400 tabular-nums mt-1">{{ kpis.mantenimiento.disponibilidad }}%</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Disponibilidad de Planta</div>
+      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.mantenimiento.disponibilidad }}%</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Paradas: {{ kpis.mantenimiento.horas_parada }} h</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Horas Lámpara UV 2 GPM</div>
-      <div class="text-xl font-bold text-sky-400 tabular-nums mt-1">{{ kpis.mantenimiento.uv.desde_cambio }} h</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Horas Lámpara UV 2 GPM</div>
+      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.mantenimiento.uv.desde_cambio }} h</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Vida útil: {{ kpis.mantenimiento.uv.vida or 8000 }} h</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Horas Membrana RO 4x40</div>
-      <div class="text-xl font-bold text-sky-400 tabular-nums mt-1">{{ kpis.mantenimiento.ro.desde_cambio }} h</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Horas Membrana RO 4x40</div>
+      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.mantenimiento.ro.desde_cambio }} h</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Total equipo: {{ kpis.mantenimiento.ro.total }} h</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Cumplimiento Preventivo</div>
-      <div class="text-xl font-bold {{ 'text-amber-400' if kpis.mantenimiento.cumplimiento < 90 else 'text-emerald-400' }} tabular-nums mt-1">{{ kpis.mantenimiento.cumplimiento }}%</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Cumplimiento Preventivo</div>
+      <div class="text-xl font-bold {{ 'text-amber-600' if kpis.mantenimiento.cumplimiento < 90 else 'text-emerald-600' }} tabular-nums mt-1">{{ kpis.mantenimiento.cumplimiento }}%</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Vencidos: {{ kpis.mantenimiento.planes_vencidos|length }}</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5">
-      <div class="text-[11px] text-slate-400">Costo Mant. / Litro</div>
-      <div class="text-xl font-bold text-white tabular-nums mt-1">S/ {{ "%.4f"|format(kpis.mantenimiento.costo_litro) }}</div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Costo Mant. / Litro</div>
+      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">S/ {{ "%.4f"|format(kpis.mantenimiento.costo_litro) }}</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Gasto periodo: S/ {{ "{:,.2f}".format(kpis.mantenimiento.costo) }}</div>
     </div>
   </div>
 </section>
 
-<!-- GRÁFICOS CHART.JS -->
+<!-- GRÁFICOS CHART.JS (Paleta Clean UI) -->
 <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-  <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-    <h3 class="text-xs font-bold text-slate-200 mb-3">Balance Hídrico por Fecha (Permeado vs Rechazo OI en Litros)</h3>
+  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+    <h3 class="text-xs font-bold text-slate-700 mb-3">Balance Hídrico por Fecha (Permeado vs Rechazo OI en Litros)</h3>
     <canvas id="chartProd" height="140"></canvas>
   </div>
-  <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-    <h3 class="text-xs font-bold text-slate-200 mb-3">Tendencia Calidad: TDS (ppm) por Punto de Muestreo</h3>
+  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+    <h3 class="text-xs font-bold text-slate-700 mb-3">Tendencia Calidad: TDS (ppm) por Punto de Muestreo</h3>
     <canvas id="chartTDS" height="140"></canvas>
   </div>
-  <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-    <h3 class="text-xs font-bold text-slate-200 mb-3">Mix de Ventas por Presentación (S/)</h3>
+  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+    <h3 class="text-xs font-bold text-slate-700 mb-3">Mix de Ventas por Presentación (S/)</h3>
     <canvas id="chartMix" height="140"></canvas>
   </div>
-  <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-    <h3 class="text-xs font-bold text-slate-200 mb-3">Tendencia de pH y Cloro Residual (Producto Terminado / Post-Carbón)</h3>
+  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+    <h3 class="text-xs font-bold text-slate-700 mb-3">Tendencia de pH y Cloro Residual</h3>
     <canvas id="chartPhCloro" height="140"></canvas>
   </div>
 </section>
-
 {% endblock %}
 
 {% block scripts %}
 <script>
 const K = {{ kpis | tojson }};
-Chart.defaults.color = '#94a3b8';
-Chart.defaults.borderColor = '#1e293b';
+Chart.defaults.color = '#475569';
+Chart.defaults.borderColor = '#e2e8f0';
 
 new Chart(document.getElementById('chartProd'), {
   type: 'bar',
   data: {
     labels: K.serie_prod.map(x => x.fecha),
     datasets: [
-      { label: 'Envasado (L)', data: K.serie_prod.map(x => x.env), backgroundColor: '#0ea5e9' },
-      { label: 'Permeado OI (L)', data: K.serie_prod.map(x => x.perm), backgroundColor: '#10b981' },
-      { label: 'Rechazo OI (L)', data: K.serie_prod.map(x => x.rech), backgroundColor: '#f59e0b' },
+      { label: 'Envasado (L)', data: K.serie_prod.map(x => x.env), backgroundColor: '#0284c7' },
+      { label: 'Permeado OI (L)', data: K.serie_prod.map(x => x.perm), backgroundColor: '#059669' },
+      { label: 'Rechazo OI (L)', data: K.serie_prod.map(x => x.rech), backgroundColor: '#d97706' },
     ]
   },
   options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
 });
 
 const tdsMap = K.calidad.tendencias.tds || {};
-const colors = { AGUA_CRUDA: '#f59e0b', POST_FILTROS: '#a855f7', PERMEADO_OI: '#0ea5e9', PRODUCTO_TERMINADO: '#10b981', POST_UV_OZONO: '#38bdf8' };
+const colors = { AGUA_CRUDA: '#d97706', POST_FILTROS: '#7c3aed', PERMEADO_OI: '#0284c7', PRODUCTO_TERMINADO: '#059669', POST_UV_OZONO: '#0891b2' };
 new Chart(document.getElementById('chartTDS'), {
   type: 'line',
   data: {
     labels: K.calidad.fechas,
     datasets: Object.keys(tdsMap).map(p => ({
-      label: p, data: tdsMap[p], borderColor: colors[p] || '#94a3b8', tension: 0.25, spanGaps: true
+      label: p, data: tdsMap[p], borderColor: colors[p] || '#64748b', tension: 0.25, spanGaps: true
     }))
   },
   options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
@@ -242,7 +257,7 @@ new Chart(document.getElementById('chartMix'), {
   type: 'doughnut',
   data: {
     labels: K.ventas.mix.map(x => x.nombre),
-    datasets: [{ data: K.ventas.mix.map(x => x.monto), backgroundColor: ['#0ea5e9', '#10b981', '#f59e0b', '#a855f7'] }]
+    datasets: [{ data: K.ventas.mix.map(x => x.monto), backgroundColor: ['#0284c7', '#059669', '#d97706', '#7c3aed'] }]
   },
   options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
 });
@@ -254,8 +269,8 @@ new Chart(document.getElementById('chartPhCloro'), {
   data: {
     labels: K.calidad.fechas,
     datasets: [
-      { label: 'pH Producto Terminado', data: phPT, borderColor: '#10b981', tension: 0.25, spanGaps: true },
-      { label: 'Cloro Post-Carbón (mg/L)', data: clPF, borderColor: '#ef4444', tension: 0.25, spanGaps: true },
+      { label: 'pH Producto Terminado', data: phPT, borderColor: '#059669', tension: 0.25, spanGaps: true },
+      { label: 'Cloro Post-Carbón (mg/L)', data: clPF, borderColor: '#dc2626', tension: 0.25, spanGaps: true },
     ]
   },
   options: { responsive: true, plugins: { legend: { position: 'bottom' } } }

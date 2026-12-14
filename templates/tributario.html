@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
 
-<!-- Selector Periodo y Botones de Exportación SUNAT / Excel -->
-<section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+<!-- Destacado Exportadores SUNAT TXT y Excel -->
+<section class="bg-gradient-to-r from-sky-50 via-white to-emerald-50 border border-sky-200 rounded-2xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
   <form method="get" action="/tributario" class="flex items-center gap-3 text-xs">
-    <label class="text-slate-400">Periodo SUNAT:</label>
-    <select name="periodo" onchange="this.form.submit()" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-semibold">
+    <label class="font-semibold text-slate-700">Periodo Tributario SUNAT:</label>
+    <select name="periodo" onchange="this.form.submit()" class="select select-bordered select-sm bg-white font-bold">
       {% for p in periodos %}
       <option value="{{ p }}" {{ 'selected' if sel_periodo == p }}>{{ p[:4] }}-{{ p[4:] }}</option>
       {% endfor %}
@@ -13,91 +13,85 @@
   </form>
 
   <div class="flex flex-wrap gap-2 text-xs font-semibold">
-    <a href="/export/sunat/rvie/{{ sel_periodo }}" class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white">📄 TXT RVIE (PLE 14.1)</a>
-    <a href="/export/sunat/rce/{{ sel_periodo }}" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white">📄 TXT RCE (PLE 8.1)</a>
-    <a href="/export/sunat/diario/{{ sel_periodo }}" class="px-3.5 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white">📒 TXT Libro Diario (PLE 5.3)</a>
-    <a href="/export/excel?anio={{ anio }}" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">📊 Excel 6 Pestañas (.xlsx)</a>
+    <a href="/export/sunat/rvie/{{ sel_periodo }}" class="btn btn-sm btn-primary text-white">📄 TXT RVIE Ventas (PLE 14.1)</a>
+    <a href="/export/sunat/rce/{{ sel_periodo }}" class="btn btn-sm btn-secondary text-white">📄 TXT RCE Compras (PLE 8.1)</a>
+    <a href="/export/sunat/diario/{{ sel_periodo }}" class="btn btn-sm btn-accent text-white">📒 TXT Libro Diario (PLE 5.3)</a>
+    <a href="/export/excel?anio={{ anio }}" class="btn btn-sm btn-success text-white">📊 Excel RMT 6 Pestañas (.xlsx)</a>
   </div>
 </section>
 
 <!-- Liquidación Mensual F.621 -->
-<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
-  <h2 class="text-sm font-bold text-white mb-3">Liquidación Mensual Formulario Virtual 621 (IGV con Arrastre + Pago a Cuenta RMT 1.0%)</h2>
-  <table class="w-full text-xs text-right">
-    <thead class="text-[11px] text-slate-400 border-b border-slate-800">
-      <tr>
-        <th class="text-left py-2">Periodo</th>
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+  <h2 class="text-sm font-bold text-slate-900 mb-3">Liquidación Mensual Formulario Virtual 621 (IGV con Arrastre + Pago a Cuenta RMT 1.0%)</h2>
+  <table class="table table-xs w-full text-right">
+    <thead>
+      <tr class="text-slate-500">
+        <th class="text-left">Periodo</th>
         <th>Base Ventas</th><th>IGV Ventas</th><th>IGV Compras CF</th><th>Saldo Ant.</th>
         <th>IGV a Pagar</th><th>Saldo Favor Sig.</th><th>IR Pago Cta (1%)</th><th>Ret. 4ta</th><th>Total SUNAT</th>
       </tr>
     </thead>
-    <tbody class="divide-y divide-slate-800 tabular-nums">
+    <tbody class="tabular-nums">
       {% for l in liquidacion %}
-      <tr class="{{ 'bg-sky-950/30 font-semibold' if l.periodo == sel_periodo else '' }}">
-        <td class="text-left py-2 font-mono text-sky-300">{{ l.periodo[:4] }}-{{ l.periodo[4:] }}</td>
+      <tr class="{{ 'bg-sky-50 font-semibold' if l.periodo == sel_periodo else 'hover' }}">
+        <td class="text-left font-mono text-sky-700">{{ l.periodo[:4] }}-{{ l.periodo[4:] }}</td>
         <td>S/ {{ "{:,.2f}".format(l.ventas_base) }}</td>
         <td>S/ {{ "{:,.2f}".format(l.igv_ventas) }}</td>
-        <td class="text-emerald-400">S/ {{ "{:,.2f}".format(l.igv_compras) }}</td>
-        <td class="text-slate-400">S/ {{ "{:,.2f}".format(l.saldo_anterior) }}</td>
-        <td class="{{ 'text-amber-300 font-bold' if l.igv_pagar > 0 else 'text-slate-400' }}">S/ {{ "{:,.2f}".format(l.igv_pagar) }}</td>
-        <td class="text-sky-400 font-bold">S/ {{ "{:,.2f}".format(l.saldo_favor_siguiente) }}</td>
+        <td class="text-emerald-700">S/ {{ "{:,.2f}".format(l.igv_compras) }}</td>
+        <td class="text-slate-500">S/ {{ "{:,.2f}".format(l.saldo_anterior) }}</td>
+        <td class="{{ 'text-amber-700 font-bold' if l.igv_pagar > 0 else 'text-slate-400' }}">S/ {{ "{:,.2f}".format(l.igv_pagar) }}</td>
+        <td class="text-sky-700 font-bold">S/ {{ "{:,.2f}".format(l.saldo_favor_siguiente) }}</td>
         <td>S/ {{ "{:,.2f}".format(l.ir_pago_cuenta) }}</td>
         <td>S/ {{ "{:,.2f}".format(l.retenciones_4ta) }}</td>
-        <td class="font-bold text-white">S/ {{ "{:,.2f}".format(l.total_pagar) }}</td>
+        <td class="font-bold text-slate-900">S/ {{ "{:,.2f}".format(l.total_pagar) }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 </section>
 
-<!-- Regularización Anual RMT + Resumen Archivos -->
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 text-xs">
-    <h3 class="text-sm font-bold text-amber-400">Cálculo Anual Impuesto a la Renta · Régimen MYPE Tributario ({{ anio }})</h3>
-    <div class="space-y-1.5 divide-y divide-slate-800">
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2 text-xs">
+    <h3 class="text-sm font-bold text-amber-700">Cálculo Anual Impuesto a la Renta · Régimen MYPE Tributario ({{ anio }})</h3>
+    <div class="space-y-1.5 divide-y divide-slate-100">
       <div class="flex justify-between py-1"><span>UIT {{ anio }} / Tope 15 UIT</span><strong>S/ {{ "{:,.2f}".format(reg_anual.uit) }} / S/ {{ "{:,.2f}".format(reg_anual.limite_15uit) }}</strong></div>
       <div class="flex justify-between py-1"><span>Utilidad Operativa Contable (EBIT, inc. depreciación)</span><strong>S/ {{ "{:,.2f}".format(reg_anual.ebit) }}</strong></div>
       <div class="flex justify-between py-1"><span>(+) Adiciones (No deducibles / Exceso boletas 6%)</span><strong>S/ {{ "{:,.2f}".format(reg_anual.adiciones) }}</strong></div>
-      <div class="flex justify-between py-1"><span>(=) Renta Neta Imponible</span><strong class="text-sky-300">S/ {{ "{:,.2f}".format(reg_anual.renta_neta) }}</strong></div>
+      <div class="flex justify-between py-1"><span>(=) Renta Neta Imponible</span><strong class="text-sky-700">S/ {{ "{:,.2f}".format(reg_anual.renta_neta) }}</strong></div>
       <div class="flex justify-between py-1"><span>Tramo 1 (10% hasta 15 UIT)</span><span>S/ {{ "{:,.2f}".format(reg_anual.tramo1_imp) }}</span></div>
       <div class="flex justify-between py-1"><span>Tramo 2 (29.5% sobre exceso)</span><span>S/ {{ "{:,.2f}".format(reg_anual.tramo2_imp) }}</span></div>
-      <div class="flex justify-between py-1"><span>Impuesto Anual RMT Determinado</span><strong class="text-white">S/ {{ "{:,.2f}".format(reg_anual.impuesto) }}</strong></div>
+      <div class="flex justify-between py-1"><span>Impuesto Anual RMT Determinado</span><strong class="text-slate-900">S/ {{ "{:,.2f}".format(reg_anual.impuesto) }}</strong></div>
       <div class="flex justify-between py-1"><span>(-) Pagos a Cuenta Mensuales (1%)</span><span>S/ {{ "{:,.2f}".format(reg_anual.pagos_cuenta) }}</span></div>
-      <div class="flex justify-between py-1.5 text-sm font-bold {{ 'text-amber-300' if reg_anual.saldo_regularizar > 0 else 'text-emerald-400' }}">
+      <div class="flex justify-between py-1.5 text-sm font-bold {{ 'text-amber-700' if reg_anual.saldo_regularizar > 0 else 'text-emerald-700' }}">
         <span>Saldo por Regularizar (o a Favor)</span><span>S/ {{ "{:,.2f}".format(reg_anual.saldo_regularizar) }}</span>
       </div>
     </div>
   </section>
 
-  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 text-xs">
-    <h3 class="text-sm font-bold text-sky-300">Archivos Generados para {{ sel_periodo[:4] }}-{{ sel_periodo[4:] }}</h3>
-    <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
-      <div><strong>1. RVIE (PLE 14.1):</strong> <span class="font-mono text-sky-300">{{ fn_rvie }}</span> ({{ prev_rvie|length }} registros)</div>
-      <div><strong>2. RCE (PLE 8.1):</strong> <span class="font-mono text-indigo-300">{{ fn_rce }}</span> ({{ prev_rce|length }} registros)</div>
-      <div><strong>3. Diario Simplificado (PLE 5.3 PCGE):</strong> <span class="font-mono text-purple-300">{{ fn_dia }}</span> ({{ prev_dia|length }} líneas)</div>
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2 text-xs">
+    <h3 class="text-sm font-bold text-sky-700">Archivos Generados para {{ sel_periodo[:4] }}-{{ sel_periodo[4:] }}</h3>
+    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+      <div><strong>1. RVIE (PLE 14.1):</strong> <span class="font-mono text-sky-700">{{ fn_rvie }}</span> ({{ prev_rvie|length }} reg.)</div>
+      <div><strong>2. RCE (PLE 8.1):</strong> <span class="font-mono text-indigo-700">{{ fn_rce }}</span> ({{ prev_rce|length }} reg.)</div>
+      <div><strong>3. Diario Simplificado (PLE 5.3 PCGE):</strong> <span class="font-mono text-purple-700">{{ fn_dia }}</span> ({{ prev_dia|length }} líneas)</div>
     </div>
-    <div class="p-3 rounded-xl bg-emerald-950/30 border border-emerald-800/50 flex justify-between items-center">
+    <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex justify-between items-center">
       <span>Cuadre Contable Libro Diario (Debe = Haber):</span>
-      <strong class="text-emerald-300 tabular-nums">S/ {{ "{:,.2f}".format(total_debe) }} = S/ {{ "{:,.2f}".format(total_haber) }}</strong>
+      <strong class="text-emerald-700 tabular-nums">S/ {{ "{:,.2f}".format(total_debe) }} = S/ {{ "{:,.2f}".format(total_haber) }}</strong>
     </div>
   </section>
 </div>
 
-<!-- Vista Previa Libro Diario PCGE -->
-<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
-  <h3 class="text-sm font-bold text-white mb-3">Vista Previa Asientos PCGE · Libro Diario Formato Simplificado ({{ sel_periodo[:4] }}-{{ sel_periodo[4:] }})</h3>
-  <table class="w-full text-xs text-left">
-    <thead class="text-[11px] text-slate-400 border-b border-slate-800">
-      <tr><th class="py-2">CUO</th><th>Fecha</th><th>Cuenta PCGE</th><th>Comprobante</th><th>Glosa</th><th class="text-right">Debe</th><th class="text-right">Haber</th></tr>
-    </thead>
-    <tbody class="divide-y divide-slate-800">
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+  <h3 class="text-sm font-bold text-slate-900 mb-3">Vista Previa Asientos PCGE · Libro Diario Formato Simplificado ({{ sel_periodo[:4] }}-{{ sel_periodo[4:] }})</h3>
+  <table class="table table-xs w-full">
+    <thead><tr class="text-slate-500"><th>CUO</th><th>Fecha</th><th>Cuenta PCGE</th><th>Comprobante</th><th>Glosa</th><th class="text-right">Debe</th><th class="text-right">Haber</th></tr></thead>
+    <tbody>
       {% for e in prev_dia[:60] %}
-      <tr>
-        <td class="py-1.5 font-mono text-sky-300">{{ e.cuo }}</td>
-        <td>{{ e.fecha }}</td>
-        <td class="font-mono font-bold">{{ e.cuenta }}</td>
-        <td>{{ e.tipo_doc }} {{ e.serie }}-{{ e.numero }}</td>
-        <td class="text-slate-300">{{ e.glosa }}</td>
+      <tr class="hover">
+        <td class="font-mono text-sky-700">{{ e.cuo }}</td><td>{{ e.fecha }}</td>
+        <td class="font-mono font-bold">{{ e.cuenta }}</td><td>{{ e.tipo_doc }} {{ e.serie }}-{{ e.numero }}</td>
+        <td>{{ e.glosa }}</td>
         <td class="text-right tabular-nums">{{ "{:,.2f}".format(e.debe) if e.debe else '' }}</td>
         <td class="text-right tabular-nums">{{ "{:,.2f}".format(e.haber) if e.haber else '' }}</td>
       </tr>

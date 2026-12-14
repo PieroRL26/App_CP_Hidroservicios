@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <!-- Buscador + Directorio CRM -->
+  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
+    <form method="get" action="/clientes" class="flex flex-wrap gap-2 items-center justify-between">
+      <div class="flex flex-wrap gap-2 flex-1">
+        <input type="text" name="q" value="{{ q }}" placeholder="Buscar por nombre, RUC/DNI o teléfono..." class="input input-bordered input-sm flex-1 min-w-[200px] bg-white" />
+        <select name="zona" onchange="this.form.submit()" class="select select-bordered select-sm bg-white">
+          <option value="TODAS">Todas las Zonas</option>
+          {% for z in ZONAS %}<option value="{{ z }}" {{ 'selected' if zona==z }}>{{ z }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Buscar</button>
+      </div>
+      <span class="text-xs text-slate-500">{{ clientes|length }} clientes</span>
+    </form>
+
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Cliente / Doc.</th><th>Zona</th><th>WhatsApp</th><th>Frec. (días)</th><th>Bidones Prest.</th><th>Total Compras</th><th>CxC</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for c in clientes %}
+        <tr class="hover">
+          <td>
+            <a href="/clientes/{{ c.id }}" class="font-bold text-sky-700 hover:underline">{{ c.nombre }}</a>
+            <div class="text-[10px] text-slate-400">{{ 'RUC' if c.doc_tipo=='6' else 'DNI' }} {{ c.doc_num or '-' }}</div>
+          </td>
+          <td><span class="badge badge-ghost badge-xs">{{ c.zona }}</span></td>
+          <td>{{ c.telefono or '—' }}</td>
+          <td>{{ c.frecuencia_estimada_dias or 'Auto' }}</td>
+          <td class="font-bold {{ 'text-amber-700' if c.bidones_prestados > 0 else 'text-slate-400' }}">{{ c.bidones_prestados }}</td>
+          <td class="tabular-nums">S/ {{ "{:,.2f}".format(c.total_compras or 0) }}</td>
+          <td class="tabular-nums {{ 'text-red-600 font-bold' if c.cxc > 0 else 'text-slate-400' }}">S/ {{ "{:,.2f}".format(c.cxc or 0) }}</td>
+          <td class="whitespace-nowrap space-x-1">
+            <a href="/clientes/{{ c.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ficha 360°</a>
+            <form method="post" action="/clientes/{{ c.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar o desactivar cliente?')">
+              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <!-- Nuevo / Editar Cliente -->
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 h-fit">
+    <h2 class="text-sm font-bold text-slate-900">Nuevo Cliente CRM</h2>
+    <form method="post" action="/clientes/guardar" class="space-y-2.5 text-xs">
+      <input type="hidden" name="next_url" value="/clientes" />
+      <input type="text" name="nombre" placeholder="Razón Social / Nombre completo" required class="input input-bordered input-sm w-full bg-white" />
+      <div class="grid grid-cols-3 gap-2">
+        <select name="doc_tipo" class="select select-bordered select-sm bg-white"><option value="1">DNI</option><option value="6">RUC</option><option value="0">Sin doc</option></select>
+        <input type="text" name="doc_num" placeholder="N° RUC/DNI" class="col-span-2 input input-bordered input-sm bg-white" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="text" name="telefono" placeholder="WhatsApp (9xxxxxxxx)" class="input input-bordered input-sm bg-white" />
+        <select name="zona" class="select select-bordered select-sm bg-white">{% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select>
+      </div>
+      <input type="text" name="direccion" placeholder="Dirección de reparto" class="input input-bordered input-sm w-full bg-white" />
+      <div class="grid grid-cols-2 gap-2">
+        <input type="number" step="0.5" name="frecuencia_estimada_dias" placeholder="Frecuencia manual (días)" class="input input-bordered input-sm bg-white" />
+        <input type="number" name="meta_mensual" placeholder="Meta bidones/mes (4)" class="input input-bordered input-sm bg-white" />
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm w-full text-white">Guardar Cliente</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

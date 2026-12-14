@@ -1,0 +1,328 @@
+"""routers/finanzas.py - Módulo 5 (Compras/Capital) + Finanzas v2.0 (Préstamos, Personal y Archivo Digital)."""
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+from typing import Optional
+
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
+
+import security
+from database import DOCS_DIR, db_session, rows
+from models import CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, MEDIOS_PAGO_COMPRA, TIPOS_DOC_COMPRA
+from routers.deps import base_ctx, redir, require_module, sanitize_filename, templates, to_float
+from services import (
+    BusinessError,
+    actualizar_compra,
+    compras_listado,
+    crear_compra,
+    crear_prestamo,
+    eliminar_compra,
+    eliminar_pago_personal,
+    eliminar_prestamo,
+    estado_resultados_y_flujo,
+    listar_prestamos,
+    pagar_cuota_prestamo,
+    r2,
+    registrar_pago_personal,
+)
+
+router = APIRouter()
+ALLOWED_DOC_EXT = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
+
+
+@router.get("/compras", response_class=HTMLResponse)
+def compras_page(request: Request, anio: Optional[int] = None):
+    anio = anio or date.today().year
+    with db_session() as conn:
+        user = require_module(request, conn, "compras")
+        ctx = base_ctx(request, "compras", "Compras, Gastos y Capital", conn, user)
+        fin = estado_resultados_y_flujo(conn, anio)
+        ctx.update({
+            "anio": anio,
+            "compras": compras_listado(conn),
+            "capitales": rows(conn.execute("SELECT * FROM capital ORDER BY fecha DESC")),
+            "total_capital": conn.execute("SELECT COALESCE(SUM(monto),0) FROM capital").fetchone()[0],
+            "items": rows(conn.execute("SELECT * FROM items ORDER BY nombre")),
+            "pnl": fin["pnl"], "flujo": fin["flujo"],
+            "pnl_total": fin["pnl_total"], "flujo_total": fin["flujo_total"],
+            "TIPOS_DOC_COMPRA": TIPOS_DOC_COMPRA, "CATEGORIAS_GASTO": CATEGORIAS_GASTO,
+            "CATEGORIAS_ACTIVO": CATEGORIAS_ACTIVO, "MEDIOS_PAGO_COMPRA": MEDIOS_PAGO_COMPRA,
+        })
+        return templates.TemplateResponse(request, "compras.html", ctx)
+
+
+def _compra_dict(
+    fecha: str, tipo_doc: str, serie: str, numero: str, prov_doc_tipo: str, prov_doc_num: str,
+    prov_nombre: str, categoria: str, descripcion: str, moneda: str, total: float,
+    afecto_igv: Optional[str], medio_pago: str, nro_operacion: str, constancia: str,
+    cumple_requisitos: Optional[str], item_id: Optional[str], item_cantidad: Optional[str],
+    categoria_activo: str,
+) -> dict:
+    return {
+        "fecha": fecha, "tipo_doc": tipo_doc, "serie": serie, "numero": numero,
+        "prov_doc_tipo": prov_doc_tipo, "prov_doc_num": prov_doc_num, "prov_nombre": prov_nombre,
+        "categoria": categoria, "descripcion": descripcion, "moneda": moneda, "total": total,
+        "afecto_igv": bool(afecto_igv), "medio_pago": medio_pago, "nro_operacion": nro_operacion,
+        "constancia": constancia, "cumple_requisitos": bool(cumple_requisitos),
+        "item_id": int(item_id) if item_id else None,
+        "item_cantidad": to_float(item_cantidad),
+        "categoria_activo": categoria_activo,
+    }
+
+
+@router.post("/compras/nuevo")
+def post_nueva_compra(
+    request: Request, fecha: str = Form(...), tipo_doc: str = Form(...), serie: str = Form(""),
+    numero: str = Form(""), prov_doc_tipo: str = Form("6"), prov_doc_num: str = Form(""),
+    prov_nombre: str = Form(""), categoria: str = Form(...), descripcion: str = Form(""),
+    moneda: str = Form("PEN"), total: float = Form(...), afecto_igv: Optional[str] = Form(None),
+    medio_pago: str = Form("TRANSFERENCIA"), nro_operacion: str = Form(""), constancia: str = Form(""),
+    cumple_requisitos: Optional[str] = Form(None), item_id: Optional[str] = Form(None),
+    item_cantidad: Optional[str] = Form(None), categoria_activo: str = Form("MAQUINARIA"),
+):
+    payload = _compra_dict(
+        fecha, tipo_doc, serie, numero, prov_doc_tipo, prov_doc_num, prov_nombre,
+        categoria, descripcion, moneda, total, afecto_igv, medio_pago, nro_operacion,
+        constancia, cumple_requisitos, item_id, item_cantidad, categoria_activo,
+    )
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "compras")
+            cid = crear_compra(conn, payload)
+            security.log_audit(conn, user, "compras", "CREAR", "compra", cid,
+                               f"Doc {tipo_doc} {serie}-{numero} ({prov_nombre}) S/ {total:.2f}")
+        return redir("/compras", msg="Egreso registrado y clasificado tributariamente.")
+    except BusinessError as e:
+        return redir("/compras", err=str(e))
+
+
+@router.post("/compras/{compra_id}/editar")
+def post_editar_compra(
+    request: Request, compra_id: int, fecha: str = Form(...), tipo_doc: str = Form(...),
+    serie: str = Form(""), numero: str = Form(""), prov_doc_tipo: str = Form("6"),
+    prov_doc_num: str = Form(""), prov_nombre: str = Form(""), categoria: str = Form(...),
+    descripcion: str = Form(""), moneda: str = Form("PEN"), total: float = Form(...),
+    afecto_igv: Optional[str] = Form(None), medio_pago: str = Form("TRANSFERENCIA"),
+    nro_operacion: str = Form(""), constancia: str = Form(""),
+    cumple_requisitos: Optional[str] = Form(None), item_id: Optional[str] = Form(None),
+    item_cantidad: Optional[str] = Form(None), categoria_activo: str = Form("MAQUINARIA"),
+):
+    payload = _compra_dict(
+        fecha, tipo_doc, serie, numero, prov_doc_tipo, prov_doc_num, prov_nombre,
+        categoria, descripcion, moneda, total, afecto_igv, medio_pago, nro_operacion,
+        constancia, cumple_requisitos, item_id, item_cantidad, categoria_activo,
+    )
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "compras")
+            new_id = actualizar_compra(conn, compra_id, payload)
+            security.log_audit(conn, user, "compras", "EDITAR", "compra", new_id,
+                               f"Editó compra #{compra_id} -> #{new_id} S/ {total:.2f}")
+        return redir("/compras", msg="Compra / gasto actualizado con validación tributaria.")
+    except BusinessError as e:
+        return redir("/compras", err=str(e))
+
+
+@router.post("/compras/{compra_id}/eliminar")
+def post_eliminar_compra(request: Request, compra_id: int):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "compras")
+            eliminar_compra(conn, compra_id)
+            security.log_audit(conn, user, "compras", "ELIMINAR", "compra", compra_id, f"Eliminó compra #{compra_id}")
+        return redir("/compras", msg="Compra / gasto eliminado.")
+    except BusinessError as e:
+        return redir("/compras", err=str(e))
+
+
+@router.post("/capital/nuevo")
+def post_capital(
+    request: Request, fecha: str = Form(...), concepto: str = Form(...),
+    monto: float = Form(...), medio: str = Form("TRANSFERENCIA"), nro_operacion: str = Form(""),
+):
+    if monto <= 0:
+        return redir("/compras", err="El aporte de capital debe ser positivo.")
+    with db_session() as conn:
+        user = require_module(request, conn, "compras")
+        cid = conn.execute("INSERT INTO capital(fecha,concepto,monto,medio,nro_operacion) VALUES (?,?,?,?,?)",
+                           (fecha, concepto, r2(monto), medio, nro_operacion)).lastrowid
+        security.log_audit(conn, user, "compras", "CREAR", "capital", cid, f"Aporte capital S/ {monto:.2f}")
+    return redir("/compras", msg="Aporte de capital registrado.")
+
+
+# =============================================================================
+# FINANZAS V2.0: PRÉSTAMOS/AMORTIZACIONES, PERSONAL Y ARCHIVO DIGITAL
+# =============================================================================
+@router.get("/finanzas", response_class=HTMLResponse)
+def finanzas_page(request: Request):
+    with db_session() as conn:
+        user = require_module(request, conn, "finanzas")
+        prestamos = listar_prestamos(conn)
+        personal = rows(conn.execute("SELECT * FROM planilla_pagos ORDER BY fecha_pago DESC, id DESC"))
+        docs = rows(conn.execute(
+            "SELECT d.*, c.prov_nombre, c.serie, c.numero, l.codigo AS lote_codigo "
+            "FROM documentos_digitales d "
+            "LEFT JOIN compras c ON c.id=d.compra_id "
+            "LEFT JOIN lotes l ON l.id=d.lote_id "
+            "ORDER BY d.fecha DESC, d.id DESC"
+        ))
+        ctx = base_ctx(request, "finanzas", "Finanzas, Préstamos, Personal y Archivo Digital", conn, user)
+        ctx.update({
+            "prestamos": prestamos,
+            "deuda_total": r2(sum(p["saldo_capital"] for p in prestamos)),
+            "personal": personal,
+            "total_personal": r2(sum(p["neto_pagar"] for p in personal)),
+            "documentos": docs,
+            "compras": rows(conn.execute("SELECT id, fecha, tipo_doc, serie, numero, prov_nombre, total FROM compras ORDER BY fecha DESC LIMIT 50")),
+            "lotes": rows(conn.execute("SELECT id, codigo, fecha FROM lotes ORDER BY fecha DESC LIMIT 50")),
+            "MEDIOS_PAGO_COMPRA": MEDIOS_PAGO_COMPRA,
+        })
+        return templates.TemplateResponse(request, "finanzas.html", ctx)
+
+
+@router.post("/finanzas/prestamos")
+def post_crear_prestamo(
+    request: Request, nombre: str = Form(...), tipo: str = Form("BANCARIO"),
+    entidad: str = Form(""), fecha_desembolso: str = Form(...),
+    monto: float = Form(...), tasa_anual: float = Form(0.0),
+    plazo_meses: int = Form(...), observaciones: str = Form(""),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "finanzas")
+            pid = crear_prestamo(conn, {
+                "nombre": nombre, "tipo": tipo, "entidad": entidad,
+                "fecha_desembolso": fecha_desembolso, "monto": monto,
+                "tasa_anual": tasa_anual, "plazo_meses": plazo_meses, "observaciones": observaciones,
+            })
+            security.log_audit(conn, user, "finanzas", "CREAR", "prestamo", pid,
+                               f"Préstamo {nombre} ({entidad}) S/ {monto:.2f} a {plazo_meses}m")
+        return redir("/finanzas", msg="Préstamo y tabla de amortización creados (impacta Flujo de Caja).")
+    except BusinessError as e:
+        return redir("/finanzas", err=str(e))
+
+
+@router.post("/finanzas/prestamos/cuota/{cuota_id}/pagar")
+def post_pagar_cuota(
+    request: Request, cuota_id: int, fecha_pago: str = Form(...), medio_pago: str = Form("TRANSFERENCIA"),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "finanzas")
+            pagar_cuota_prestamo(conn, cuota_id, fecha_pago, medio_pago)
+            security.log_audit(conn, user, "finanzas", "PAGAR", "prestamo_cuota", cuota_id,
+                               f"Pagó cuota #{cuota_id} el {fecha_pago}")
+        return redir("/finanzas", msg="Cuota pagada y descontada del Flujo de Caja.")
+    except BusinessError as e:
+        return redir("/finanzas", err=str(e))
+
+
+@router.post("/finanzas/prestamos/{prestamo_id}/eliminar")
+def post_eliminar_prestamo(request: Request, prestamo_id: int):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "finanzas")
+            eliminar_prestamo(conn, prestamo_id)
+            security.log_audit(conn, user, "finanzas", "ELIMINAR", "prestamo", prestamo_id, f"Eliminó préstamo #{prestamo_id}")
+        return redir("/finanzas", msg="Préstamo eliminado.")
+    except BusinessError as e:
+        return redir("/finanzas", err=str(e))
+
+
+@router.post("/finanzas/personal")
+def post_pago_personal(
+    request: Request, fecha_pago: str = Form(...), periodo: str = Form(...),
+    empleado: str = Form(...), dni: str = Form(""), cargo: str = Form(""),
+    tipo_pago: str = Form("SALARIO"), centro_costo: str = Form("PLANTA_COGS"),
+    monto_base: float = Form(...), bonificacion: float = Form(0.0), descuento: float = Form(0.0),
+    medio_pago: str = Form("TRANSFERENCIA"), nro_operacion: str = Form(""),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "finanzas")
+            pid = registrar_pago_personal(conn, {
+                "fecha_pago": fecha_pago, "periodo": periodo, "empleado": empleado, "dni": dni,
+                "cargo": cargo, "tipo_pago": tipo_pago, "centro_costo": centro_costo,
+                "monto_base": monto_base, "bonificacion": bonificacion, "descuento": descuento,
+                "medio_pago": medio_pago, "nro_operacion": nro_operacion,
+            })
+            security.log_audit(conn, user, "finanzas", "CREAR", "planilla_pago", pid,
+                               f"Pago personal {empleado} ({tipo_pago}) Neto S/ {monto_base + bonificacion - descuento:.2f}")
+        return redir("/finanzas", msg="Pago de personal registrado y enlazado a Gastos/Planilla.")
+    except BusinessError as e:
+        return redir("/finanzas", err=str(e))
+
+
+@router.post("/finanzas/personal/{pago_id}/eliminar")
+def post_eliminar_pago_personal(request: Request, pago_id: int):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "finanzas")
+            eliminar_pago_personal(conn, pago_id)
+            security.log_audit(conn, user, "finanzas", "ELIMINAR", "planilla_pago", pago_id, f"Eliminó pago personal #{pago_id}")
+        return redir("/finanzas", msg="Pago de personal eliminado.")
+    except BusinessError as e:
+        return redir("/finanzas", err=str(e))
+
+
+@router.post("/finanzas/documentos")
+async def post_subir_documento(
+    request: Request, fecha: str = Form(...), categoria: str = Form(...),
+    titulo: str = Form(...), compra_id: Optional[str] = Form(None),
+    lote_id: Optional[str] = Form(None), notas: str = Form(""),
+    archivo: UploadFile = File(...),
+):
+    ext = Path(archivo.filename or "").suffix.lower()
+    if ext not in ALLOWED_DOC_EXT:
+        return redir("/finanzas", err="Formato no soportado. Suba PDF, PNG, JPG o WEBP.")
+    DOCS_DIR.mkdir(parents=True, exist_ok=True)
+    data = await archivo.read()
+    if len(data) > 15 * 1024 * 1024:
+        return redir("/finanzas", err="El archivo supera 15 MB.")
+    safe_name = sanitize_filename(archivo.filename or f"doc{ext}")
+    (DOCS_DIR / safe_name).write_bytes(data)
+
+    with db_session() as conn:
+        user = require_module(request, conn, "documentos")
+        did = conn.execute(
+            "INSERT INTO documentos_digitales(fecha, categoria, titulo, filename, nombre_original, mime_type, "
+            "tamano_bytes, compra_id, lote_id, notas, subido_por) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (fecha, categoria, titulo.strip(), safe_name, archivo.filename or safe_name,
+             archivo.content_type or "application/octet-stream", len(data),
+             int(compra_id) if compra_id else None, int(lote_id) if lote_id else None,
+             notas.strip(), user["usuario"]),
+        ).lastrowid
+        security.log_audit(conn, user, "finanzas", "CREAR", "documento_digital", did,
+                           f"Subió {categoria}: {titulo}")
+    return redir("/finanzas", msg="Documento archivado digitalmente.")
+
+
+@router.get("/finanzas/documentos/{doc_id}/ver")
+def ver_documento_digital(request: Request, doc_id: int):
+    with db_session() as conn:
+        require_module(request, conn, "documentos")
+        doc = conn.execute("SELECT * FROM documentos_digitales WHERE id=?", (doc_id,)).fetchone()
+        if not doc:
+            raise HTTPException(404, "Documento no encontrado.")
+        path = DOCS_DIR / doc["filename"]
+        if not path.exists():
+            raise HTTPException(404, "Archivo físico no encontrado.")
+        return FileResponse(path, media_type=doc["mime_type"] or "application/octet-stream",
+                            filename=doc["nombre_original"] or doc["filename"])
+
+
+@router.post("/finanzas/documentos/{doc_id}/eliminar")
+def post_eliminar_documento(request: Request, doc_id: int):
+    with db_session() as conn:
+        user = require_module(request, conn, "documentos")
+        doc = conn.execute("SELECT * FROM documentos_digitales WHERE id=?", (doc_id,)).fetchone()
+        if doc:
+            f = DOCS_DIR / doc["filename"]
+            if f.exists():
+                f.unlink()
+            conn.execute("DELETE FROM documentos_digitales WHERE id=?", (doc_id,))
+            security.log_audit(conn, user, "finanzas", "ELIMINAR", "documento_digital", doc_id,
+                               f"Eliminó documento {doc['titulo']}")
+    return redir("/finanzas", msg="Documento eliminado.")

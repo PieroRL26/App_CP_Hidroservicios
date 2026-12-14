@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- 1. PANEL DE CONFIGURACIÓN DE EMPRESA Y FECHAS -->
+<section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="text-sm font-bold text-slate-900">1. Configuración de Marca, Empresa, RUC y Registro Sanitario DIGESA</h2>
+      <p class="text-xs text-slate-500">Estos datos alimentan rótulos, reportes SUNAT TXT, Excel RMT y mensajes de WhatsApp.</p>
+    </div>
+  </div>
+  <form method="post" action="/configuracion/empresa" class="space-y-3 text-xs">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div><label class="block text-slate-500 mb-1">Nombre de Marca Comercial</label><input type="text" name="nombre_comercial" value="{{ cfg.nombre_comercial }}" required class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="block text-slate-500 mb-1">Razón Social / Empresa</label><input type="text" name="razon_social" value="{{ cfg.razon_social }}" required class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="block text-slate-500 mb-1">Dirección de Planta</label><input type="text" name="direccion" value="{{ cfg.direccion }}" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="block text-slate-500 mb-1">RUC (11 dígitos)</label><input type="text" name="ruc" value="{{ cfg.ruc }}" required class="input input-bordered input-sm w-full bg-white font-mono" /></div>
+      <div><label class="block text-slate-500 mb-1">Fecha Obtención RUC</label><input type="date" name="ruc_fecha_obtencion" value="{{ cfg.ruc_fecha_obtencion }}" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="block text-slate-500 mb-1">Registro Sanitario DIGESA</label><input type="text" name="registro_sanitario" value="{{ cfg.registro_sanitario }}" required class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="block text-slate-500 mb-1">Fecha Instalación de Planta</label><input type="date" name="fecha_instalacion" value="{{ cfg.fecha_instalacion }}" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="block text-slate-500 mb-1">Inicio de Operaciones</label><input type="date" name="fecha_inicio_operaciones" value="{{ cfg.fecha_inicio_operaciones }}" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div class="grid grid-cols-3 gap-2">
+        <div><label class="block text-slate-500 mb-1">LPH</label><input type="number" name="capacidad_lph" value="{{ cfg.capacidad_lph }}" class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="block text-slate-500 mb-1">Vida (d)</label><input type="number" name="vida_util_dias" value="{{ cfg.vida_util_dias }}" class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="block text-slate-500 mb-1">UIT S/</label><input type="number" name="uit" value="{{ cfg.uit }}" class="input input-bordered input-sm w-full bg-white" /></div>
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+      <label class="flex items-center gap-2 cursor-pointer text-slate-700">
+        <input type="checkbox" name="auth_requerida" value="1" {{ 'checked' if cfg.auth_requerida == '1' else '' }} class="checkbox checkbox-xs checkbox-primary" />
+        Exigir inicio de sesión obligatorio (desactivado = acceso local directo como Admin, puedes usar /login en cualquier momento)
+      </label>
+      <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Configuración</button>
+    </div>
+  </form>
+</section>
+
+<!-- 2. USUARIOS Y ROLES + 3. BACKUPS -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+    <h3 class="text-sm font-bold text-slate-900">2. Usuarios y Roles (Admin, Operador, Ventas)</h3>
+    <form method="post" action="/configuracion/usuario" class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+      <input type="text" name="usuario" placeholder="Usuario" required class="input input-bordered input-xs bg-white" />
+      <input type="text" name="nombre" placeholder="Nombre completo" required class="sm:col-span-2 input input-bordered input-xs bg-white" />
+      <select name="rol" class="select select-bordered select-xs bg-white">{% for r in ROLES %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select>
+      <input type="password" name="password" placeholder="Clave" required class="input input-bordered input-xs bg-white" />
+      <button type="submit" class="col-span-full btn btn-primary btn-xs text-white">Crear Usuario</button>
+    </form>
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead>
+      <tbody>
+        {% for u in usuarios %}
+        <tr>
+          <td class="font-mono font-bold">{{ u.usuario }}</td><td>{{ u.nombre }}</td>
+          <td><span class="badge badge-info badge-outline badge-xs">{{ u.rol }}</span></td>
+          <td><span class="badge badge-xs {{ 'badge-success text-white' if u.activo else 'badge-ghost' }}">{{ 'Activo' if u.activo else 'Inactivo' }}</span></td>
+          <td>
+            {% if u.usuario != 'admin' %}
+            <form method="post" action="/configuracion/usuario/{{ u.id }}/toggle" class="inline">
+              <button type="submit" class="btn btn-xs btn-ghost">{{ 'Desactivar' if u.activo else 'Activar' }}</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <!-- Backups -->
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+    <div class="flex items-center justify-between">
+      <h3 class="text-sm font-bold text-slate-900">3. Copias de Seguridad y Restauración (.db)</h3>
+      <a href="/configuracion/backup/descargar-actual" class="btn btn-success btn-xs text-white">📥 Descargar BD Actual</a>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+      <form method="post" action="/configuracion/backup/crear" class="flex gap-1.5">
+        <input type="text" name="etiqueta" value="cierre" placeholder="Etiqueta" class="input input-bordered input-xs flex-1 bg-white" />
+        <button type="submit" class="btn btn-primary btn-xs text-white">Crear Backup</button>
+      </form>
+      <form method="post" action="/configuracion/backup/restaurar" enctype="multipart/form-data" class="flex gap-1.5" onsubmit="return confirm('¿Restaurar archivo .db? Se creará respaldo automático previo.')">
+        <input type="file" name="archivo" accept=".db" required class="file-input file-input-bordered file-input-xs flex-1 bg-white" />
+        <button type="submit" class="btn btn-warning btn-xs">Restaurar</button>
+      </form>
+    </div>
+    <div class="max-h-48 overflow-y-auto">
+      <table class="table table-xs w-full">
+        <thead><tr class="text-slate-500"><th>Archivo</th><th>Tamaño</th><th>Fecha</th><th>Acciones</th></tr></thead>
+        <tbody>
+          {% for b in backups %}
+          <tr>
+            <td class="font-mono text-[11px]">{{ b.filename }}</td><td>{{ b.size_kb }} KB</td><td>{{ b.modified }}</td>
+            <td class="whitespace-nowrap space-x-1">
+              <a href="/configuracion/backup/descargar/{{ b.filename }}" class="btn btn-xs btn-ghost text-sky-700">⬇️</a>
+              <form method="post" action="/configuracion/backup/restaurar" class="inline" onsubmit="return confirm('¿Restaurar desde {{ b.filename }}?')">
+                <input type="hidden" name="filename" value="{{ b.filename }}" />
+                <button type="submit" class="btn btn-xs btn-ghost text-amber-700">♻️</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="text-center text-slate-400">Sin backups locales aún.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<!-- 4. LOG DE AUDITORÍA -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h3 class="text-sm font-bold text-slate-900">4. Log de Auditoría (Trazabilidad de Usuarios)</h3>
+    <form method="get" action="/configuracion" class="flex gap-2 text-xs">
+      <select name="modulo_filtro" onchange="this.form.submit()" class="select select-bordered select-xs bg-white">
+        <option value="TODOS" {{ 'selected' if modulo_filtro=='TODOS' }}>Todos los módulos</option>
+        {% for m in ['produccion','calidad','ventas','clientes','logistica','whatsapp','compras','finanzas','tributario','configuracion'] %}
+        <option value="{{ m }}" {{ 'selected' if modulo_filtro==m }}>{{ m }}</option>
+        {% endfor %}
+      </select>
+    </form>
+  </div>
+  <table class="table table-xs w-full">
+    <thead><tr class="text-slate-500"><th>Fecha y Hora</th><th>Usuario / Rol</th><th>Módulo</th><th>Acción</th><th>Entidad</th><th>Resumen</th></tr></thead>
+    <tbody>
+      {% for lg in logs %}
+      <tr class="hover">
+        <td class="font-mono text-[11px] whitespace-nowrap">{{ lg.fecha_hora }}</td>
+        <td><strong>{{ lg.usuario }}</strong> <span class="badge badge-ghost badge-xs">{{ lg.rol }}</span></td>
+        <td>{{ lg.modulo }}</td>
+        <td><span class="badge badge-xs {{ 'badge-error text-white' if lg.accion=='ELIMINAR' else ('badge-warning' if lg.accion=='EDITAR' else 'badge-info text-white') }}">{{ lg.accion }}</span></td>
+        <td class="font-mono text-[11px]">{{ lg.entidad }}#{{ lg.entidad_id }}</td>
+        <td>{{ lg.resumen }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="text-center text-slate-400">Sin registros en el log de auditoría.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Simulador WhatsApp Booster -->
+<section class="bg-white border border-emerald-200 rounded-2xl p-5 shadow-sm space-y-3">
+  <h2 class="text-sm font-bold text-emerald-800">💬 Simulador WhatsApp Booster (Cálculo Automático de Tarifario y Descuento)</h2>
+  <div class="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
+    <div>
+      <label class="block text-slate-500 mb-1">Plantilla</label>
+      <select id="wb-tpl" class="select select-bordered select-sm w-full bg-white">
+        {% for t in plantillas %}<option value="{{ t.id }}">[{{ t.categoria }}] {{ t.nombre }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-slate-500 mb-1">Cliente</label>
+      <select id="wb-cli" class="select select-bordered select-sm w-full bg-white">
+        {% for c in clientes %}<option value="{{ c.id }}">{{ c.nombre }} [{{ c.zona }}]</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-slate-500 mb-1">Producto</label>
+      <select id="wb-prod" class="select select-bordered select-sm w-full bg-white">
+        <option value="BID20R">Bidón 20L Recarga</option><option value="BID20C">Bidón 20L Completo</option><option value="AGUA10">Botella 10L</option>
+      </select>
+    </div>
+    <div>
+      <label class="block text-slate-500 mb-1">Cantidad</label>
+      <input type="number" id="wb-cant" value="5" min="1" class="input input-bordered input-sm w-full bg-white" />
+    </div>
+    <div>
+      <label class="block text-slate-500 mb-1">Flyer Promo (opc.)</label>
+      <select id="wb-promo" class="select select-bordered select-sm w-full bg-white">
+        <option value="">Sin flyer adjunto</option>
+        {% for p in promos %}<option value="/static/promos/{{ p.filename }}">{{ p.titulo }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="flex flex-wrap items-center gap-3">
+    <button type="button" onclick="generarPreviewWB()" class="btn btn-primary btn-sm text-white">Generar Mensaje Personalizado</button>
+    <span id="wb-meta" class="text-xs text-slate-600"></span>
+    <a id="wb-link" href="#" target="_blank" class="hidden btn btn-success btn-sm text-white ml-auto">Enviar por WhatsApp →</a>
+  </div>
+  <textarea id="wb-out" rows="2" class="textarea textarea-bordered w-full bg-slate-50 text-xs" placeholder="Aquí aparecerá el mensaje listo para enviar..."></textarea>
+</section>
+
+<!-- Gestor de Plantillas + Media Manager /static/promos -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+    <h3 class="text-sm font-bold text-slate-900">Gestor de Plantillas Categorizadas</h3>
+    <form method="post" action="/crm-whatsapp/plantilla" class="space-y-2 text-xs">
+      <div class="grid grid-cols-3 gap-2">
+        <input type="text" name="nombre" placeholder="Nombre plantilla" required class="col-span-2 input input-bordered input-xs bg-white" />
+        <select name="categoria" class="select select-bordered select-xs bg-white">
+          <option value="OFRECER">OFRECER</option>
+          <option value="NEGOCIAR">NEGOCIAR (bonos)</option>
+          <option value="CONCRETAR">CONCRETAR (monto)</option>
+        </select>
+      </div>
+      <textarea name="cuerpo" rows="2" required placeholder="Variables: {nombre}, {zona}, {cantidad}, {producto}, {precio_unit}, {monto}, {descuento}, {marca}, {promo_url}" class="textarea textarea-bordered textarea-xs w-full bg-white"></textarea>
+      <button type="submit" class="btn btn-primary btn-xs text-white">Guardar Plantilla</button>
+    </form>
+
+    <div class="space-y-2 max-h-80 overflow-y-auto pt-2 border-t border-slate-100">
+      {% for t in plantillas %}
+      <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs flex justify-between gap-2">
+        <div>
+          <span class="badge badge-xs {{ 'badge-info text-white' if t.categoria=='OFRECER' else ('badge-warning' if t.categoria=='NEGOCIAR' else 'badge-success text-white') }}">{{ t.categoria }}</span>
+          <strong class="ml-1">{{ t.nombre }}</strong>
+          <p class="text-slate-600 mt-1">{{ t.cuerpo }}</p>
+        </div>
+        <form method="post" action="/crm-whatsapp/plantilla/{{ t.id }}/eliminar">
+          <button type="submit" class="btn btn-ghost btn-xs text-red-600">✕</button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <!-- Media Manager /static/promos -->
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+    <h3 class="text-sm font-bold text-slate-900">Media Manager Promociones (<code>/static/promos</code>)</h3>
+    <form method="post" action="/crm-whatsapp/promo" enctype="multipart/form-data" class="space-y-2 text-xs">
+      <div class="grid grid-cols-2 gap-2">
+        <input type="text" name="titulo" placeholder="Título del flyer" required class="input input-bordered input-xs bg-white" />
+        <input type="text" name="descripcion" placeholder="Descripción breve" class="input input-bordered input-xs bg-white" />
+      </div>
+      <div class="flex gap-2">
+        <input type="file" name="archivo" accept=".png,.jpg,.jpeg,.webp,.gif,.pdf" required class="file-input file-input-bordered file-input-xs flex-1 bg-white" />
+        <button type="submit" class="btn btn-success btn-xs text-white">Subir Flyer</button>
+      </div>
+    </form>
+
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
+      {% for p in promos %}
+      <div class="border border-slate-200 rounded-xl p-2 bg-slate-50 text-xs space-y-1.5">
+        {% if p.filename.endswith('.pdf') %}
+        <div class="h-24 flex items-center justify-center bg-white rounded-lg border text-slate-500">📄 PDF</div>
+        {% else %}
+        <img src="/static/promos/{{ p.filename }}" alt="{{ p.titulo }}" class="h-24 w-full object-cover rounded-lg border" />
+        {% endif %}
+        <div class="font-semibold truncate">{{ p.titulo }}</div>
+        <div class="flex justify-between items-center">
+          <a href="/static/promos/{{ p.filename }}" target="_blank" class="text-[11px] text-sky-700 hover:underline">Abrir</a>
+          <form method="post" action="/crm-whatsapp/promo/{{ p.id }}/eliminar">
+            <button type="submit" class="btn btn-ghost btn-xs text-red-600">✕</button>
+          </form>
+        </div>
+      </div>
+      {% else %}
+      <div class="col-span-full text-center text-xs text-slate-400 py-6">Sube flyers o imágenes de promociones para compartir por WhatsApp.</div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function generarPreviewWB() {
+  const res = await fetch('/api/whatsapp/preview', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      template_id: parseInt(document.getElementById('wb-tpl').value, 10),
+      cliente_id: parseInt(document.getElementById('wb-cli').value, 10),
+      producto: document.getElementById('wb-prod').value,
+      cantidad: parseInt(document.getElementById('wb-cant').value || '1', 10),
+      promo_url: document.getElementById('wb-promo').value,
+    })
+  });
+  const d = await res.json();
+  if (res.ok) {
+    document.getElementById('wb-out').value = d.mensaje;
+    document.getElementById('wb-meta').textContent = `Tarifa: S/ ${d.precio_unit.toFixed(2)} (${d.tramo}) · Desc: S/ ${d.descuento.toFixed(2)} · Total: S/ ${d.monto.toFixed(2)}`;
+    const link = document.getElementById('wb-link');
+    if (d.whatsapp_url) { link.href = d.whatsapp_url; link.classList.remove('hidden'); }
+    else { link.classList.add('hidden'); }
+  }
+}
+</script>
+{% endblock %}

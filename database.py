@@ -8,13 +8,18 @@ compras -> items/activos ; lotes -> qc_lecturas / lavados ; activos -> mant_*
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterator
+from typing import Any, Dict, Iterator, List
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("ERP_DB_PATH", BASE_DIR / "erp_acqua.db"))
+PROMOS_DIR = BASE_DIR / "static" / "promos"
+DOCS_DIR = BASE_DIR / "uploads" / "documentos"
+BACKUPS_DIR = BASE_DIR / "backups"
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -288,19 +293,142 @@ CREATE TABLE IF NOT EXISTS capital (
     medio TEXT, nro_operacion TEXT
 );
 
+-- ============ V2.0: AUDITORÍA, CRM WHATSAPP, LOGÍSTICA Y FINANZAS ============
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha_hora TEXT NOT NULL,
+    usuario TEXT NOT NULL,
+    rol TEXT NOT NULL,
+    modulo TEXT NOT NULL,
+    accion TEXT NOT NULL,
+    entidad TEXT NOT NULL,
+    entidad_id TEXT,
+    resumen TEXT NOT NULL,
+    detalle TEXT
+);
+
+CREATE TABLE IF NOT EXISTS whatsapp_templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    categoria TEXT NOT NULL,             -- OFRECER | NEGOCIAR | CONCRETAR
+    cuerpo TEXT NOT NULL,
+    activo INTEGER DEFAULT 1,
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS media_promos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    titulo TEXT NOT NULL,
+    descripcion TEXT,
+    filename TEXT NOT NULL,
+    mime_type TEXT,
+    tamano_bytes INTEGER DEFAULT 0,
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hojas_ruta (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT UNIQUE NOT NULL,
+    fecha TEXT NOT NULL,
+    chofer TEXT,
+    vehiculo TEXT,
+    zonas TEXT,
+    estado TEXT DEFAULT 'PLANIFICADA',   -- PLANIFICADA | EN_RUTA | COMPLETADA
+    observaciones TEXT,
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hoja_ruta_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hoja_id INTEGER NOT NULL REFERENCES hojas_ruta(id) ON DELETE CASCADE,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+    bid20r INTEGER DEFAULT 0,
+    bid20c INTEGER DEFAULT 0,
+    agua10 INTEGER DEFAULT 0,
+    acc INTEGER DEFAULT 0,
+    monto_estimado REAL DEFAULT 0,
+    entregado INTEGER DEFAULT 0,
+    orden INTEGER DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS prestamos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    tipo TEXT DEFAULT 'BANCARIO',        -- BANCARIO | PERSONAL | LEASING
+    entidad TEXT,
+    fecha_desembolso TEXT NOT NULL,
+    monto REAL NOT NULL,
+    tasa_anual REAL DEFAULT 0,
+    plazo_meses INTEGER NOT NULL,
+    estado TEXT DEFAULT 'ACTIVO',
+    observaciones TEXT
+);
+
+CREATE TABLE IF NOT EXISTS prestamo_cuotas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    prestamo_id INTEGER NOT NULL REFERENCES prestamos(id) ON DELETE CASCADE,
+    nro_cuota INTEGER NOT NULL,
+    fecha_vencimiento TEXT NOT NULL,
+    saldo_inicial REAL NOT NULL,
+    amortizacion REAL NOT NULL,
+    interes REAL NOT NULL,
+    cuota_total REAL NOT NULL,
+    saldo_final REAL NOT NULL,
+    estado TEXT DEFAULT 'PENDIENTE',     -- PENDIENTE | PAGADA
+    fecha_pago TEXT,
+    medio_pago TEXT
+);
+
+CREATE TABLE IF NOT EXISTS planilla_pagos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha_pago TEXT NOT NULL,
+    periodo TEXT NOT NULL,
+    empleado TEXT NOT NULL,
+    dni TEXT,
+    cargo TEXT,
+    tipo_pago TEXT DEFAULT 'SALARIO',    -- SALARIO | BONIFICACION | GRATIFICACION | LIQUIDACION
+    centro_costo TEXT DEFAULT 'PLANTA_COGS', -- PLANTA_COGS | ADMIN_VENTAS_OPEX
+    monto_base REAL DEFAULT 0,
+    bonificacion REAL DEFAULT 0,
+    descuento REAL DEFAULT 0,
+    neto_pagar REAL NOT NULL,
+    medio_pago TEXT DEFAULT 'TRANSFERENCIA',
+    nro_operacion TEXT,
+    compra_id INTEGER REFERENCES compras(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS documentos_digitales (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    categoria TEXT NOT NULL,             -- FACTURA_PROVEEDOR | CERT_SANITARIO | CONTRATO | OTRO
+    titulo TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    nombre_original TEXT,
+    mime_type TEXT,
+    tamano_bytes INTEGER DEFAULT 0,
+    compra_id INTEGER REFERENCES compras(id) ON DELETE SET NULL,
+    lote_id INTEGER REFERENCES lotes(id) ON DELETE SET NULL,
+    notas TEXT,
+    subido_por TEXT
+);
+
 CREATE INDEX IF NOT EXISTS ix_ventas_fecha ON ventas(fecha);
 CREATE INDEX IF NOT EXISTS ix_ventas_cliente ON ventas(cliente_id);
 CREATE INDEX IF NOT EXISTS ix_compras_fecha ON compras(fecha);
 CREATE INDEX IF NOT EXISTS ix_lotes_fecha ON lotes(fecha);
 CREATE INDEX IF NOT EXISTS ix_qc_lote ON qc_lecturas(lote_id);
+CREATE INDEX IF NOT EXISTS ix_audit_fecha ON audit_log(fecha_hora);
 """
 
 CONFIG_DEFAULT: Dict[str, str] = {
     "razon_social": "ACQUA NOVA HIDROSERVICIOS S.A.C.",
     "nombre_comercial": "ACQUA Nova",
     "ruc": "20612345678",
+    "ruc_fecha_obtencion": "2026-09-15",
     "direccion": "Av. Industrial Mz. B Lt. 4, Ancón, Lima",
     "registro_sanitario": "DIGESA P1234526N-NAAQUA",
+    "fecha_instalacion": "2026-10-05",
+    "fecha_inicio_operaciones": "2026-10-10",
     "vida_util_dias": "180",
     "capacidad_lph": "300",
     "horas_planificadas_dia": "8",
@@ -310,6 +438,7 @@ CONFIG_DEFAULT: Dict[str, str] = {
     "descuento_fidelidad_monto": "2.00",
     "serie_factura": "F001",
     "serie_boleta": "B001",
+    "auth_requerida": "0",
 }
 
 
@@ -337,6 +466,10 @@ def db_session(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
 
 def init_db(db_path: Path | None = None) -> None:
     from models import ITEMS_DEFAULT, TARIFAS_DEFAULT
+    import security
+
+    for d in (PROMOS_DIR, DOCS_DIR, BACKUPS_DIR):
+        d.mkdir(parents=True, exist_ok=True)
 
     with db_session(db_path) as conn:
         conn.executescript(SCHEMA)
@@ -349,6 +482,67 @@ def init_db(db_path: Path | None = None) -> None:
             conn.execute(
                 "INSERT OR IGNORE INTO items(codigo, nombre, tipo, unidad, stock_minimo, cuenta_pcge) "
                 "VALUES (?,?,?,?,?,?)", (codigo, nombre, tipo, unidad, minimo, cuenta))
+        security.ensure_default_users(conn)
+
+
+def crear_backup(label: str = "manual", db_path: Path | None = None, backups_dir: Path | None = None) -> Path:
+    src = Path(db_path or DB_PATH)
+    bdir = Path(backups_dir or BACKUPS_DIR)
+    bdir.mkdir(parents=True, exist_ok=True)
+    safe_lbl = "".join(c for c in (label or "manual") if c.isalnum() or c in ("-", "_"))[:24] or "manual"
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    dst = bdir / f"backup_{stamp}_{safe_lbl}.db"
+    # Copia consistente vía SQLite backup API
+    src_conn = sqlite3.connect(str(src))
+    dst_conn = sqlite3.connect(str(dst))
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+    return dst
+
+
+def listar_backups(backups_dir: Path | None = None) -> List[Dict[str, Any]]:
+    bdir = Path(backups_dir or BACKUPS_DIR)
+    if not bdir.exists():
+        return []
+    res = []
+    for p in sorted(bdir.glob("*.db"), key=lambda x: x.stat().st_mtime, reverse=True):
+        st = p.stat()
+        res.append({
+            "filename": p.name,
+            "size_kb": round(st.st_size / 1024, 1),
+            "modified": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+        })
+    return res
+
+
+def restaurar_backup(src_path: Path, db_path: Path | None = None, backups_dir: Path | None = None) -> Path:
+    if not src_path.exists() or src_path.stat().st_size < 100:
+        raise ValueError("El archivo de respaldo está vacío o no existe.")
+    with open(src_path, "rb") as fh:
+        header = fh.read(16)
+    if header != b"SQLite format 3\x00":
+        raise ValueError("El archivo no tiene una cabecera SQLite 3 válida.")
+    test_conn = sqlite3.connect(str(src_path))
+    try:
+        tablas = {r[0] for r in test_conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    finally:
+        test_conn.close()
+    requeridas = {"lotes", "ventas", "compras", "activos", "clientes"}
+    if not requeridas.issubset(tablas):
+        raise ValueError(f"La base de datos no pertenece a este ERP (faltan tablas: {sorted(requeridas - tablas)}).")
+
+    target = Path(db_path or DB_PATH)
+    pre = crear_backup("pre_restore", target, backups_dir)
+    for suf in ("-wal", "-shm"):
+        aux = Path(str(target) + suf)
+        if aux.exists():
+            aux.unlink()
+    shutil.copy2(src_path, target)
+    init_db(target)
+    return pre
 
 
 def get_config(conn: sqlite3.Connection) -> Dict[str, Any]:

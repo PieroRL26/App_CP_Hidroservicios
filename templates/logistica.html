@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-sm font-bold text-slate-900">Hojas de Ruta y Manifiestos de Reparto</h2>
+      <a href="/radar-reposicion" class="btn btn-primary btn-xs text-white">📡 Crear desde Radar 2.0</a>
+    </div>
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Código</th><th>Fecha</th><th>Chofer / Vehículo</th><th>Zonas</th><th>Paradas</th><th>Carga Total</th><th>Monto Est.</th><th>Estado</th><th></th></tr></thead>
+      <tbody>
+        {% for h in hojas %}
+        <tr class="hover">
+          <td class="font-mono font-bold text-sky-700">{{ h.codigo }}</td>
+          <td>{{ h.fecha }}</td>
+          <td><div>{{ h.chofer }}</div><div class="text-[10px] text-slate-400">{{ h.vehiculo }}</div></td>
+          <td>{{ h.zonas }}</td>
+          <td class="font-bold">{{ h.paradas }}</td>
+          <td>{{ h.total_bid20 }} bid. 20L · {{ h.total_a10 }} bot. 10L</td>
+          <td class="tabular-nums font-semibold">S/ {{ "%.2f"|format(h.monto_estimado) }}</td>
+          <td><span class="badge badge-xs {{ 'badge-success text-white' if h.estado=='COMPLETADA' else ('badge-warning' if h.estado=='EN_RUTA' else 'badge-info text-white') }}">{{ h.estado }}</span></td>
+          <td><a href="/logistica/hoja-ruta/{{ h.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver / Imprimir</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="text-center text-slate-400 py-6">Aún no hay hojas de ruta generadas.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <!-- Generador rápido manual -->
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+    <h3 class="text-sm font-bold text-slate-900">Nueva Hoja de Ruta Manual</h3>
+    <form method="post" action="/logistica/hoja-ruta" class="space-y-2.5 text-xs">
+      <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs w-full bg-white" />
+      <input type="text" name="chofer" value="Luis Paredes" placeholder="Chofer" required class="input input-bordered input-xs w-full bg-white" />
+      <input type="text" name="vehiculo" value="Furgoneta Reparto" placeholder="Vehículo / Placa" required class="input input-bordered input-xs w-full bg-white" />
+      <div class="max-h-64 overflow-y-auto border border-slate-200 rounded-lg p-2 space-y-1.5">
+        {% for c in clientes %}
+        <div class="flex items-center justify-between gap-1 border-b border-slate-100 pb-1">
+          <label class="flex items-center gap-1.5 truncate flex-1">
+            <input type="checkbox" name="cliente_ids" value="{{ c.id }}" class="checkbox checkbox-xs" />
+            <span class="truncate">{{ c.nombre }} <span class="text-slate-400">[{{ c.zona }}]</span></span>
+          </label>
+          <input type="number" min="0" name="bid20r_{{ c.id }}" value="2" class="input input-bordered input-xs w-12 bg-white" title="Bidones 20L Recarga" />
+        </div>
+        {% endfor %}
+      </div>
+      <input type="text" name="observaciones" placeholder="Indicaciones de ruta..." class="input input-bordered input-xs w-full bg-white" />
+      <button type="submit" class="btn btn-primary btn-sm w-full text-white">Generar Hoja de Reparto</button>
+    </form>
+  </section>
+</div>
+{% endblock %}
