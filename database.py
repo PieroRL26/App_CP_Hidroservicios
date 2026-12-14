@@ -1,0 +1,369 @@
+"""
+database.py - Conexión y esquema relacional SQLite del ERP (una sola base de datos).
+
+Todas las tablas de los 8 módulos viven en `erp_acqua.db` y se relacionan por FK:
+lotes -> lote_lineas -> venta_items -> ventas -> clientes -> envases_mov
+compras -> items/activos ; lotes -> qc_lecturas / lavados ; activos -> mant_*
+"""
+from __future__ import annotations
+
+import os
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Dict, Iterator
+
+BASE_DIR = Path(__file__).resolve().parent
+DB_PATH = Path(os.environ.get("ERP_DB_PATH", BASE_DIR / "erp_acqua.db"))
+
+SCHEMA = """
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS config (
+    clave TEXT PRIMARY KEY,
+    valor TEXT
+);
+
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario TEXT UNIQUE NOT NULL,
+    nombre TEXT,
+    hash TEXT NOT NULL,
+    rol TEXT DEFAULT 'ADMIN',
+    activo INTEGER DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS tarifas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    producto TEXT NOT NULL,
+    min_qty INTEGER NOT NULL,
+    max_qty INTEGER,
+    precio REAL NOT NULL
+);
+
+-- ============ MÓDULO 1: INVENTARIO DE INSUMOS / ENVASES DE CONSUMO ============
+CREATE TABLE IF NOT EXISTS items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT UNIQUE NOT NULL,
+    nombre TEXT NOT NULL,
+    tipo TEXT NOT NULL,            -- ENVASE | QUIMICO | REPUESTO | MERCADERIA
+    unidad TEXT DEFAULT 'und',
+    stock REAL DEFAULT 0,
+    costo_promedio REAL DEFAULT 0,
+    stock_minimo REAL DEFAULT 0,
+    cuenta_pcge TEXT
+);
+
+CREATE TABLE IF NOT EXISTS movimientos_inv (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    item_id INTEGER NOT NULL REFERENCES items(id),
+    tipo TEXT NOT NULL,            -- INGRESO | CONSUMO | MERMA | VENTA | AJUSTE
+    cantidad REAL NOT NULL,        -- (+) ingreso / (-) salida
+    costo_unit REAL DEFAULT 0,
+    referencia TEXT,
+    lote_id INTEGER REFERENCES lotes(id) ON DELETE CASCADE,
+    compra_id INTEGER REFERENCES compras(id) ON DELETE CASCADE,
+    venta_id INTEGER REFERENCES ventas(id) ON DELETE CASCADE
+);
+
+-- ============ MÓDULO 1: PRODUCCIÓN / LOTES ============
+CREATE TABLE IF NOT EXISTS lotes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT UNIQUE NOT NULL,
+    fecha TEXT NOT NULL,
+    hora_inicio TEXT, hora_fin TEXT, horas REAL DEFAULT 0,
+    turno TEXT, operador TEXT,
+    registro_sanitario TEXT,
+    fecha_vencimiento TEXT,
+    agua_cruda_l REAL DEFAULT 0,
+    permeado_l REAL DEFAULT 0,
+    rechazo_l REAL DEFAULT 0,
+    litros_envasados REAL DEFAULT 0,
+    envases_merma INTEGER DEFAULT 0,
+    costo_materiales REAL DEFAULT 0,
+    estado TEXT DEFAULT 'EN_ANALISIS',   -- EN_ANALISIS | LIBERADO | CUARENTENA | DESCARTADO
+    qc_primera INTEGER,                  -- 1 aprobado a la primera, 0 falló en 1ra evaluación
+    motivo_bloqueo TEXT,
+    liberacion_manual TEXT,
+    observaciones TEXT,
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS lote_lineas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lote_id INTEGER NOT NULL REFERENCES lotes(id) ON DELETE CASCADE,
+    producto TEXT NOT NULL,
+    cantidad INTEGER NOT NULL,
+    merma INTEGER DEFAULT 0,
+    vendido INTEGER DEFAULT 0,
+    costo_unit REAL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS lavados (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lote_id INTEGER NOT NULL REFERENCES lotes(id) ON DELETE CASCADE,
+    fecha TEXT,
+    recibidos INTEGER, aptos INTEGER,
+    rechazados_contaminados INTEGER DEFAULT 0,
+    rechazados_deformados INTEGER DEFAULT 0,
+    detergente_l REAL DEFAULT 0, sanitizante_l REAL DEFAULT 0,
+    concentracion_ppm REAL, tiempo_contacto_min REAL,
+    enjuague_ozonizado INTEGER DEFAULT 1,
+    responsable TEXT
+);
+
+-- ============ MÓDULO 2: CALIDAD ============
+CREATE TABLE IF NOT EXISTS qc_lecturas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lote_id INTEGER NOT NULL REFERENCES lotes(id) ON DELETE CASCADE,
+    punto TEXT NOT NULL,
+    fecha TEXT NOT NULL, hora TEXT,
+    ph REAL, tds REAL, conductividad REAL, dureza REAL, cloro REAL, ozono REAL, turbiedad REAL,
+    conforme INTEGER NOT NULL,
+    desviaciones TEXT,
+    analista TEXT
+);
+
+CREATE TABLE IF NOT EXISTS micro_analisis (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lote_id INTEGER REFERENCES lotes(id) ON DELETE SET NULL,
+    fecha TEXT NOT NULL,
+    laboratorio TEXT, acreditado INTEGER DEFAULT 1, informe TEXT,
+    coliformes_totales REAL, coliformes_termotolerantes REAL, e_coli REAL, pseudomonas REAL, heterotrofos REAL,
+    conforme INTEGER NOT NULL,
+    observaciones TEXT
+);
+
+CREATE TABLE IF NOT EXISTS descargas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    lote_id INTEGER REFERENCES lotes(id) ON DELETE SET NULL,
+    volumen_m3 REAL, destino TEXT,
+    ph REAL, temperatura REAL, sst REAL, aceites REAL, dbo REAL,
+    conforme INTEGER, observaciones TEXT
+);
+
+-- ============ MÓDULO 3: ACTIVOS Y MANTENIMIENTO ============
+CREATE TABLE IF NOT EXISTS activos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT UNIQUE,
+    nombre TEXT NOT NULL,
+    categoria TEXT NOT NULL,
+    fecha_adquisicion TEXT NOT NULL,
+    cantidad INTEGER DEFAULT 1,
+    valor_total REAL DEFAULT 0,
+    base REAL DEFAULT 0,
+    igv REAL DEFAULT 0,
+    tasa_depr REAL DEFAULT 0.10,
+    depreciable INTEGER DEFAULT 1,
+    proveedor TEXT, comprobante TEXT,
+    horas_operacion REAL DEFAULT 0,
+    en_linea INTEGER DEFAULT 0,          -- acumula horas con cada lote producido
+    estado TEXT DEFAULT 'OPERATIVO',
+    observaciones TEXT,
+    compra_id INTEGER REFERENCES compras(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS mant_planes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    activo_id INTEGER NOT NULL REFERENCES activos(id) ON DELETE CASCADE,
+    tarea TEXT NOT NULL,
+    tipo TEXT DEFAULT 'PREVENTIVO',      -- PREVENTIVO | CALIBRACION | REEMPLAZO
+    frecuencia_horas REAL,
+    frecuencia_dias REAL,
+    ultima_fecha TEXT,
+    ultima_horas REAL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS mant_registros (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    activo_id INTEGER NOT NULL REFERENCES activos(id) ON DELETE CASCADE,
+    plan_id INTEGER REFERENCES mant_planes(id) ON DELETE SET NULL,
+    fecha TEXT NOT NULL,
+    tipo TEXT NOT NULL,                  -- PREVENTIVO | CORRECTIVO | CALIBRACION
+    descripcion TEXT,
+    costo REAL DEFAULT 0,
+    horas_parada REAL DEFAULT 0,
+    horas_equipo REAL DEFAULT 0,
+    tecnico TEXT
+);
+
+-- ============ MÓDULO 4: CLIENTES Y VENTAS ============
+CREATE TABLE IF NOT EXISTS clientes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    doc_tipo TEXT DEFAULT '1',           -- 0 sin doc | 1 DNI | 6 RUC | 4 CE
+    doc_num TEXT,
+    telefono TEXT,
+    direccion TEXT,
+    zona TEXT DEFAULT 'General',
+    frecuencia_estimada_dias REAL,
+    meta_mensual INTEGER,
+    activo INTEGER DEFAULT 1,
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ventas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    tipo_doc TEXT NOT NULL,              -- 01 Factura | 03 Boleta
+    serie TEXT NOT NULL,
+    numero INTEGER NOT NULL,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+    base REAL NOT NULL, igv REAL NOT NULL, total REAL NOT NULL,
+    medio_pago TEXT,
+    pagado REAL DEFAULT 0,
+    estado_pago TEXT DEFAULT 'PAGADO',   -- PAGADO | PARCIAL | PENDIENTE
+    descuento_fidelidad INTEGER DEFAULT 0,
+    descuento_monto REAL DEFAULT 0,
+    costo_total REAL DEFAULT 0,
+    observaciones TEXT,
+    UNIQUE (serie, numero)
+);
+
+CREATE TABLE IF NOT EXISTS venta_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    venta_id INTEGER NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
+    producto TEXT NOT NULL,
+    lote_linea_id INTEGER REFERENCES lote_lineas(id),
+    cantidad INTEGER NOT NULL,
+    precio_lista REAL, precio_unit REAL, subtotal REAL,
+    costo_unit REAL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS cobros (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    venta_id INTEGER NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
+    fecha TEXT NOT NULL,
+    monto REAL NOT NULL,
+    medio TEXT,
+    nro_operacion TEXT
+);
+
+CREATE TABLE IF NOT EXISTS envases_mov (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+    fecha TEXT NOT NULL,
+    envase TEXT NOT NULL,                -- BIDON20 | DISPENSADOR
+    tipo TEXT NOT NULL,                  -- PRESTAMO | DEVOLUCION
+    cantidad INTEGER NOT NULL,
+    venta_id INTEGER REFERENCES ventas(id) ON DELETE CASCADE,
+    observaciones TEXT
+);
+
+-- ============ MÓDULO 5: COMPRAS, GASTOS Y CAPITAL ============
+CREATE TABLE IF NOT EXISTS compras (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    tipo_doc TEXT NOT NULL,
+    serie TEXT, numero TEXT,
+    prov_doc_tipo TEXT DEFAULT '6', prov_doc_num TEXT, prov_nombre TEXT,
+    categoria TEXT NOT NULL,
+    grupo TEXT,                          -- COGS | OPEX | INVENTARIO | ACTIVO | NO_DEDUCIBLE
+    cuenta_pcge TEXT,
+    descripcion TEXT,
+    moneda TEXT DEFAULT 'PEN', tipo_cambio REAL DEFAULT 1,
+    base REAL DEFAULT 0, igv REAL DEFAULT 0, no_gravado REAL DEFAULT 0, total REAL DEFAULT 0,
+    retencion REAL DEFAULT 0,
+    impuesto_1683 REAL DEFAULT 0,
+    constancia TEXT,
+    medio_pago TEXT, nro_operacion TEXT,
+    bancarizacion_requerida INTEGER DEFAULT 0,
+    bancarizado INTEGER DEFAULT 0,
+    cumple_requisitos INTEGER DEFAULT 1,
+    credito_fiscal REAL DEFAULT 0,
+    costo_contable REAL DEFAULT 0,       -- importe que va a gasto/costo/activo (base o total si IGV no recuperable)
+    tratamiento_renta TEXT,              -- DEDUCIBLE | LIMITADO_6PCT | NO_DEDUCIBLE
+    motivo_observacion TEXT,
+    item_id INTEGER REFERENCES items(id),
+    item_cantidad REAL
+);
+
+CREATE TABLE IF NOT EXISTS capital (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    concepto TEXT,
+    monto REAL NOT NULL,
+    medio TEXT, nro_operacion TEXT
+);
+
+CREATE INDEX IF NOT EXISTS ix_ventas_fecha ON ventas(fecha);
+CREATE INDEX IF NOT EXISTS ix_ventas_cliente ON ventas(cliente_id);
+CREATE INDEX IF NOT EXISTS ix_compras_fecha ON compras(fecha);
+CREATE INDEX IF NOT EXISTS ix_lotes_fecha ON lotes(fecha);
+CREATE INDEX IF NOT EXISTS ix_qc_lote ON qc_lecturas(lote_id);
+"""
+
+CONFIG_DEFAULT: Dict[str, str] = {
+    "razon_social": "ACQUA NOVA HIDROSERVICIOS S.A.C.",
+    "nombre_comercial": "ACQUA Nova",
+    "ruc": "20612345678",
+    "direccion": "Av. Industrial Mz. B Lt. 4, Ancón, Lima",
+    "registro_sanitario": "DIGESA P1234526N-NAAQUA",
+    "vida_util_dias": "180",
+    "capacidad_lph": "300",
+    "horas_planificadas_dia": "8",
+    "uit": "5500",
+    "tipo_cambio": "3.75",
+    "meta_mensual_bidones": "4",
+    "descuento_fidelidad_monto": "2.00",
+    "serie_factura": "F001",
+    "serie_boleta": "B001",
+}
+
+
+def get_conn(db_path: Path | None = None) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(db_path or DB_PATH), timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    return conn
+
+
+@contextmanager
+def db_session(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
+    """Context manager transaccional: commit si todo OK, rollback ante cualquier error."""
+    conn = get_conn(db_path)
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db(db_path: Path | None = None) -> None:
+    from models import ITEMS_DEFAULT, TARIFAS_DEFAULT
+
+    with db_session(db_path) as conn:
+        conn.executescript(SCHEMA)
+        for k, v in CONFIG_DEFAULT.items():
+            conn.execute("INSERT OR IGNORE INTO config(clave, valor) VALUES (?, ?)", (k, v))
+        if conn.execute("SELECT COUNT(*) FROM tarifas").fetchone()[0] == 0:
+            conn.executemany("INSERT INTO tarifas(producto, min_qty, max_qty, precio) VALUES (?,?,?,?)",
+                             TARIFAS_DEFAULT)
+        for codigo, nombre, tipo, unidad, minimo, cuenta in ITEMS_DEFAULT:
+            conn.execute(
+                "INSERT OR IGNORE INTO items(codigo, nombre, tipo, unidad, stock_minimo, cuenta_pcge) "
+                "VALUES (?,?,?,?,?,?)", (codigo, nombre, tipo, unidad, minimo, cuenta))
+
+
+def get_config(conn: sqlite3.Connection) -> Dict[str, Any]:
+    cfg = dict(CONFIG_DEFAULT)
+    for row in conn.execute("SELECT clave, valor FROM config"):
+        cfg[row["clave"]] = row["valor"]
+    return cfg
+
+
+def cfg_float(cfg: Dict[str, Any], key: str) -> float:
+    try:
+        return float(cfg.get(key) or CONFIG_DEFAULT.get(key) or 0)
+    except (TypeError, ValueError):
+        return float(CONFIG_DEFAULT.get(key, 0) or 0)
+
+
+def rows(cur) -> list:
+    return [dict(r) for r in cur.fetchall()]

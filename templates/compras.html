@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Capital + Formulario Egreso -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <section class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+    <h2 class="text-sm font-bold text-white">Registrar Compra, Gasto o Inversión (IGV, Renta y Bancarización Ley N° 28194)</h2>
+    <form method="post" action="/compras/nuevo" class="space-y-3 text-xs">
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+        <div>
+          <label class="text-[11px] text-slate-400">Fecha</label>
+          <input type="date" name="fecha" value="{{ hoy }}" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-400">Tipo Documento</label>
+          <select name="tipo_doc" id="c-tipodoc" onchange="syncCompraForm()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+            {% for k, v in TIPOS_DOC_COMPRA.items() %}<option value="{{ k }}">{{ v.nombre }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-400">Serie</label>
+          <input type="text" name="serie" placeholder="F001 / E001 / 1683" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-400">Número</label>
+          <input type="text" name="numero" placeholder="0001234" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+        <div>
+          <label class="text-[11px] text-slate-400">Doc. Proveedor</label>
+          <select name="prov_doc_tipo" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+            <option value="6">RUC (6)</option><option value="1">DNI (1)</option><option value="0">Otros (0)</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-400">RUC / DNI</label>
+          <input type="text" name="prov_doc_num" placeholder="11 u 8 dígitos" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+        </div>
+        <div class="col-span-2">
+          <label class="text-[11px] text-slate-400">Proveedor / Arrendador / Trabajador</label>
+          <input type="text" name="prov_nombre" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+        <div>
+          <label class="text-[11px] text-slate-400">Categoría (COGS / OPEX / Inventario / Activo)</label>
+          <select name="categoria" id="c-cat" onchange="syncCompraForm()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+            {% for cat in CATEGORIAS_GASTO.keys() %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-400">Descripción</label>
+          <input type="text" name="descripcion" required placeholder="Detalle del gasto o compra" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+        </div>
+      </div>
+
+      <!-- Campos condicionales Inventario / Activo / FV 1683 -->
+      <div id="c-inv-box" class="hidden grid grid-cols-2 gap-2.5 bg-sky-950/30 border border-sky-800/50 rounded-xl p-2.5">
+        <div>
+          <label class="text-[11px] text-sky-300">Insumo a Ingresar al Almacén</label>
+          <select name="item_id" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5">
+            {% for it in items %}<option value="{{ it.id }}">{{ it.codigo }} - {{ it.nombre }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] text-sky-300">Cantidad Recibida</label>
+          <input type="number" step="0.1" min="0" name="item_cantidad" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5" />
+        </div>
+      </div>
+
+      <div id="c-act-box" class="hidden bg-purple-950/30 border border-purple-800/50 rounded-xl p-2.5">
+        <label class="text-[11px] text-purple-300">Categoría de Activo Fijo</label>
+        <select name="categoria_activo" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5">
+          {% for k, v in CATEGORIAS_ACTIVO.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}
+        </select>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-2.5 items-end">
+        <div>
+          <label class="text-[11px] text-slate-400">Moneda</label>
+          <select name="moneda" id="c-moneda" onchange="syncCompraForm()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5">
+            <option value="PEN">PEN (S/)</option><option value="USD">USD (US$)</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-400">Importe Total</label>
+          <input type="number" step="0.01" min="0.01" name="total" id="c-total" oninput="syncCompraForm()" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-400">Medio de Pago</label>
+          <select name="medio_pago" id="c-medio" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5">
+            {% for m in MEDIOS_PAGO_COMPRA %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-400">N° Operación / Voucher</label>
+          <input type="text" name="nro_operacion" placeholder="BCP-..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-400">Constancia FV 1683</label>
+          <input type="text" name="constancia" id="c-const" placeholder="Solo FV 1683" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div class="flex gap-4 text-slate-300">
+          <label class="flex items-center gap-1.5"><input type="checkbox" name="afecto_igv" checked /> Afecto a IGV 18% (si aplica doc.)</label>
+          <label class="flex items-center gap-1.5"><input type="checkbox" name="cumple_requisitos" checked /> Causalidad / Contrato vigente</label>
+        </div>
+        <button type="submit" class="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Registrar Egreso</button>
+      </div>
+      <div id="c-banc-alert" class="hidden p-2 rounded-lg bg-amber-950/60 border border-amber-700 text-amber-200 text-[11px]">
+        ⚠️ Monto ≥ S/ 2,000 o US$ 500: la <strong>Ley de Bancarización N° 28194</strong> exige medio de pago bancario + N° de operación para mantener Crédito Fiscal y deducción.
+      </div>
+    </form>
+  </section>
+
+  <!-- Capital Social -->
+  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+    <div class="flex justify-between items-center">
+      <h3 class="text-sm font-bold text-emerald-400">Capital de Trabajo</h3>
+      <span class="text-lg font-bold text-white tabular-nums">S/ {{ "{:,.2f}".format(total_capital) }}</span>
+    </div>
+    <form method="post" action="/capital/nuevo" class="space-y-2 text-xs">
+      <input type="date" name="fecha" value="{{ hoy }}" required class="w-full bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5" />
+      <input type="text" name="concepto" placeholder="Aporte socios / ampliación" required class="w-full bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5" />
+      <div class="grid grid-cols-2 gap-2">
+        <input type="number" step="0.01" name="monto" placeholder="Monto S/" required class="bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5" />
+        <input type="text" name="nro_operacion" placeholder="N° Operación" class="bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5" />
+      </div>
+      <button type="submit" class="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Registrar Aporte Capital</button>
+    </form>
+    <div class="space-y-1 text-[11px] border-t border-slate-800 pt-2 max-h-40 overflow-y-auto">
+      {% for cap in capitales %}
+      <div class="flex justify-between"><span>{{ cap.fecha }} · {{ cap.concepto[:26] }}</span><strong class="text-emerald-400">S/ {{ "{:,.2f}".format(cap.monto) }}</strong></div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+
+<!-- Tabla Compras y Gastos -->
+<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+  <h3 class="text-sm font-bold text-white mb-3">Registro de Compras, Gastos y Validación Tributaria</h3>
+  <table class="w-full text-xs text-left">
+    <thead class="text-[11px] text-slate-400 border-b border-slate-800">
+      <tr><th class="py-2">Fecha</th><th>Doc.</th><th>Proveedor</th><th>Categoría / Grupo</th><th>Base</th><th>Crédito IGV</th><th>Total</th><th>Ret./1683</th><th>Renta / Observación</th><th></th></tr>
+    </thead>
+    <tbody class="divide-y divide-slate-800">
+      {% for c in compras %}
+      <tr class="{{ 'bg-red-950/20' if c.tratamiento_renta == 'NO_DEDUCIBLE' else '' }}">
+        <td class="py-2">{{ c.fecha }}</td>
+        <td class="font-mono text-sky-300">{{ c.tipo_doc }} · {{ c.serie or '' }}-{{ c.numero or c.constancia or '' }}</td>
+        <td>{{ c.prov_nombre }}</td>
+        <td><div>{{ c.categoria[:36] }}</div><span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800">{{ c.grupo }}</span></td>
+        <td class="tabular-nums">S/ {{ "%.2f"|format(c.base) }}</td>
+        <td class="tabular-nums text-emerald-400">S/ {{ "%.2f"|format(c.credito_fiscal) }}</td>
+        <td class="font-bold tabular-nums">S/ {{ "%.2f"|format(c.total) }}</td>
+        <td class="text-[11px]">
+          {% if c.retencion %}Ret 8%: S/ {{ "%.2f"|format(c.retencion) }}{% endif %}
+          {% if c.impuesto_1683 %}1683 5%: S/ {{ "%.2f"|format(c.impuesto_1683) }}{% endif %}
+        </td>
+        <td class="text-[11px]">
+          <span class="px-1.5 py-0.5 rounded {{ 'bg-emerald-950 text-emerald-300' if c.tratamiento_renta=='DEDUCIBLE' else ('bg-amber-950 text-amber-300' if c.tratamiento_renta=='LIMITADO_6PCT' else 'bg-red-950 text-red-300') }}">{{ c.tratamiento_renta }}</span>
+          {% if c.motivo_observacion %}<div class="text-slate-400 max-w-xs">{{ c.motivo_observacion }}</div>{% endif %}
+        </td>
+        <td>
+          <form method="post" action="/compras/{{ c.id }}/eliminar" onsubmit="return confirm('¿Eliminar registro?')">
+            <button type="submit" class="text-red-400 hover:text-red-200">✕</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<!-- Comparativo P&L vs Flujo de Caja Real -->
+<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto space-y-4">
+  <div class="flex items-center justify-between">
+    <h3 class="text-sm font-bold text-white">Comparativo Anual {{ anio }}: Estado de Resultados (P&amp;L) vs Flujo de Caja Real</h3>
+    <span class="text-[11px] text-slate-400">La depreciación reduce la utilidad tributaria (P&amp;L) pero NO sale de caja.</span>
+  </div>
+  <table class="w-full text-[11px] text-right">
+    <thead class="text-slate-400 border-b border-slate-800">
+      <tr>
+        <th class="text-left py-2">Mes</th>
+        <th>Ingresos Netos</th><th>COGS</th><th>Util. Bruta</th><th>OpEx</th><th>Depr.</th><th>EBIT</th><th>Util. Neta</th>
+        <th class="text-sky-300">Cobros + Cap</th><th class="text-amber-300">Pagos + Inv + Imp</th><th class="text-emerald-300">Flujo Neto</th><th class="text-white">Saldo Caja</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-800 tabular-nums">
+      {% for i in range(12) %}
+      {% set p = pnl[i] %}{% set f = flujo[i] %}
+      <tr class="hover:bg-slate-800/40">
+        <td class="text-left py-1.5 font-medium">{{ p.periodo[:4] }}-{{ p.periodo[4:] }}</td>
+        <td>{{ "{:,.2f}".format(p.ingresos) }}</td>
+        <td>{{ "{:,.2f}".format(p.costo_materiales + p.cogs_directo) }}</td>
+        <td>{{ "{:,.2f}".format(p.utilidad_bruta) }}</td>
+        <td>{{ "{:,.2f}".format(p.opex) }}</td>
+        <td>{{ "{:,.2f}".format(p.depreciacion) }}</td>
+        <td class="font-semibold">{{ "{:,.2f}".format(p.ebit) }}</td>
+        <td class="{{ 'text-emerald-400' if p.utilidad_neta >= 0 else 'text-red-400' }}">{{ "{:,.2f}".format(p.utilidad_neta) }}</td>
+        <td class="text-sky-300">{{ "{:,.2f}".format(f.capital + f.cobros) }}</td>
+        <td class="text-amber-300">{{ "{:,.2f}".format(f.inversion + f.pagos + f.impuestos) }}</td>
+        <td class="{{ 'text-emerald-400' if f.neto >= 0 else 'text-red-400' }}">{{ "{:,.2f}".format(f.neto) }}</td>
+        <td class="font-bold text-white">{{ "{:,.2f}".format(f.saldo) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot class="border-t-2 border-slate-700 font-bold tabular-nums bg-slate-950/60">
+      <tr>
+        <td class="text-left py-2">TOTAL ANUAL</td>
+        <td>{{ "{:,.2f}".format(pnl_total.ingresos) }}</td>
+        <td>{{ "{:,.2f}".format(pnl_total.costo_materiales + pnl_total.cogs_directo) }}</td>
+        <td>{{ "{:,.2f}".format(pnl_total.utilidad_bruta) }}</td>
+        <td>{{ "{:,.2f}".format(pnl_total.opex) }}</td>
+        <td>{{ "{:,.2f}".format(pnl_total.depreciacion) }}</td>
+        <td>{{ "{:,.2f}".format(pnl_total.ebit) }}</td>
+        <td>{{ "{:,.2f}".format(pnl_total.utilidad_neta) }}</td>
+        <td class="text-sky-300">{{ "{:,.2f}".format(flujo_total.capital + flujo_total.cobros) }}</td>
+        <td class="text-amber-300">{{ "{:,.2f}".format(flujo_total.inversion + flujo_total.pagos + flujo_total.impuestos) }}</td>
+        <td>{{ "{:,.2f}".format(flujo_total.neto) }}</td>
+        <td class="text-emerald-400">{{ "{:,.2f}".format(flujo_total.saldo) }}</td>
+      </tr>
+    </tfoot>
+  </table>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function syncCompraForm() {
+  const cat = document.getElementById('c-cat').value;
+  document.getElementById('c-inv-box').classList.toggle('hidden', !cat.startsWith('INVENTARIO'));
+  document.getElementById('c-act-box').classList.toggle('hidden', !cat.startsWith('ACTIVO'));
+  const mon = document.getElementById('c-moneda').value;
+  const tot = parseFloat(document.getElementById('c-total').value || '0');
+  const req = (mon === 'PEN' && tot >= 2000) || (mon === 'USD' && tot >= 500);
+  document.getElementById('c-banc-alert').classList.toggle('hidden', !req);
+}
+</script>
+{% endblock %}

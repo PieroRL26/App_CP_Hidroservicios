@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Tarjetas KPI Superiores (Módulo 8) -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+  <div class="bg-red-950/35 border border-red-800/70 rounded-2xl p-4">
+    <div class="text-xs text-red-300 font-semibold">🔴 Clientes en Rojo (Urgentes)</div>
+    <div class="text-3xl font-black text-red-400 tabular-nums mt-1">{{ radar.kpis.clientes_rojo }}</div>
+    <div class="text-[11px] text-slate-400 mt-0.5">Días restantes &le; 1 (agotado o por agotarse)</div>
+  </div>
+  <div class="bg-amber-950/35 border border-amber-700/70 rounded-2xl p-4">
+    <div class="text-xs text-amber-300 font-semibold">🟡 Clientes en Ámbar (Próximos)</div>
+    <div class="text-3xl font-black text-amber-400 tabular-nums mt-1">{{ radar.kpis.clientes_ambar }}</div>
+    <div class="text-[11px] text-slate-400 mt-0.5">Entre 2 y 3 días restantes de agua</div>
+  </div>
+  <div class="bg-sky-950/35 border border-sky-800/70 rounded-2xl p-4">
+    <div class="text-xs text-sky-300 font-semibold">💧 Bidones Proyectados (7 días)</div>
+    <div class="text-3xl font-black text-sky-400 tabular-nums mt-1">{{ radar.kpis.bidones_proyectados_semana }}</div>
+    <div class="text-[11px] text-slate-400 mt-0.5">Demanda estimada a reponer esta semana</div>
+  </div>
+  <div class="bg-yellow-950/35 border border-yellow-600/70 rounded-2xl p-4">
+    <div class="text-xs text-yellow-300 font-semibold">🎁 Aptos Descuento Fin de Mes</div>
+    <div class="text-3xl font-black text-yellow-400 tabular-nums mt-1">{{ radar.kpis.clientes_con_descuento }}</div>
+    <div class="text-[11px] text-slate-400 mt-0.5">Acumulan &ge; 3 bidones este mes</div>
+  </div>
+</div>
+
+<!-- Barra de Filtros Interactivos -->
+<form method="get" action="/radar-reposicion" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-end justify-between gap-4 text-xs">
+  <div class="flex flex-wrap items-end gap-3">
+    <div>
+      <label class="block text-[11px] text-slate-400 mb-1">Zona / Ruta de Reparto</label>
+      <select name="zona" onchange="this.form.submit()" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white">
+        <option value="TODAS" {{ 'selected' if filtro_zona == 'TODAS' }}>Todas las Zonas</option>
+        {% for z in radar.zonas %}
+        <option value="{{ z }}" {{ 'selected' if filtro_zona == z }}>{{ z }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div>
+      <label class="block text-[11px] text-slate-400 mb-1">Estado de Semáforo</label>
+      <select name="semaforo" onchange="this.form.submit()" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white">
+        <option value="TODOS" {{ 'selected' if filtro_semaforo == 'TODOS' }}>Todos (Rojo / Ámbar / Verde)</option>
+        <option value="ROJO" {{ 'selected' if filtro_semaforo == 'ROJO' }}>🔴 Rojo (Crítico)</option>
+        <option value="AMBAR" {{ 'selected' if filtro_semaforo == 'AMBAR' }}>🟡 Ámbar (Próximo)</option>
+        <option value="VERDE" {{ 'selected' if filtro_semaforo == 'VERDE' }}>🟢 Verde (Abastecido)</option>
+      </select>
+    </div>
+
+    <label class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 cursor-pointer text-amber-300 font-semibold">
+      <input type="checkbox" name="solo_descuento" value="true" onchange="this.form.submit()" {{ 'checked' if filtro_descuento else '' }} />
+      Solo con descuento mensual disponible
+    </label>
+
+    <a href="/radar-reposicion" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">Limpiar filtros</a>
+  </div>
+  <div class="text-slate-400">Mostrando <strong class="text-white">{{ radar.clientes|length }}</strong> clientes · Corte: {{ radar.fecha_referencia }}</div>
+</form>
+
+<!-- Tabla ordenada por urgencia -->
+<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+  <table class="w-full text-xs text-left">
+    <thead class="text-[11px] text-slate-400 border-b border-slate-800 uppercase">
+      <tr>
+        <th class="py-2.5 pr-3">Cliente y Teléfono</th>
+        <th class="py-2.5 pr-3">Zona / Ruta</th>
+        <th class="py-2.5 pr-3">Último Pedido</th>
+        <th class="py-2.5 pr-3">Consumo Prom.</th>
+        <th class="py-2.5 pr-3">Contador Mensual</th>
+        <th class="py-2.5 pr-3">Fecha Est. Agotamiento</th>
+        <th class="py-2.5 pr-3">Días Restantes</th>
+        <th class="py-2.5">Acción Comercial</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-800">
+      {% for c in radar.clientes %}
+      <tr class="hover:bg-slate-800/40 {{ 'bg-red-950/15' if c.semaforo == 'ROJO' else '' }}">
+        <td class="py-3 pr-3">
+          <div class="font-bold text-white">{{ c.nombre }}</div>
+          <div class="text-[11px] text-slate-400">📱 {{ c.telefono or 'Sin teléfono' }}{% if c.direccion %} · {{ c.direccion }}{% endif %}</div>
+        </td>
+        <td class="py-3 pr-3">
+          <span class="px-2.5 py-1 rounded-lg bg-slate-800 text-sky-300 font-semibold">{{ c.zona }}</span>
+        </td>
+        <td class="py-3 pr-3 tabular-nums">
+          <div>{{ c.ultimo_pedido_fecha }}</div>
+          <div class="text-[11px] text-slate-400">{{ c.ultimo_pedido_cantidad }} bidón(es)</div>
+        </td>
+        <td class="py-3 pr-3 tabular-nums">
+          <div><strong>{{ c.dias_por_bidon }}</strong> días/bidón</div>
+          <div class="text-[10px] text-slate-400">{{ c.metodo_calculo }}</div>
+        </td>
+        <td class="py-3 pr-3">
+          <div class="font-semibold tabular-nums">{{ c.bidones_mes }} / {{ c.meta_mensual }} bidones</div>
+          {% if c.aplica_descuento_fin_mes %}
+          <span class="inline-block mt-1 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400 text-amber-300 text-[10px] font-bold">🎁 Toca descuento</span>
+          {% elif c.ya_uso_descuento %}
+          <span class="inline-block mt-1 px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[10px]">Descuento ya usado</span>
+          {% endif %}
+        </td>
+        <td class="py-3 pr-3 font-mono tabular-nums">{{ c.fecha_estimada_agotamiento }}</td>
+        <td class="py-3 pr-3">
+          {% if c.semaforo == 'ROJO' %}
+          <span class="px-2.5 py-1 rounded-full bg-red-950 border border-red-600 text-red-300 font-bold tabular-nums">
+            🔴 {{ c.dias_restantes }} d · Crítico
+          </span>
+          {% elif c.semaforo == 'AMBAR' %}
+          <span class="px-2.5 py-1 rounded-full bg-amber-950 border border-amber-600 text-amber-300 font-bold tabular-nums">
+            🟡 {{ c.dias_restantes }} d · Próximo
+          </span>
+          {% else %}
+          <span class="px-2.5 py-1 rounded-full bg-emerald-950 border border-emerald-700 text-emerald-300 font-bold tabular-nums">
+            🟢 {{ c.dias_restantes }} d · Abastecido
+          </span>
+          {% endif %}
+        </td>
+        <td class="py-3 whitespace-nowrap">
+          {% if c.whatsapp_url %}
+          <a href="{{ c.whatsapp_url }}" target="_blank" rel="noopener"
+             class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow">
+            💬 Avisar por WhatsApp
+          </a>
+          {% else %}
+          <span class="text-slate-500">Sin número</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" class="py-8 text-center text-slate-400">No hay clientes que coincidan con los filtros seleccionados.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

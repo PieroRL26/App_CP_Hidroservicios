@@ -1,0 +1,1223 @@
+"""
+services.py - Lógica de negocio del ERP (Módulos 1 a 7).
+
+Reglas clave implementadas:
+  * Explosión BOM y costeo promedio ponderado de insumos al producir un lote.
+  * Validación de capacidad 300 LPH y balance hídrico (agua cruda = permeado + rechazo).
+  * Ciclo de lavado/sanitización obligatorio para Bidón 20L Solo Recarga.
+  * Bloqueo sanitario: lote EN_ANALISIS / CUARENTENA no se puede vender.
+  * Ventas con tarifario escalonado IGV incluido, cuenta corriente de envases y CxC.
+  * Compras con tratamiento IGV / Renta por tipo de documento + bancarización Ley 28194.
+  * Liquidación mensual F.621 (IGV con arrastre de saldo a favor + pago a cuenta RMT 1%).
+  * Regularización anual RMT (10% hasta 15 UIT / 29.5% exceso).
+  * Estado de Resultados vs Flujo de Caja y KPIs del dashboard.
+"""
+from __future__ import annotations
+
+import sqlite3
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, List, Optional, Tuple
+
+import prediction_engine
+from database import cfg_float, get_config, rows
+from models import (
+    BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
+    LIMITE_BOLETAS_RUS_UIT, LIMITES_MICRO, LIMITES_VMA, MEDIOS_BANCARIZADOS, MEDIOS_PAGO_VENTA,
+    PARAMETROS_QC, PRODUCTOS, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
+    TIPOS_DOC_COMPRA, UMBRAL_BANCARIZACION_PEN, UMBRAL_BANCARIZACION_USD, UMBRAL_BOLETA_DNI,
+    UMBRAL_RETENCION_4TA, VENTA_DIRECTA_ITEM, LoteIn, VentaIn,
+)
+
+
+class BusinessError(Exception):
+    """Error de regla de negocio: se muestra tal cual al usuario."""
+
+
+def r2(x: float) -> float:
+    return round(float(x or 0) + 1e-9, 2)
+
+
+def parse_date(s: str) -> date:
+    try:
+        return datetime.strptime(str(s)[:10], "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        raise BusinessError(f"Fecha inválida: '{s}'. Use el formato AAAA-MM-DD.")
+
+
+def periodo_de(fecha: str) -> str:
+    return str(fecha)[:4] + str(fecha)[5:7]
+
+
+def rango_periodo(periodo: str) -> Tuple[str, str]:
+    y, m = int(periodo[:4]), int(periodo[4:6])
+    d1 = date(y, m, 1)
+    d2 = (date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1))
+    return d1.isoformat(), d2.isoformat()
+
+
+def dias_habiles(d1: date, d2: date) -> int:
+    """Días de operación lunes-sábado en el rango (inclusive)."""
+    n, d = 0, d1
+    while d <= d2:
+        if d.weekday() < 6:
+            n += 1
+        d += timedelta(days=1)
+    return max(n, 1)
+
+
+def horas_entre(hi: str, hf: str) -> float:
+    try:
+        t1 = datetime.strptime(hi[:5], "%H:%M")
+        t2 = datetime.strptime(hf[:5], "%H:%M")
+    except (TypeError, ValueError):
+        raise BusinessError("Hora inválida (use HH:MM).")
+    diff = (t2 - t1).total_seconds() / 3600
+    if diff <= 0:
+        diff += 24  # turno que cruza medianoche
+    return round(diff, 2)
+
+
+# =============================================================================
+# TARIFARIO
+# =============================================================================
+def tarifas(conn) -> List[Dict]:
+    return rows(conn.execute("SELECT * FROM tarifas ORDER BY producto, min_qty"))
+
+
+def precio_unitario(conn, producto: str, qty: int) -> Tuple[float, str]:
+    if producto not in PRODUCTOS:
+        raise BusinessError(f"Producto desconocido: {producto}")
+    for t in conn.execute("SELECT * FROM tarifas WHERE producto=? ORDER BY min_qty DESC", (producto,)):
+        if qty >= t["min_qty"] and (t["max_qty"] is None or qty <= t["max_qty"]):
+            tramo = f"{t['min_qty']} a {t['max_qty'] if t['max_qty'] else 'sin límite'}"
+            return float(t["precio"]), tramo
+    raise BusinessError(f"No hay tarifa configurada para {producto} x {qty}.")
+
+
+def desglose_igv(total: float) -> Dict[str, float]:
+    base = r2(total / (1 + IGV_RATE))
+    return {"base": base, "igv": r2(total - base), "total": r2(total)}
+
+
+# =============================================================================
+# INVENTARIO (costo promedio ponderado)
+# =============================================================================
+def item_por_codigo(conn, codigo: str) -> sqlite3.Row:
+    it = conn.execute("SELECT * FROM items WHERE codigo=?", (codigo,)).fetchone()
+    if not it:
+        raise BusinessError(f"Insumo no registrado: {codigo}")
+    return it
+
+
+def inv_ingreso(conn, item_id: int, fecha: str, cantidad: float, costo_unit: float, ref: str,
+                compra_id: Optional[int] = None) -> None:
+    it = conn.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
+    stock_ant = max(float(it["stock"]), 0)
+    nuevo_stock = stock_ant + cantidad
+    nuevo_costo = ((stock_ant * it["costo_promedio"]) + cantidad * costo_unit) / nuevo_stock if nuevo_stock else costo_unit
+    conn.execute("UPDATE items SET stock=?, costo_promedio=? WHERE id=?",
+                 (nuevo_stock, round(nuevo_costo, 4), item_id))
+    conn.execute("INSERT INTO movimientos_inv(fecha,item_id,tipo,cantidad,costo_unit,referencia,compra_id) "
+                 "VALUES (?,?,?,?,?,?,?)", (fecha, item_id, "INGRESO", cantidad, costo_unit, ref, compra_id))
+
+
+def inv_salida(conn, codigo: str, fecha: str, cantidad: float, tipo: str, ref: str,
+               lote_id: Optional[int] = None, venta_id: Optional[int] = None) -> float:
+    """Descuenta stock; devuelve el costo total de la salida."""
+    if cantidad <= 0:
+        return 0.0
+    it = item_por_codigo(conn, codigo)
+    if it["stock"] + 1e-9 < cantidad:
+        raise BusinessError(
+            f"Stock insuficiente de '{it['nombre']}': disponible {it['stock']:g} {it['unidad']}, "
+            f"requerido {cantidad:g}. Registre la compra/ingreso en Módulo 5.")
+    conn.execute("UPDATE items SET stock = stock - ? WHERE id=?", (cantidad, it["id"]))
+    conn.execute("INSERT INTO movimientos_inv(fecha,item_id,tipo,cantidad,costo_unit,referencia,lote_id,venta_id) "
+                 "VALUES (?,?,?,?,?,?,?,?)",
+                 (fecha, it["id"], tipo, -cantidad, it["costo_promedio"], ref, lote_id, venta_id))
+    return cantidad * float(it["costo_promedio"])
+
+
+def ajustar_inventario(conn, item_id: int, fecha: str, cantidad: float, tipo: str, motivo: str) -> None:
+    it = conn.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
+    if not it:
+        raise BusinessError("Insumo no encontrado.")
+    if tipo in ("MERMA", "AJUSTE_SALIDA"):
+        inv_salida(conn, it["codigo"], fecha, abs(cantidad), "MERMA" if tipo == "MERMA" else "AJUSTE",
+                   motivo or "Ajuste de inventario")
+    else:
+        inv_ingreso(conn, item_id, fecha, abs(cantidad), it["costo_promedio"], motivo or "Ajuste (+)")
+
+
+def _revertir_movimientos(conn, campo: str, ref_id: int) -> None:
+    """Reversa salidas/ingresos de inventario vinculados a lote/venta/compra."""
+    for m in rows(conn.execute(f"SELECT * FROM movimientos_inv WHERE {campo}=?", (ref_id,))):
+        it = conn.execute("SELECT * FROM items WHERE id=?", (m["item_id"],)).fetchone()
+        if m["cantidad"] > 0 and it["stock"] + 1e-9 < m["cantidad"]:
+            raise BusinessError(f"No se puede revertir: el insumo '{it['nombre']}' ya fue consumido.")
+        conn.execute("UPDATE items SET stock = stock - ? WHERE id=?", (m["cantidad"], m["item_id"]))
+    conn.execute(f"DELETE FROM movimientos_inv WHERE {campo}=?", (ref_id,))
+
+
+# =============================================================================
+# MÓDULO 1: PRODUCCIÓN, LOTES, BOM, LAVADO Y BALANCE HÍDRICO
+# =============================================================================
+def siguiente_codigo_lote(conn, fecha: str) -> str:
+    pref = f"LOTE-{periodo_de(fecha)}-"
+    row = conn.execute("SELECT codigo FROM lotes WHERE codigo LIKE ? ORDER BY codigo DESC LIMIT 1",
+                       (pref + "%",)).fetchone()
+    n = int(row["codigo"].split("-")[-1]) + 1 if row else 1
+    return f"{pref}{n:03d}"
+
+
+def crear_lote(conn, data: LoteIn) -> int:
+    cfg = get_config(conn)
+    f = parse_date(data.fecha)
+    horas = horas_entre(data.hora_inicio, data.hora_fin)
+    lineas = [l for l in data.lineas if (l.cantidad or 0) > 0 or (l.merma or 0) > 0]
+    if not lineas:
+        raise BusinessError("Ingrese al menos una presentación con cantidad producida.")
+    for l in lineas:
+        if l.producto not in BOM:
+            raise BusinessError(f"La presentación {l.producto} no es producible.")
+    litros_env = sum(l.cantidad * PRODUCTOS[l.producto]["litros"] for l in lineas)
+    cap = cfg_float(cfg, "capacidad_lph") or CAPACIDAD_LPH
+    cap_turno = cap * horas
+    if data.permeado_l > cap_turno * 1.05:
+        raise BusinessError(
+            f"El permeado declarado ({data.permeado_l:,.0f} L) excede la capacidad nominal de la planta "
+            f"({cap:.0f} LPH × {horas:g} h = {cap_turno:,.0f} L). Revise horas o caudalímetro.")
+    if litros_env > data.permeado_l + 1e-6:
+        raise BusinessError(f"Los litros envasados ({litros_env:,.0f} L) no pueden superar el agua tratada / "
+                            f"permeado ({data.permeado_l:,.0f} L).")
+    if data.agua_cruda_l < data.permeado_l:
+        raise BusinessError("Balance hídrico inválido: el agua cruda de entrada debe ser ≥ permeado.")
+
+    recarga = sum(l.cantidad + l.merma for l in lineas if l.producto == "BID20R")
+    lav = data.lavado
+    if recarga > 0:
+        if not lav:
+            raise BusinessError("Bidón 20L Solo Recarga exige registrar el ciclo de lavado y sanitización.")
+        if lav.recibidos != lav.aptos + lav.rechazados_contaminados + lav.rechazados_deformados:
+            raise BusinessError("Lavado: recibidos debe ser = aptos + rechazados (contaminados + deformados).")
+        if lav.aptos < recarga:
+            raise BusinessError(f"Solo hay {lav.aptos} bidones retornables aptos (lavados/sanitizados) y se "
+                                f"intenta llenar {recarga}. No se reutilizan envases contaminados o deformados.")
+        if lav.sanitizante_l <= 0 or lav.detergente_l <= 0:
+            raise BusinessError("Registre el consumo de detergente y sanitizante del ciclo de lavado.")
+
+    codigo = siguiente_codigo_lote(conn, data.fecha)
+    venc = (f + timedelta(days=int(cfg_float(cfg, "vida_util_dias") or 180))).isoformat()
+    merma_total = sum(l.merma for l in lineas)
+    cur = conn.execute(
+        "INSERT INTO lotes(codigo,fecha,hora_inicio,hora_fin,horas,turno,operador,registro_sanitario,"
+        "fecha_vencimiento,agua_cruda_l,permeado_l,rechazo_l,litros_envasados,envases_merma,estado,observaciones) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'EN_ANALISIS', ?)",
+        (codigo, data.fecha, data.hora_inicio, data.hora_fin, horas, data.turno, data.operador,
+         data.registro_sanitario or cfg.get("registro_sanitario"), venc, data.agua_cruda_l, data.permeado_l,
+         r2(data.agua_cruda_l - data.permeado_l), litros_env, merma_total, data.observaciones))
+    lote_id = cur.lastrowid
+
+    costo_lavado = 0.0
+    if recarga > 0 and lav:
+        costo_lavado += inv_salida(conn, "DET", data.fecha, lav.detergente_l, "CONSUMO", f"Lavado {codigo}", lote_id)
+        costo_lavado += inv_salida(conn, "SAN", data.fecha, lav.sanitizante_l, "CONSUMO", f"Lavado {codigo}", lote_id)
+        conn.execute(
+            "INSERT INTO lavados(lote_id,fecha,recibidos,aptos,rechazados_contaminados,rechazados_deformados,"
+            "detergente_l,sanitizante_l,concentracion_ppm,tiempo_contacto_min,enjuague_ozonizado,responsable) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (lote_id, data.fecha, lav.recibidos, lav.aptos, lav.rechazados_contaminados, lav.rechazados_deformados,
+             lav.detergente_l, lav.sanitizante_l, lav.concentracion_ppm, lav.tiempo_contacto_min,
+             int(lav.enjuague_ozonizado), lav.responsable or data.operador))
+
+    costo_total = 0.0
+    for l in lineas:
+        unidades = l.cantidad + l.merma
+        costo = 0.0
+        for cod, qty in BOM[l.producto]:
+            if l.merma:
+                costo += inv_salida(conn, cod, data.fecha, qty * l.merma, "MERMA", f"Merma envasado {codigo}", lote_id)
+            costo += inv_salida(conn, cod, data.fecha, qty * l.cantidad, "CONSUMO", f"BOM {codigo}", lote_id)
+        if l.producto == "BID20R":
+            costo += costo_lavado
+        costo_total += costo
+        costo_unit = costo / l.cantidad if l.cantidad else 0
+        conn.execute("INSERT INTO lote_lineas(lote_id,producto,cantidad,merma,costo_unit) VALUES (?,?,?,?,?)",
+                     (lote_id, l.producto, l.cantidad, l.merma, round(costo_unit, 4)))
+        _ = unidades
+    conn.execute("UPDATE lotes SET costo_materiales=? WHERE id=?", (r2(costo_total), lote_id))
+    conn.execute("UPDATE activos SET horas_operacion = horas_operacion + ? WHERE en_linea=1", (horas,))
+    return lote_id
+
+
+def eliminar_lote(conn, lote_id: int) -> None:
+    lote = conn.execute("SELECT * FROM lotes WHERE id=?", (lote_id,)).fetchone()
+    if not lote:
+        raise BusinessError("Lote no encontrado.")
+    vendido = conn.execute("SELECT COALESCE(SUM(vendido),0) FROM lote_lineas WHERE lote_id=?", (lote_id,)).fetchone()[0]
+    if vendido:
+        raise BusinessError("El lote ya tiene ventas vinculadas: no se puede eliminar (trazabilidad).")
+    for m in rows(conn.execute("SELECT * FROM movimientos_inv WHERE lote_id=?", (lote_id,))):
+        conn.execute("UPDATE items SET stock = stock - ? WHERE id=?", (m["cantidad"], m["item_id"]))
+    conn.execute("DELETE FROM movimientos_inv WHERE lote_id=?", (lote_id,))
+    conn.execute("UPDATE activos SET horas_operacion = MAX(0, horas_operacion - ?) WHERE en_linea=1", (lote["horas"],))
+    conn.execute("DELETE FROM lotes WHERE id=?", (lote_id,))
+
+
+def descartar_lote(conn, lote_id: int, motivo: str) -> None:
+    lote = conn.execute("SELECT * FROM lotes WHERE id=?", (lote_id,)).fetchone()
+    if not lote:
+        raise BusinessError("Lote no encontrado.")
+    if lote["estado"] == "LIBERADO":
+        raise BusinessError("Solo se descartan lotes en CUARENTENA o EN ANÁLISIS.")
+    conn.execute("UPDATE lotes SET estado='DESCARTADO', motivo_bloqueo=? WHERE id=?",
+                 (f"DESCARTADO: {motivo or 'Producto no conforme'}", lote_id))
+    conn.execute("UPDATE lote_lineas SET merma = merma + (cantidad - vendido), cantidad = vendido WHERE lote_id=?",
+                 (lote_id,))
+
+
+def lotes_listado(conn, limit: int = 200) -> List[Dict]:
+    data = rows(conn.execute("SELECT * FROM lotes ORDER BY fecha DESC, codigo DESC LIMIT ?", (limit,)))
+    lineas = defaultdict(list)
+    for ln in rows(conn.execute("SELECT * FROM lote_lineas")):
+        lineas[ln["lote_id"]].append(ln)
+    for l in data:
+        l["lineas"] = lineas.get(l["id"], [])
+        l["disponible"] = sum(x["cantidad"] - x["vendido"] for x in l["lineas"])
+        l["recuperacion"] = (l["permeado_l"] / l["agua_cruda_l"] * 100) if l["agua_cruda_l"] else 0
+    return data
+
+
+def lineas_disponibles(conn, fecha: Optional[str] = None) -> List[Dict]:
+    """Líneas de lote LIBERADAS, vigentes y con saldo: únicas asignables a ventas."""
+    fecha = fecha or date.today().isoformat()
+    return rows(conn.execute(
+        "SELECT ll.id, ll.producto, ll.cantidad - ll.vendido AS disponible, l.codigo, l.fecha, "
+        "l.fecha_vencimiento FROM lote_lineas ll JOIN lotes l ON l.id = ll.lote_id "
+        "WHERE l.estado='LIBERADO' AND ll.cantidad - ll.vendido > 0 AND l.fecha_vencimiento >= ? "
+        "ORDER BY l.fecha, l.codigo", (fecha,)))
+
+
+def stock_producto_terminado(conn) -> Dict[str, Dict[str, int]]:
+    res = {p: {"LIBERADO": 0, "EN_ANALISIS": 0, "CUARENTENA": 0} for p in BOM}
+    for r in conn.execute("SELECT ll.producto, l.estado, SUM(ll.cantidad - ll.vendido) s FROM lote_lineas ll "
+                          "JOIN lotes l ON l.id=ll.lote_id WHERE l.estado != 'DESCARTADO' "
+                          "GROUP BY ll.producto, l.estado"):
+        if r["producto"] in res and r["estado"] in res[r["producto"]]:
+            res[r["producto"]][r["estado"]] = int(r["s"] or 0)
+    return res
+
+
+# =============================================================================
+# MÓDULO 2: CALIDAD Y BLOQUEO SANITARIO
+# =============================================================================
+def evaluar_lectura(punto: str, valores: Dict[str, Optional[float]]) -> Tuple[bool, List[str]]:
+    spec = PUNTOS_MUESTREO[punto]
+    desv = []
+    for p, (mn, mx) in spec["limites"].items():
+        v = valores.get(p)
+        if v is None:
+            continue
+        nombre, unidad = PARAMETROS_QC[p]
+        if mn is not None and v < mn - 1e-9:
+            desv.append(f"{nombre} {v:g} {unidad} < mín {mn:g}")
+        if mx is not None and v > mx + 1e-9:
+            desv.append(f"{nombre} {v:g} {unidad} > máx {mx:g}")
+    return (not desv), desv
+
+
+def registrar_qc(conn, lote_id: int, punto: str, fecha: str, hora: str, valores: Dict[str, Optional[float]],
+                 analista: str) -> Dict[str, Any]:
+    if punto not in PUNTOS_MUESTREO:
+        raise BusinessError("Punto de muestreo inválido.")
+    lote = conn.execute("SELECT * FROM lotes WHERE id=?", (lote_id,)).fetchone()
+    if not lote:
+        raise BusinessError("Lote no encontrado.")
+    if lote["estado"] == "DESCARTADO":
+        raise BusinessError("El lote fue descartado.")
+    faltan = [PARAMETROS_QC[p][0] for p in PUNTOS_MUESTREO[punto]["requeridos"] if valores.get(p) is None]
+    if faltan:
+        raise BusinessError(f"Parámetros obligatorios para {PUNTOS_MUESTREO[punto]['nombre']}: {', '.join(faltan)}")
+    ok, desv = evaluar_lectura(punto, valores)
+    conn.execute(
+        "INSERT INTO qc_lecturas(lote_id,punto,fecha,hora,ph,tds,conductividad,dureza,cloro,ozono,turbiedad,"
+        "conforme,desviaciones,analista) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (lote_id, punto, fecha, hora, valores.get("ph"), valores.get("tds"), valores.get("conductividad"),
+         valores.get("dureza"), valores.get("cloro"), valores.get("ozono"), valores.get("turbiedad"),
+         int(ok), "; ".join(desv), analista))
+    estado = reevaluar_lote(conn, lote_id)
+    return {"conforme": ok, "desviaciones": desv, "estado_lote": estado}
+
+
+def reevaluar_lote(conn, lote_id: int) -> str:
+    lote = conn.execute("SELECT * FROM lotes WHERE id=?", (lote_id,)).fetchone()
+    if lote["estado"] == "DESCARTADO":
+        return "DESCARTADO"
+    lecturas = rows(conn.execute("SELECT * FROM qc_lecturas WHERE lote_id=? ORDER BY fecha, id", (lote_id,)))
+    ultima = {}
+    for lec in lecturas:
+        ultima[lec["punto"]] = lec
+    fallas_hist = any(not l["conforme"] for l in lecturas)
+    micro = conn.execute("SELECT * FROM micro_analisis WHERE lote_id=? ORDER BY fecha DESC, id DESC LIMIT 1",
+                         (lote_id,)).fetchone()
+    micro_hist_fail = conn.execute("SELECT COUNT(*) FROM micro_analisis WHERE lote_id=? AND conforme=0",
+                                   (lote_id,)).fetchone()[0] > 0
+    completos = set(ultima) == set(PUNTOS_MUESTREO)
+    ultimas_ok = all(l["conforme"] for l in ultima.values())
+
+    qc_primera = lote["qc_primera"]
+    if fallas_hist or micro_hist_fail:
+        qc_primera = 0
+    elif completos and qc_primera is None:
+        qc_primera = 1
+
+    if micro is not None and not micro["conforme"]:
+        estado, motivo = "CUARENTENA", "Análisis microbiológico NO CONFORME (" + (micro["observaciones"] or "") + ")"
+    elif not ultimas_ok:
+        motivo = " | ".join(f"{PUNTOS_MUESTREO[p]['nombre']}: {l['desviaciones']}"
+                            for p, l in ultima.items() if not l["conforme"])
+        estado = "CUARENTENA"
+    elif (fallas_hist or micro_hist_fail) and not lote["liberacion_manual"]:
+        estado, motivo = "CUARENTENA", "Reanálisis conforme: requiere liberación formal del Jefe de Calidad"
+    elif completos:
+        estado, motivo = "LIBERADO", None
+    else:
+        faltan = [v["nombre"] for k, v in PUNTOS_MUESTREO.items() if k not in ultima]
+        estado, motivo = "EN_ANALISIS", "Pendiente: " + ", ".join(faltan)
+    conn.execute("UPDATE lotes SET estado=?, motivo_bloqueo=?, qc_primera=? WHERE id=?",
+                 (estado, motivo, qc_primera, lote_id))
+    return estado
+
+
+def liberar_tras_reanalisis(conn, lote_id: int, responsable: str, justificacion: str) -> str:
+    if not responsable or not justificacion:
+        raise BusinessError("Indique responsable y justificación técnica de la liberación.")
+    lote = conn.execute("SELECT * FROM lotes WHERE id=?", (lote_id,)).fetchone()
+    if not lote:
+        raise BusinessError("Lote no encontrado.")
+    conn.execute("UPDATE lotes SET liberacion_manual=? WHERE id=?",
+                 (f"{date.today().isoformat()} · {responsable}: {justificacion}", lote_id))
+    estado = reevaluar_lote(conn, lote_id)
+    if estado != "LIBERADO":
+        conn.execute("UPDATE lotes SET liberacion_manual=NULL WHERE id=?", (lote_id,))
+        reevaluar_lote(conn, lote_id)
+        raise BusinessError("No se puede liberar: las últimas lecturas de todos los puntos deben estar conformes "
+                            "(y el último análisis microbiológico, si existe).")
+    return estado
+
+
+def registrar_micro(conn, data: Dict[str, Any]) -> bool:
+    desv = []
+    for k, (nombre, unidad, lim) in LIMITES_MICRO.items():
+        v = data.get(k)
+        if v is not None and v > lim:
+            desv.append(f"{nombre} {v:g} {unidad} (límite {lim:g})")
+    ok = not desv
+    obs = data.get("observaciones") or ""
+    if desv:
+        obs = ("; ".join(desv) + (" · " + obs if obs else ""))
+    conn.execute(
+        "INSERT INTO micro_analisis(lote_id,fecha,laboratorio,acreditado,informe,coliformes_totales,"
+        "coliformes_termotolerantes,e_coli,pseudomonas,heterotrofos,conforme,observaciones) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (data.get("lote_id"), data["fecha"], data.get("laboratorio"), int(bool(data.get("acreditado", True))),
+         data.get("informe"), data.get("coliformes_totales"), data.get("coliformes_termotolerantes"),
+         data.get("e_coli"), data.get("pseudomonas"), data.get("heterotrofos"), int(ok), obs))
+    if data.get("lote_id"):
+        reevaluar_lote(conn, int(data["lote_id"]))
+    return ok
+
+
+def registrar_descarga(conn, data: Dict[str, Any]) -> bool:
+    ok = True
+    for k, (mn, mx) in LIMITES_VMA.items():
+        v = data.get(k)
+        if v is None:
+            continue
+        if (mn is not None and v < mn) or (mx is not None and v > mx):
+            ok = False
+    conn.execute("INSERT INTO descargas(fecha,lote_id,volumen_m3,destino,ph,temperatura,sst,aceites,dbo,conforme,"
+                 "observaciones) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                 (data["fecha"], data.get("lote_id"), data.get("volumen_m3"), data.get("destino"), data.get("ph"),
+                  data.get("temperatura"), data.get("sst"), data.get("aceites"), data.get("dbo"), int(ok),
+                  data.get("observaciones")))
+    return ok
+
+
+# =============================================================================
+# MÓDULO 3: ACTIVOS FIJOS, DEPRECIACIÓN Y MANTENIMIENTO
+# =============================================================================
+def _meses_entre(d_ini: date, periodo: str) -> int:
+    """Número de meses de depreciación transcurridos hasta 'periodo' inclusive (inicia el mes de adquisición)."""
+    y, m = int(periodo[:4]), int(periodo[4:6])
+    return (y - d_ini.year) * 12 + (m - d_ini.month) + 1
+
+
+def depreciacion_activo_periodo(a: Dict, periodo: str) -> float:
+    if not a["depreciable"] or not a["tasa_depr"]:
+        return 0.0
+    d = parse_date(a["fecha_adquisicion"])
+    n = _meses_entre(d, periodo)
+    if n <= 0:
+        return 0.0
+    mensual = a["base"] * a["tasa_depr"] / 12
+    acumulada_previa = mensual * (n - 1)
+    return max(0.0, min(mensual, a["base"] - acumulada_previa))
+
+
+def depreciacion_periodo(conn, periodo: str) -> float:
+    return r2(sum(depreciacion_activo_periodo(a, periodo) for a in rows(conn.execute("SELECT * FROM activos"))))
+
+
+def activos_listado(conn, ref: Optional[date] = None) -> List[Dict]:
+    ref = ref or date.today()
+    per = f"{ref.year}{ref.month:02d}"
+    data = rows(conn.execute("SELECT * FROM activos ORDER BY id"))
+    for a in data:
+        a["depr_mensual"] = r2(a["base"] * a["tasa_depr"] / 12) if a["depreciable"] else 0.0
+        a["depr_anual"] = r2(a["base"] * a["tasa_depr"]) if a["depreciable"] else 0.0
+        n = max(0, _meses_entre(parse_date(a["fecha_adquisicion"]), per)) if a["depreciable"] else 0
+        a["meses_depr"] = n
+        a["depr_acumulada"] = r2(min(a["base"], a["depr_mensual"] * n))
+        a["valor_neto"] = r2(a["base"] - a["depr_acumulada"])
+        a["categoria_nombre"] = CATEGORIAS_ACTIVO.get(a["categoria"], (a["categoria"],))[0]
+    return data
+
+
+def flota_disponible(conn, envase: str) -> Dict[str, int]:
+    cat = "FLOTA_BIDONES" if envase == "BIDON20" else "DISPENSADORES"
+    total = conn.execute("SELECT COALESCE(SUM(cantidad),0) FROM activos WHERE categoria=? AND estado!='BAJA'",
+                         (cat,)).fetchone()[0]
+    prestado = conn.execute(
+        "SELECT COALESCE(SUM(CASE WHEN tipo='PRESTAMO' THEN cantidad ELSE -cantidad END),0) FROM envases_mov "
+        "WHERE envase=?", (envase,)).fetchone()[0]
+    return {"total": int(total), "prestado": int(prestado), "disponible": int(total - prestado)}
+
+
+def estado_planes(conn, hoy: Optional[date] = None) -> List[Dict]:
+    hoy = hoy or date.today()
+    data = rows(conn.execute(
+        "SELECT p.*, a.nombre AS activo, a.codigo AS activo_codigo, a.horas_operacion FROM mant_planes p "
+        "JOIN activos a ON a.id=p.activo_id ORDER BY a.id, p.id"))
+    for p in data:
+        h_desde = max(0.0, (p["horas_operacion"] or 0) - (p["ultima_horas"] or 0))
+        d_desde = (hoy - parse_date(p["ultima_fecha"])).days if p["ultima_fecha"] else 9999
+        ratios = []
+        if p["frecuencia_horas"]:
+            ratios.append(h_desde / p["frecuencia_horas"])
+        if p["frecuencia_dias"]:
+            ratios.append(d_desde / p["frecuencia_dias"])
+        ratio = max(ratios) if ratios else 0
+        p["horas_desde"] = round(h_desde, 1)
+        p["dias_desde"] = d_desde
+        p["avance"] = round(ratio * 100)
+        p["estado"] = "VENCIDO" if ratio >= 1 else ("PRÓXIMO" if ratio >= 0.85 else "AL DÍA")
+        if p["frecuencia_dias"] and p["ultima_fecha"]:
+            p["proxima_fecha"] = (parse_date(p["ultima_fecha"]) + timedelta(days=p["frecuencia_dias"])).isoformat()
+        else:
+            p["proxima_fecha"] = None
+    return data
+
+
+def registrar_mantenimiento(conn, data: Dict[str, Any]) -> None:
+    a = conn.execute("SELECT * FROM activos WHERE id=?", (data["activo_id"],)).fetchone()
+    if not a:
+        raise BusinessError("Equipo no encontrado.")
+    parse_date(data["fecha"])
+    plan_id = data.get("plan_id") or None
+    conn.execute("INSERT INTO mant_registros(activo_id,plan_id,fecha,tipo,descripcion,costo,horas_parada,horas_equipo,"
+                 "tecnico) VALUES (?,?,?,?,?,?,?,?,?)",
+                 (a["id"], plan_id, data["fecha"], data["tipo"], data.get("descripcion"), data.get("costo") or 0,
+                  data.get("horas_parada") or 0, a["horas_operacion"], data.get("tecnico")))
+    if plan_id:
+        conn.execute("UPDATE mant_planes SET ultima_fecha=?, ultima_horas=? WHERE id=?",
+                     (data["fecha"], a["horas_operacion"], plan_id))
+
+
+# =============================================================================
+# MÓDULO 4: CLIENTES, VENTAS, COBROS Y ENVASES
+# =============================================================================
+def guardar_cliente(conn, data: Dict[str, Any], cliente_id: Optional[int] = None) -> int:
+    nombre = (data.get("nombre") or "").strip()
+    if not nombre:
+        raise BusinessError("El nombre / razón social es obligatorio.")
+    doc_tipo = data.get("doc_tipo") or "1"
+    doc = (data.get("doc_num") or "").strip()
+    if doc_tipo == "6" and (len(doc) != 11 or not doc.isdigit()):
+        raise BusinessError("El RUC debe tener 11 dígitos.")
+    if doc_tipo == "1" and doc and (len(doc) != 8 or not doc.isdigit()):
+        raise BusinessError("El DNI debe tener 8 dígitos.")
+    vals = (nombre, doc_tipo, doc, data.get("telefono"), data.get("direccion"), data.get("zona") or "General",
+            data.get("frecuencia_estimada_dias") or None, data.get("meta_mensual") or None)
+    if cliente_id:
+        conn.execute("UPDATE clientes SET nombre=?,doc_tipo=?,doc_num=?,telefono=?,direccion=?,zona=?,"
+                     "frecuencia_estimada_dias=?,meta_mensual=? WHERE id=?", vals + (cliente_id,))
+        return cliente_id
+    return conn.execute("INSERT INTO clientes(nombre,doc_tipo,doc_num,telefono,direccion,zona,"
+                        "frecuencia_estimada_dias,meta_mensual) VALUES (?,?,?,?,?,?,?,?)", vals).lastrowid
+
+
+def saldo_envases(conn) -> Dict[int, Dict[str, int]]:
+    res: Dict[int, Dict[str, int]] = defaultdict(lambda: {"BIDON20": 0, "DISPENSADOR": 0})
+    for r in conn.execute("SELECT cliente_id, envase, SUM(CASE WHEN tipo='PRESTAMO' THEN cantidad ELSE -cantidad END) s "
+                          "FROM envases_mov GROUP BY cliente_id, envase"):
+        res[r["cliente_id"]][r["envase"]] = int(r["s"] or 0)
+    return res
+
+
+def clientes_listado(conn) -> List[Dict]:
+    saldos = saldo_envases(conn)
+    data = rows(conn.execute(
+        "SELECT c.*, (SELECT COALESCE(SUM(total - pagado),0) FROM ventas v WHERE v.cliente_id=c.id) AS cxc, "
+        "(SELECT MAX(fecha) FROM ventas v WHERE v.cliente_id=c.id) AS ultima_compra, "
+        "(SELECT COALESCE(SUM(total),0) FROM ventas v WHERE v.cliente_id=c.id) AS total_compras "
+        "FROM clientes c WHERE c.activo=1 ORDER BY c.nombre"))
+    for c in data:
+        c["bidones_prestados"] = saldos[c["id"]]["BIDON20"]
+        c["dispensadores_prestados"] = saldos[c["id"]]["DISPENSADOR"]
+    return data
+
+
+def _registrar_envase(conn, cliente_id, fecha, envase, tipo, cantidad, venta_id=None, obs=None):
+    if cantidad <= 0:
+        return
+    if tipo == "PRESTAMO":
+        disp = flota_disponible(conn, envase)
+        if cantidad > disp["disponible"]:
+            raise BusinessError(f"Flota insuficiente de {envase}: disponibles {disp['disponible']} de "
+                                f"{disp['total']} (prestados {disp['prestado']}). Registre más flota en Activos.")
+    else:
+        saldo = saldo_envases(conn)[cliente_id][envase]
+        if cantidad > saldo:
+            raise BusinessError(f"El cliente solo tiene {saldo} {envase} en préstamo; no puede devolver {cantidad}.")
+    conn.execute("INSERT INTO envases_mov(cliente_id,fecha,envase,tipo,cantidad,venta_id,observaciones) "
+                 "VALUES (?,?,?,?,?,?,?)", (cliente_id, fecha, envase, tipo, cantidad, venta_id, obs))
+
+
+def movimiento_envase(conn, data: Dict[str, Any]) -> None:
+    parse_date(data["fecha"])
+    _registrar_envase(conn, int(data["cliente_id"]), data["fecha"], data["envase"], data["tipo"],
+                      int(data["cantidad"]), None, data.get("observaciones"))
+
+
+def cotizar_venta(conn, v: VentaIn) -> Dict[str, Any]:
+    """Calcula precios (tarifa por volumen total del producto en el comprobante) sin grabar."""
+    cfg = get_config(conn)
+    qty_prod: Dict[str, int] = defaultdict(int)
+    for it in v.items:
+        if it.producto not in PRODUCTOS:
+            raise BusinessError(f"Producto desconocido: {it.producto}")
+        qty_prod[it.producto] += it.cantidad
+    lineas = []
+    for it in v.items:
+        precio_lista, tramo = precio_unitario(conn, it.producto, qty_prod[it.producto])
+        precio = precio_lista
+        if it.producto == "ACC" and it.precio_manual:
+            precio = float(it.precio_manual)
+        lineas.append({"producto": it.producto, "cantidad": it.cantidad, "lote_linea_id": it.lote_linea_id,
+                       "precio_lista": precio_lista, "precio_unit": precio, "tramo": tramo,
+                       "subtotal": r2(precio * it.cantidad), "descuento": 0.0})
+    descuento = 0.0
+    if v.aplicar_descuento:
+        fid = prediction_engine.estado_fidelizacion(conn, v.cliente_id, v.fecha)
+        if not fid["aplica_descuento_fin_mes"]:
+            raise BusinessError("El cliente no califica (o ya usó) el descuento de fin de mes.")
+        objetivo = next((l for p in ("BID20R", "BID20C", "AGUA10") for l in lineas if l["producto"] == p), None)
+        if not objetivo:
+            raise BusinessError("El descuento de fidelización aplica sobre un bidón / botella.")
+        descuento = min(cfg_float(cfg, "descuento_fidelidad_monto"), objetivo["precio_unit"])
+        objetivo["descuento"] = r2(descuento)
+        objetivo["subtotal"] = r2(objetivo["subtotal"] - descuento)
+    total = r2(sum(l["subtotal"] for l in lineas))
+    return {"lineas": lineas, "descuento": r2(descuento), **desglose_igv(total)}
+
+
+def _siguiente_numero(conn, serie: str) -> int:
+    return (conn.execute("SELECT COALESCE(MAX(numero),0) FROM ventas WHERE serie=?", (serie,)).fetchone()[0] or 0) + 1
+
+
+def crear_venta(conn, v: VentaIn) -> int:
+    cfg = get_config(conn)
+    parse_date(v.fecha)
+    cli = conn.execute("SELECT * FROM clientes WHERE id=?", (v.cliente_id,)).fetchone()
+    if not cli:
+        raise BusinessError("Seleccione un cliente válido.")
+    if v.tipo_doc not in ("01", "03"):
+        raise BusinessError("Tipo de comprobante inválido (01 Factura / 03 Boleta).")
+    if v.tipo_doc == "01" and (cli["doc_tipo"] != "6" or len(cli["doc_num"] or "") != 11):
+        raise BusinessError("La Factura (01) exige cliente con RUC de 11 dígitos. Use Boleta (03) o actualice el cliente.")
+    if v.medio_pago not in MEDIOS_PAGO_VENTA:
+        raise BusinessError("Medio de pago inválido.")
+    if not v.items:
+        raise BusinessError("Agregue al menos un producto.")
+
+    cot = cotizar_venta(conn, v)
+    if v.tipo_doc == "03" and cot["total"] >= UMBRAL_BOLETA_DNI and cli["doc_tipo"] not in ("1", "4", "6"):
+        raise BusinessError(f"Boletas ≥ S/ {UMBRAL_BOLETA_DNI:.0f} deben identificar al adquirente (DNI/CE/RUC).")
+
+    # Validación de lotes (bloqueo sanitario) y stock
+    uso_linea: Dict[int, int] = defaultdict(int)
+    for ln in cot["lineas"]:
+        if PRODUCTOS[ln["producto"]]["requiere_lote"]:
+            if not ln["lote_linea_id"]:
+                raise BusinessError(f"Seleccione el Código de Lote para {PRODUCTOS[ln['producto']]['nombre']}.")
+            row = conn.execute("SELECT ll.*, l.codigo, l.estado, l.fecha_vencimiento, l.motivo_bloqueo "
+                               "FROM lote_lineas ll JOIN lotes l ON l.id=ll.lote_id WHERE ll.id=?",
+                               (ln["lote_linea_id"],)).fetchone()
+            if not row or row["producto"] != ln["producto"]:
+                raise BusinessError("El lote seleccionado no corresponde a la presentación.")
+            if row["estado"] != "LIBERADO":
+                raise BusinessError(f"🔴 BLOQUEO SANITARIO: el lote {row['codigo']} está en {row['estado']} "
+                                    f"({row['motivo_bloqueo'] or 'sin monitoreo aprobado'}). No puede venderse.")
+            if row["fecha_vencimiento"] < v.fecha:
+                raise BusinessError(f"El lote {row['codigo']} está vencido ({row['fecha_vencimiento']}).")
+            uso_linea[row["id"]] += ln["cantidad"]
+            disp = row["cantidad"] - row["vendido"]
+            if uso_linea[row["id"]] > disp:
+                raise BusinessError(f"El lote {row['codigo']} solo tiene {disp} unidades disponibles.")
+            ln["costo_unit"] = row["costo_unit"]
+        else:
+            it = item_por_codigo(conn, VENTA_DIRECTA_ITEM[ln["producto"]])
+            if it["stock"] < ln["cantidad"]:
+                raise BusinessError(f"Stock insuficiente de {it['nombre']} ({it['stock']:g}).")
+            ln["costo_unit"] = it["costo_promedio"]
+
+    serie = cfg["serie_factura"] if v.tipo_doc == "01" else cfg["serie_boleta"]
+    numero = _siguiente_numero(conn, serie)
+    if v.medio_pago == "CREDITO":
+        pagado = float(v.monto_pagado or 0)
+    else:
+        pagado = float(v.monto_pagado) if v.monto_pagado is not None else cot["total"]
+    pagado = r2(max(0.0, min(pagado, cot["total"])))
+    estado = "PAGADO" if pagado >= cot["total"] - 0.005 else ("PENDIENTE" if pagado == 0 else "PARCIAL")
+    costo_total = r2(sum(l["costo_unit"] * l["cantidad"] for l in cot["lineas"]))
+    venta_id = conn.execute(
+        "INSERT INTO ventas(fecha,tipo_doc,serie,numero,cliente_id,base,igv,total,medio_pago,pagado,estado_pago,"
+        "descuento_fidelidad,descuento_monto,costo_total,observaciones) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (v.fecha, v.tipo_doc, serie, numero, v.cliente_id, cot["base"], cot["igv"], cot["total"], v.medio_pago,
+         pagado, estado, int(cot["descuento"] > 0), cot["descuento"], costo_total, v.observaciones)).lastrowid
+    for ln in cot["lineas"]:
+        conn.execute("INSERT INTO venta_items(venta_id,producto,lote_linea_id,cantidad,precio_lista,precio_unit,"
+                     "subtotal,costo_unit) VALUES (?,?,?,?,?,?,?,?)",
+                     (venta_id, ln["producto"], ln["lote_linea_id"], ln["cantidad"], ln["precio_lista"],
+                      ln["precio_unit"], ln["subtotal"], ln["costo_unit"]))
+        if ln["lote_linea_id"] and PRODUCTOS[ln["producto"]]["requiere_lote"]:
+            conn.execute("UPDATE lote_lineas SET vendido = vendido + ? WHERE id=?", (ln["cantidad"], ln["lote_linea_id"]))
+        elif ln["producto"] in VENTA_DIRECTA_ITEM:
+            inv_salida(conn, VENTA_DIRECTA_ITEM[ln["producto"]], v.fecha, ln["cantidad"], "VENTA",
+                       f"{serie}-{numero:08d}", venta_id=venta_id)
+    if pagado > 0:
+        conn.execute("INSERT INTO cobros(venta_id,fecha,monto,medio,nro_operacion) VALUES (?,?,?,?,?)",
+                     (venta_id, v.fecha, pagado, v.medio_pago if v.medio_pago != "CREDITO" else "EFECTIVO",
+                      v.nro_operacion))
+    ref = f"{serie}-{numero:08d}"
+    _registrar_envase(conn, v.cliente_id, v.fecha, "BIDON20", "PRESTAMO", v.bidones_prestados, venta_id, ref)
+    _registrar_envase(conn, v.cliente_id, v.fecha, "BIDON20", "DEVOLUCION", v.bidones_devueltos, venta_id, ref)
+    _registrar_envase(conn, v.cliente_id, v.fecha, "DISPENSADOR", "PRESTAMO", v.dispensadores_prestados, venta_id, ref)
+    _registrar_envase(conn, v.cliente_id, v.fecha, "DISPENSADOR", "DEVOLUCION", v.dispensadores_devueltos, venta_id, ref)
+    return venta_id
+
+
+def anular_venta(conn, venta_id: int) -> None:
+    v = conn.execute("SELECT * FROM ventas WHERE id=?", (venta_id,)).fetchone()
+    if not v:
+        raise BusinessError("Venta no encontrada.")
+    for it in rows(conn.execute("SELECT * FROM venta_items WHERE venta_id=?", (venta_id,))):
+        if it["lote_linea_id"] and PRODUCTOS[it["producto"]]["requiere_lote"]:
+            conn.execute("UPDATE lote_lineas SET vendido = MAX(0, vendido - ?) WHERE id=?",
+                         (it["cantidad"], it["lote_linea_id"]))
+    for m in rows(conn.execute("SELECT * FROM movimientos_inv WHERE venta_id=?", (venta_id,))):
+        conn.execute("UPDATE items SET stock = stock - ? WHERE id=?", (m["cantidad"], m["item_id"]))
+    conn.execute("DELETE FROM movimientos_inv WHERE venta_id=?", (venta_id,))
+    conn.execute("DELETE FROM ventas WHERE id=?", (venta_id,))
+
+
+def registrar_cobro(conn, venta_id: int, fecha: str, monto: float, medio: str, nro_operacion: str = "") -> None:
+    v = conn.execute("SELECT * FROM ventas WHERE id=?", (venta_id,)).fetchone()
+    if not v:
+        raise BusinessError("Venta no encontrada.")
+    parse_date(fecha)
+    saldo = r2(v["total"] - v["pagado"])
+    if monto <= 0 or monto > saldo + 0.005:
+        raise BusinessError(f"Monto inválido. Saldo pendiente: S/ {saldo:,.2f}")
+    conn.execute("INSERT INTO cobros(venta_id,fecha,monto,medio,nro_operacion) VALUES (?,?,?,?,?)",
+                 (venta_id, fecha, monto, medio, nro_operacion))
+    pagado = r2(v["pagado"] + monto)
+    estado = "PAGADO" if pagado >= v["total"] - 0.005 else "PARCIAL"
+    conn.execute("UPDATE ventas SET pagado=?, estado_pago=? WHERE id=?", (pagado, estado, venta_id))
+
+
+def ventas_listado(conn, d1: Optional[str] = None, d2: Optional[str] = None, limit: int = 300) -> List[Dict]:
+    q = ("SELECT v.*, c.nombre AS cliente, c.doc_num, c.zona FROM ventas v JOIN clientes c ON c.id=v.cliente_id "
+         "WHERE 1=1")
+    p: List[Any] = []
+    if d1:
+        q += " AND v.fecha >= ?"; p.append(d1)
+    if d2:
+        q += " AND v.fecha <= ?"; p.append(d2)
+    q += " ORDER BY v.fecha DESC, v.id DESC LIMIT ?"
+    p.append(limit)
+    data = rows(conn.execute(q, p))
+    items = defaultdict(list)
+    for it in rows(conn.execute("SELECT vi.*, l.codigo AS lote FROM venta_items vi LEFT JOIN lote_lineas ll "
+                                "ON ll.id=vi.lote_linea_id LEFT JOIN lotes l ON l.id=ll.lote_id")):
+        items[it["venta_id"]].append(it)
+    for v in data:
+        v["items"] = items.get(v["id"], [])
+        v["comprobante"] = f"{v['serie']}-{v['numero']:08d}"
+    return data
+
+
+# =============================================================================
+# MÓDULO 5: COMPRAS, GASTOS Y CAPITAL
+# =============================================================================
+def calcular_compra(cfg: Dict, d: Dict[str, Any]) -> Dict[str, Any]:
+    tipo = d.get("tipo_doc")
+    if tipo not in TIPOS_DOC_COMPRA:
+        raise BusinessError("Tipo de documento inválido.")
+    cat = d.get("categoria")
+    if cat not in CATEGORIAS_GASTO:
+        raise BusinessError("Categoría de gasto inválida.")
+    grupo, cuenta = CATEGORIAS_GASTO[cat]
+    moneda = d.get("moneda") or "PEN"
+    tc = float(d.get("tipo_cambio") or (cfg_float(cfg, "tipo_cambio") if moneda == "USD" else 1)) if moneda == "USD" else 1.0
+    total_orig = float(d.get("total") or 0)
+    if total_orig <= 0:
+        raise BusinessError("El importe total debe ser mayor a cero.")
+    total = r2(total_orig * tc)
+    afecto = str(d.get("afecto_igv", "1")) in ("1", "true", "True", "on")
+    if TIPOS_DOC_COMPRA[tipo]["igv"] and afecto:
+        base = r2(total / (1 + IGV_RATE))
+        igv = r2(total - base)
+        no_grav = 0.0
+    else:
+        base, igv, no_grav = (0.0, 0.0, total) if TIPOS_DOC_COMPRA[tipo]["registro_compras"] else (total, 0.0, 0.0)
+    if tipo == "01" and len((d.get("prov_doc_num") or "").strip()) != 11:
+        raise BusinessError("La Factura (01) requiere RUC del proveedor (11 dígitos).")
+
+    retencion = r2(total * TASA_RETENCION_4TA) if tipo == "02" and total > UMBRAL_RETENCION_4TA else 0.0
+    imp_1683 = r2(total * TASA_1RA_CATEGORIA) if tipo == "1683" else 0.0
+    medio = d.get("medio_pago") or "EFECTIVO"
+    banc_req = total >= UMBRAL_BANCARIZACION_PEN or (moneda == "USD" and total_orig >= UMBRAL_BANCARIZACION_USD)
+    bancarizado = medio in MEDIOS_BANCARIZADOS
+    cumple = str(d.get("cumple_requisitos", "1")) in ("1", "true", "True", "on")
+    nro_op = (d.get("nro_operacion") or "").strip()
+    constancia = (d.get("constancia") or "").strip()
+
+    obs: List[str] = []
+    cf = igv
+    trat = "DEDUCIBLE"
+    if grupo == "NO_DEDUCIBLE":
+        trat, cf = "NO_DEDUCIBLE", 0.0
+        obs.append("Gasto sin sustento tributario: reparo (adición en DJ anual)")
+    if banc_req and not bancarizado:
+        trat, cf = "NO_DEDUCIBLE", 0.0
+        obs.append("Ley 28194: pago ≥ S/ 2,000 / US$ 500 sin medio de pago → sin crédito fiscal ni deducción")
+    elif banc_req and not nro_op:
+        trat, cf = "NO_DEDUCIBLE", 0.0
+        obs.append("Falta N° de operación / voucher que sustente la bancarización")
+    if tipo == "1683" and not constancia:
+        trat = "NO_DEDUCIBLE"
+        obs.append("Falta constancia FV 1683 (pago del 5% por el arrendador PN)")
+    if tipo in ("PLA", "TAS", "14", "1683") and not cumple:
+        obs.append("Sin contrato / uso no vinculado al negocio")
+    if not cumple:
+        trat, cf = "NO_DEDUCIBLE", 0.0
+        if "Sin contrato / uso no vinculado al negocio" not in obs:
+            obs.append("No cumple requisitos (causalidad / comprobante)")
+    if tipo == "03" and trat == "DEDUCIBLE":
+        trat = "LIMITADO_6PCT"
+        obs.append("Boleta: sin crédito fiscal; deducible hasta 6% de compras con factura (Art. 37 LIR)")
+    if retencion:
+        obs.append(f"Retención 4ta categoría 8%: S/ {retencion:,.2f} (declarar en PDT 621)")
+    costo = r2((base + no_grav) + (igv - cf))
+    return {
+        "tipo_doc": tipo, "categoria": cat, "grupo": grupo, "cuenta_pcge": cuenta, "moneda": moneda,
+        "tipo_cambio": tc, "base": base, "igv": igv, "no_gravado": no_grav, "total": total,
+        "retencion": retencion, "impuesto_1683": imp_1683, "medio_pago": medio,
+        "bancarizacion_requerida": int(banc_req), "bancarizado": int(bancarizado),
+        "cumple_requisitos": int(cumple), "credito_fiscal": r2(cf), "costo_contable": costo,
+        "tratamiento_renta": trat, "motivo_observacion": "; ".join(obs), "nro_operacion": nro_op,
+        "constancia": constancia,
+    }
+
+
+def crear_compra(conn, d: Dict[str, Any]) -> int:
+    cfg = get_config(conn)
+    parse_date(d.get("fecha"))
+    c = calcular_compra(cfg, d)
+    item_id = int(d["item_id"]) if d.get("item_id") else None
+    qty = float(d.get("item_cantidad") or 0)
+    if c["grupo"] == "INVENTARIO" and (not item_id or qty <= 0):
+        raise BusinessError("Para compras de inventario seleccione el insumo y la cantidad recibida.")
+    cid = conn.execute(
+        "INSERT INTO compras(fecha,tipo_doc,serie,numero,prov_doc_tipo,prov_doc_num,prov_nombre,categoria,grupo,"
+        "cuenta_pcge,descripcion,moneda,tipo_cambio,base,igv,no_gravado,total,retencion,impuesto_1683,constancia,"
+        "medio_pago,nro_operacion,bancarizacion_requerida,bancarizado,cumple_requisitos,credito_fiscal,"
+        "costo_contable,tratamiento_renta,motivo_observacion,item_id,item_cantidad) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (d["fecha"], c["tipo_doc"], d.get("serie"), d.get("numero"), d.get("prov_doc_tipo") or "6",
+         d.get("prov_doc_num"), d.get("prov_nombre"), c["categoria"], c["grupo"], c["cuenta_pcge"],
+         d.get("descripcion"), c["moneda"], c["tipo_cambio"], c["base"], c["igv"], c["no_gravado"], c["total"],
+         c["retencion"], c["impuesto_1683"], c["constancia"], c["medio_pago"], c["nro_operacion"],
+         c["bancarizacion_requerida"], c["bancarizado"], c["cumple_requisitos"], c["credito_fiscal"],
+         c["costo_contable"], c["tratamiento_renta"], c["motivo_observacion"], item_id, qty or None)).lastrowid
+    if c["grupo"] == "INVENTARIO":
+        inv_ingreso(conn, item_id, d["fecha"], qty, c["costo_contable"] / qty,
+                    f"Compra {d.get('serie') or ''}-{d.get('numero') or ''}", compra_id=cid)
+    if c["grupo"] == "ACTIVO":
+        cat = d.get("categoria_activo") or "MAQUINARIA"
+        if cat not in CATEGORIAS_ACTIVO:
+            raise BusinessError("Categoría de activo inválida.")
+        tasa = d.get("tasa_depr")
+        tasa = float(tasa) / 100 if tasa not in (None, "") else CATEGORIAS_ACTIVO[cat][1]
+        n = conn.execute("SELECT COUNT(*) FROM activos").fetchone()[0] + 1
+        conn.execute(
+            "INSERT INTO activos(codigo,nombre,categoria,fecha_adquisicion,cantidad,valor_total,base,igv,tasa_depr,"
+            "depreciable,proveedor,comprobante,en_linea,compra_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (d.get("codigo_activo") or f"AF-{n:03d}", d.get("descripcion") or "Activo fijo", cat, d["fecha"],
+             int(d.get("cantidad_activo") or 1), c["total"], c["costo_contable"], c["credito_fiscal"], tasa,
+             int(cat != "INSTRUMENTOS" and tasa > 0), d.get("prov_nombre"),
+             f"{d.get('serie') or ''}-{d.get('numero') or ''}", int(bool(d.get("en_linea"))), cid))
+    return cid
+
+
+def eliminar_compra(conn, compra_id: int) -> None:
+    c = conn.execute("SELECT * FROM compras WHERE id=?", (compra_id,)).fetchone()
+    if not c:
+        raise BusinessError("Compra no encontrada.")
+    _revertir_movimientos(conn, "compra_id", compra_id)
+    conn.execute("DELETE FROM activos WHERE compra_id=?", (compra_id,))
+    conn.execute("DELETE FROM compras WHERE id=?", (compra_id,))
+
+
+def compras_listado(conn, d1: Optional[str] = None, d2: Optional[str] = None) -> List[Dict]:
+    q, p = "SELECT * FROM compras WHERE 1=1", []
+    if d1:
+        q += " AND fecha >= ?"; p.append(d1)
+    if d2:
+        q += " AND fecha <= ?"; p.append(d2)
+    return rows(conn.execute(q + " ORDER BY fecha DESC, id DESC", p))
+
+
+# =============================================================================
+# MÓDULO 6: TRIBUTACIÓN RMT
+# =============================================================================
+def periodos_activos(conn) -> List[str]:
+    fechas = [r[0] for r in conn.execute(
+        "SELECT MIN(fecha) FROM (SELECT fecha FROM ventas UNION ALL SELECT fecha FROM compras "
+        "UNION ALL SELECT fecha FROM capital UNION ALL SELECT fecha FROM lotes)") if r[0]]
+    hoy = date.today()
+    if not fechas:
+        return [f"{hoy.year}{hoy.month:02d}"]
+    d = parse_date(fechas[0]).replace(day=1)
+    ultimo = conn.execute("SELECT MAX(fecha) FROM (SELECT fecha FROM ventas UNION ALL SELECT fecha FROM compras)").fetchone()[0]
+    fin = max(hoy, parse_date(ultimo) if ultimo else hoy).replace(day=1)
+    res = []
+    while d <= fin:
+        res.append(f"{d.year}{d.month:02d}")
+        d = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    return res
+
+
+def impuesto_rmt_anual(renta_neta: float, uit: float) -> float:
+    if renta_neta <= 0:
+        return 0.0
+    tramo = 15 * uit
+    return r2(min(renta_neta, tramo) * 0.10 + max(0.0, renta_neta - tramo) * 0.295)
+
+
+def liquidacion_621(conn) -> List[Dict]:
+    """Cadena mensual del F.621: IGV con arrastre de saldo a favor + pago a cuenta IR RMT."""
+    cfg = get_config(conn)
+    uit = cfg_float(cfg, "uit")
+    vent = {r["p"]: r for r in rows(conn.execute(
+        "SELECT substr(fecha,1,4)||substr(fecha,6,2) p, SUM(base) base, SUM(igv) igv, SUM(total) total, COUNT(*) n "
+        "FROM ventas GROUP BY p"))}
+    comp = {r["p"]: r for r in rows(conn.execute(
+        "SELECT substr(fecha,1,4)||substr(fecha,6,2) p, SUM(CASE WHEN credito_fiscal>0 THEN base ELSE 0 END) base_cf, "
+        "SUM(credito_fiscal) cf, SUM(igv) igv_doc, SUM(retencion) ret FROM compras GROUP BY p"))}
+    saldo = 0.0
+    acum_anio: Dict[str, float] = defaultdict(float)
+    res = []
+    for p in periodos_activos(conn):
+        v = vent.get(p, {})
+        c = comp.get(p, {})
+        igv_v = r2(v.get("igv") or 0)
+        cf = r2(c.get("cf") or 0)
+        ingresos = r2(v.get("base") or 0)
+        neto = r2(igv_v - cf - saldo)
+        igv_pagar = max(0.0, neto)
+        saldo_sig = r2(max(0.0, -neto))
+        acum_anio[p[:4]] += ingresos
+        tasa = 0.01 if acum_anio[p[:4]] <= 300 * uit else 0.015
+        ir = r2(ingresos * tasa)
+        res.append({
+            "periodo": p, "ventas_base": ingresos, "igv_ventas": igv_v, "n_ventas": v.get("n") or 0,
+            "compras_base_cf": r2(c.get("base_cf") or 0), "igv_compras": cf,
+            "igv_no_recuperable": r2((c.get("igv_doc") or 0) - cf),
+            "saldo_anterior": r2(saldo), "igv_resultante": neto, "igv_pagar": r2(igv_pagar),
+            "saldo_favor_siguiente": saldo_sig, "tasa_ir": tasa, "ir_pago_cuenta": ir,
+            "retenciones_4ta": r2(c.get("ret") or 0),
+            "total_pagar": r2(igv_pagar + ir + (c.get("ret") or 0)),
+            "f621_igv": round(igv_pagar), "f621_ir": round(ir),
+        })
+        saldo = saldo_sig
+    return res
+
+
+def gastos_por_periodo(conn, d1: str, d2: str) -> Dict[str, float]:
+    g = defaultdict(float)
+    for r in conn.execute("SELECT grupo, tratamiento_renta, SUM(costo_contable) s FROM compras WHERE fecha BETWEEN ? AND ? "
+                          "GROUP BY grupo, tratamiento_renta", (d1, d2)):
+        g[r["grupo"]] += r["s"] or 0
+        if r["tratamiento_renta"] == "NO_DEDUCIBLE" and r["grupo"] in ("COGS", "OPEX", "NO_DEDUCIBLE"):
+            g["no_deducible"] += r["s"] or 0
+        if r["tratamiento_renta"] == "LIMITADO_6PCT" and r["grupo"] in ("COGS", "OPEX"):
+            g["boletas"] += r["s"] or 0
+    return g
+
+
+def resultados_rango(conn, d1: str, d2: str) -> Dict[str, float]:
+    ventas = conn.execute("SELECT COALESCE(SUM(base),0), COALESCE(SUM(costo_total),0), COALESCE(SUM(total),0) "
+                          "FROM ventas WHERE fecha BETWEEN ? AND ?", (d1, d2)).fetchone()
+    g = gastos_por_periodo(conn, d1, d2)
+    depr = 0.0
+    p = periodo_de(d1)
+    while p <= periodo_de(d2):
+        depr += depreciacion_periodo(conn, p)
+        y, m = int(p[:4]), int(p[4:])
+        p = f"{y + (m == 12)}{m % 12 + 1:02d}"
+    ingresos, cmv = ventas[0], ventas[1]
+    cogs = g["COGS"]
+    bruta = ingresos - cmv - cogs
+    opex = g["OPEX"] + g["NO_DEDUCIBLE"]
+    ebit = bruta - opex - depr
+    return {"ingresos": r2(ingresos), "ventas_total": r2(ventas[2]), "costo_materiales": r2(cmv), "cogs_directo": r2(cogs),
+            "utilidad_bruta": r2(bruta), "opex": r2(opex), "depreciacion": r2(depr), "ebit": r2(ebit),
+            "no_deducible": r2(g["no_deducible"]), "boletas": r2(g["boletas"])}
+
+
+def estado_resultados_y_flujo(conn, anio: int) -> Dict[str, Any]:
+    """P&L mensual (devengado) vs Flujo de Caja Real (percibido) del año."""
+    cfg = get_config(conn)
+    uit = cfg_float(cfg, "uit")
+    liq = {l["periodo"]: l for l in liquidacion_621(conn)}
+    meses = [f"{anio}{m:02d}" for m in range(1, 13)]
+    pnl, flujo = [], []
+    acum_base, ir_acum = 0.0, 0.0
+    saldo_caja = conn.execute(
+        "SELECT (SELECT COALESCE(SUM(monto),0) FROM capital WHERE fecha < ?) + "
+        "(SELECT COALESCE(SUM(monto),0) FROM cobros WHERE fecha < ?) - "
+        "(SELECT COALESCE(SUM(total),0) FROM compras WHERE fecha < ?)", (f"{anio}-01-01",) * 3).fetchone()[0]
+    prev_anio = f"{anio - 1}12"
+    impuestos_prev = liq.get(prev_anio, {})
+    pendiente_pago = (impuestos_prev.get("igv_pagar", 0) + impuestos_prev.get("ir_pago_cuenta", 0)) if impuestos_prev else 0
+    for p in meses:
+        d1, d2 = rango_periodo(p)
+        r = resultados_rango(conn, d1, d2)
+        base_trib = r["ebit"] + r["no_deducible"]
+        acum_base += base_trib
+        ir_total = impuesto_rmt_anual(acum_base, uit)
+        ir_mes = r2(ir_total - ir_acum)
+        ir_acum = ir_total
+        r["ir_estimado"] = ir_mes
+        r["utilidad_neta"] = r2(r["ebit"] - ir_mes)
+        r["periodo"] = p
+        pnl.append(r)
+
+        cap = conn.execute("SELECT COALESCE(SUM(monto),0) FROM capital WHERE fecha BETWEEN ? AND ?", (d1, d2)).fetchone()[0]
+        cob = conn.execute("SELECT COALESCE(SUM(monto),0) FROM cobros WHERE fecha BETWEEN ? AND ?", (d1, d2)).fetchone()[0]
+        inv = conn.execute("SELECT COALESCE(SUM(total),0) FROM compras WHERE grupo='ACTIVO' AND fecha BETWEEN ? AND ?",
+                           (d1, d2)).fetchone()[0]
+        pag = conn.execute("SELECT COALESCE(SUM(total),0) FROM compras WHERE grupo!='ACTIVO' AND fecha BETWEEN ? AND ?",
+                           (d1, d2)).fetchone()[0]
+        imp = pendiente_pago  # impuestos del mes anterior se pagan según cronograma en el mes siguiente
+        l = liq.get(p, {})
+        pendiente_pago = l.get("igv_pagar", 0) + l.get("ir_pago_cuenta", 0) if l else 0
+        neto = cap + cob - inv - pag - imp
+        saldo_caja += neto
+        flujo.append({"periodo": p, "capital": r2(cap), "cobros": r2(cob), "inversion": r2(-inv),
+                      "pagos": r2(-pag), "impuestos": r2(-imp), "neto": r2(neto), "saldo": r2(saldo_caja)})
+    tot = {k: r2(sum(x[k] for x in pnl)) for k in pnl[0] if k != "periodo"}
+    totf = {k: r2(sum(x[k] for x in flujo)) for k in flujo[0] if k not in ("periodo", "saldo")}
+    totf["saldo"] = flujo[-1]["saldo"]
+    return {"pnl": pnl, "flujo": flujo, "pnl_total": tot, "flujo_total": totf}
+
+
+def regularizacion_anual(conn, anio: int) -> Dict[str, Any]:
+    cfg = get_config(conn)
+    uit = cfg_float(cfg, "uit")
+    d1, d2 = f"{anio}-01-01", f"{anio}-12-31"
+    r = resultados_rango(conn, d1, d2)
+    compras_factura = conn.execute("SELECT COALESCE(SUM(base),0) FROM compras WHERE tipo_doc='01' AND fecha BETWEEN ? AND ?",
+                                   (d1, d2)).fetchone()[0]
+    limite_boletas = min(compras_factura * LIMITE_BOLETAS_RUS_PCT, LIMITE_BOLETAS_RUS_UIT * uit)
+    exceso_boletas = max(0.0, r["boletas"] - limite_boletas)
+    adiciones = r["no_deducible"] + exceso_boletas
+    renta_neta = r["ebit"] + adiciones
+    impuesto = impuesto_rmt_anual(renta_neta, uit)
+    pagos_cuenta = sum(l["ir_pago_cuenta"] for l in liquidacion_621(conn) if l["periodo"].startswith(str(anio)))
+    tramo1 = min(max(renta_neta, 0), 15 * uit)
+    return {
+        **r, "anio": anio, "uit": uit, "compras_factura": r2(compras_factura), "limite_boletas": r2(limite_boletas),
+        "exceso_boletas": r2(exceso_boletas), "adiciones": r2(adiciones), "renta_neta": r2(renta_neta),
+        "tramo1_base": r2(tramo1), "tramo1_imp": r2(tramo1 * 0.10),
+        "tramo2_base": r2(max(0.0, renta_neta - 15 * uit)), "tramo2_imp": r2(max(0.0, renta_neta - 15 * uit) * 0.295),
+        "impuesto": impuesto, "pagos_cuenta": r2(pagos_cuenta), "saldo_regularizar": r2(impuesto - pagos_cuenta),
+        "limite_15uit": r2(15 * uit), "limite_300uit": r2(300 * uit),
+    }
+
+
+# =============================================================================
+# MÓDULO 7: KPIs
+# =============================================================================
+def compute_kpis(conn, d1: str, d2: str) -> Dict[str, Any]:
+    cfg = get_config(conn)
+    f1, f2 = parse_date(d1), parse_date(d2)
+    cap = cfg_float(cfg, "capacidad_lph") or CAPACIDAD_LPH
+    h_dia = cfg_float(cfg, "horas_planificadas_dia") or 8
+    dh = dias_habiles(f1, f2)
+    horas_plan = dh * h_dia
+
+    # ---------- Producción ----------
+    lot = conn.execute(
+        "SELECT COUNT(*) n, COALESCE(SUM(litros_envasados),0) env, COALESCE(SUM(permeado_l),0) perm, "
+        "COALESCE(SUM(agua_cruda_l),0) cruda, COALESCE(SUM(rechazo_l),0) rech, COALESCE(SUM(horas),0) h "
+        "FROM lotes WHERE fecha BETWEEN ? AND ?", (d1, d2)).fetchone()
+    ll = conn.execute("SELECT COALESCE(SUM(ll.cantidad),0) c, COALESCE(SUM(ll.merma),0) m FROM lote_lineas ll "
+                      "JOIN lotes l ON l.id=ll.lote_id WHERE l.fecha BETWEEN ? AND ?", (d1, d2)).fetchone()
+    cap_inst = cap * horas_plan
+    unidades = {r["producto"]: r for r in rows(conn.execute(
+        "SELECT ll.producto, SUM(ll.cantidad) c, SUM(ll.cantidad*ll.costo_unit) costo FROM lote_lineas ll "
+        "JOIN lotes l ON l.id=ll.lote_id WHERE l.fecha BETWEEN ? AND ? GROUP BY ll.producto", (d1, d2)))}
+    res = resultados_rango(conn, d1, d2)
+    depr_planta = res["depreciacion"]
+    overhead_l = (res["cogs_directo"] + depr_planta) / lot["env"] if lot["env"] else 0
+    costo_unit = {}
+    for p in BOM:
+        u = unidades.get(p)
+        mat = (u["costo"] / u["c"]) if u and u["c"] else 0
+        costo_unit[p] = {"materiales": r2(mat), "conversion": r2(overhead_l * PRODUCTOS[p]["litros"]),
+                         "total": r2(mat + overhead_l * PRODUCTOS[p]["litros"]), "unidades": int(u["c"]) if u else 0}
+    produccion = {
+        "lotes": lot["n"], "litros_envasados": r2(lot["env"]), "permeado": r2(lot["perm"]),
+        "agua_cruda": r2(lot["cruda"]), "rechazo": r2(lot["rech"]), "horas": r2(lot["h"]),
+        "capacidad_instalada": r2(cap_inst), "horas_planificadas": horas_plan,
+        "utilizacion": r2(lot["perm"] / cap_inst * 100) if cap_inst else 0,
+        "rendimiento_lph": r2(lot["perm"] / lot["h"]) if lot["h"] else 0,
+        "eficiencia_conversion": r2(lot["env"] / lot["cruda"] * 100) if lot["cruda"] else 0,
+        "recuperacion_oi": r2(lot["perm"] / lot["cruda"] * 100) if lot["cruda"] else 0,
+        "ratio_tratada_rechazo": r2(lot["perm"] / lot["rech"]) if lot["rech"] else 0,
+        "merma_pct": r2(ll["m"] / (ll["c"] + ll["m"]) * 100) if (ll["c"] + ll["m"]) else 0,
+        "envases_merma": ll["m"], "unidades": ll["c"], "costo_unitario": costo_unit,
+        "overhead_litro": round(overhead_l, 4),
+    }
+    serie_prod = rows(conn.execute(
+        "SELECT fecha, SUM(litros_envasados) env, SUM(rechazo_l) rech, SUM(permeado_l) perm FROM lotes "
+        "WHERE fecha BETWEEN ? AND ? GROUP BY fecha ORDER BY fecha", (d1, d2)))
+
+    # ---------- Calidad ----------
+    q = conn.execute("SELECT SUM(CASE WHEN qc_primera=1 THEN 1 ELSE 0 END) ok, "
+                     "SUM(CASE WHEN qc_primera IS NOT NULL THEN 1 ELSE 0 END) ev FROM lotes WHERE fecha BETWEEN ? AND ?",
+                     (d1, d2)).fetchone()
+    estados = {r["estado"]: r["n"] for r in rows(conn.execute(
+        "SELECT estado, COUNT(*) n FROM lotes WHERE fecha BETWEEN ? AND ? GROUP BY estado", (d1, d2)))}
+    bloqueados_total = conn.execute("SELECT COUNT(*) FROM lotes WHERE estado='CUARENTENA'").fetchone()[0]
+    lect = rows(conn.execute("SELECT punto, fecha, AVG(ph) ph, AVG(tds) tds, AVG(cloro) cloro FROM qc_lecturas "
+                             "WHERE fecha BETWEEN ? AND ? GROUP BY punto, fecha ORDER BY fecha", (d1, d2)))
+    fechas_qc = sorted({l["fecha"] for l in lect})
+    tendencias = {}
+    for par in ("tds", "ph", "cloro"):
+        tendencias[par] = {}
+        for punto in PUNTOS_MUESTREO:
+            idx = {l["fecha"]: l[par] for l in lect if l["punto"] == punto}
+            if any(v is not None for v in idx.values()):
+                tendencias[par][punto] = [round(idx[f], 3) if idx.get(f) is not None else None for f in fechas_qc]
+    alertas = rows(conn.execute(
+        "SELECT q.fecha, q.punto, q.desviaciones, l.codigo FROM qc_lecturas q JOIN lotes l ON l.id=q.lote_id "
+        "WHERE q.conforme=0 AND q.fecha BETWEEN ? AND ? ORDER BY q.fecha DESC LIMIT 10", (d1, d2)))
+    micro = conn.execute("SELECT COUNT(*) n, SUM(conforme) ok FROM micro_analisis WHERE fecha BETWEEN ? AND ?",
+                         (d1, d2)).fetchone()
+    calidad = {
+        "evaluados": q["ev"] or 0, "aprobados_primera": q["ok"] or 0,
+        "pct_primera": r2((q["ok"] or 0) / q["ev"] * 100) if q["ev"] else 0,
+        "estados": estados, "cuarentena_total": bloqueados_total, "fechas": fechas_qc, "tendencias": tendencias,
+        "alertas": alertas, "micro_n": micro["n"] or 0, "micro_ok": micro["ok"] or 0,
+    }
+
+    # ---------- Ventas y rentabilidad ----------
+    vs = conn.execute("SELECT COUNT(*) n, COALESCE(SUM(total),0) t FROM ventas WHERE fecha BETWEEN ? AND ?",
+                      (d1, d2)).fetchone()
+    mix = rows(conn.execute(
+        "SELECT vi.producto, SUM(vi.cantidad) unidades, SUM(vi.subtotal) monto FROM venta_items vi "
+        "JOIN ventas v ON v.id=vi.venta_id WHERE v.fecha BETWEEN ? AND ? GROUP BY vi.producto", (d1, d2)))
+    for m in mix:
+        m["nombre"] = PRODUCTOS[m["producto"]]["nombre"]
+    serie_ventas = rows(conn.execute("SELECT fecha, SUM(total) total FROM ventas WHERE fecha BETWEEN ? AND ? "
+                                     "GROUP BY fecha ORDER BY fecha", (d1, d2)))
+    uai = res["ebit"]
+    ir_est = impuesto_rmt_anual(uai + res["no_deducible"], cfg_float(cfg, "uit"))
+    caja = conn.execute(
+        "SELECT (SELECT COALESCE(SUM(monto),0) FROM capital WHERE fecha <= ?) + "
+        "(SELECT COALESCE(SUM(monto),0) FROM cobros WHERE fecha <= ?) - "
+        "(SELECT COALESCE(SUM(total),0) FROM compras WHERE fecha <= ?)", (d2, d2, d2)).fetchone()[0]
+    liq = [l for l in liquidacion_621(conn) if l["periodo"] < periodo_de(d2)]
+    impuestos_pagados = sum(l["igv_pagar"] + l["ir_pago_cuenta"] for l in liq)
+    cxc = conn.execute("SELECT COALESCE(SUM(total - pagado),0) FROM ventas").fetchone()[0]
+    fb = flota_disponible(conn, "BIDON20")
+    fd = flota_disponible(conn, "DISPENSADOR")
+    ventas = {
+        "total": r2(vs["t"]), "base": res["ingresos"], "n": vs["n"],
+        "ticket_promedio": r2(vs["t"] / vs["n"]) if vs["n"] else 0, "mix": mix,
+        "margen_bruto": r2(res["utilidad_bruta"] / res["ingresos"] * 100) if res["ingresos"] else 0,
+        "utilidad_bruta": res["utilidad_bruta"], "ebit": res["ebit"], "ir_estimado": ir_est,
+        "utilidad_neta": r2(uai - ir_est), "caja": r2(caja - impuestos_pagados), "cxc": r2(cxc),
+        "bidones_prestados": fb["prestado"], "flota_bidones": fb["total"], "dispensadores_prestados": fd["prestado"],
+        "resultados": res,
+    }
+
+    # ---------- Mantenimiento ----------
+    mt = conn.execute("SELECT COALESCE(SUM(horas_parada),0) hp, COALESCE(SUM(costo),0) c, "
+                      "SUM(CASE WHEN tipo='CORRECTIVO' THEN 1 ELSE 0 END) corr, "
+                      "SUM(CASE WHEN tipo!='CORRECTIVO' THEN 1 ELSE 0 END) prev "
+                      "FROM mant_registros WHERE fecha BETWEEN ? AND ?", (d1, d2)).fetchone()
+    planes = estado_planes(conn, min(f2, date.today()))
+    al_dia = sum(1 for p in planes if p["estado"] != "VENCIDO")
+
+    def horas_eq(nombre_like: str, tarea_like: str) -> Dict[str, float]:
+        a = conn.execute("SELECT id, horas_operacion FROM activos WHERE nombre LIKE ? LIMIT 1", (nombre_like,)).fetchone()
+        if not a:
+            return {"total": 0, "desde_cambio": 0}
+        p = conn.execute("SELECT ultima_horas, frecuencia_horas FROM mant_planes WHERE activo_id=? AND tarea LIKE ? LIMIT 1",
+                         (a["id"], tarea_like)).fetchone()
+        desde = a["horas_operacion"] - (p["ultima_horas"] if p else 0)
+        return {"total": r2(a["horas_operacion"]), "desde_cambio": r2(desde),
+                "vida": p["frecuencia_horas"] if p and p["frecuencia_horas"] else None}
+
+    mantenimiento = {
+        "disponibilidad": r2(max(0.0, (horas_plan - mt["hp"]) / horas_plan * 100)) if horas_plan else 100,
+        "horas_parada": r2(mt["hp"]), "correctivos": mt["corr"] or 0, "preventivos": mt["prev"] or 0,
+        "cumplimiento": r2(al_dia / len(planes) * 100) if planes else 100,
+        "planes_vencidos": [p for p in planes if p["estado"] == "VENCIDO"],
+        "planes_proximos": [p for p in planes if p["estado"] == "PRÓXIMO"],
+        "costo": r2(mt["c"]), "costo_litro": round(mt["c"] / lot["env"], 4) if lot["env"] else 0,
+        "uv": horas_eq("%UV%", "%tubo%"), "ro": horas_eq("%smosis%", "%membrana%"),
+    }
+    return {"d1": d1, "d2": d2, "dias_habiles": dh, "produccion": produccion, "serie_prod": serie_prod,
+            "calidad": calidad, "ventas": ventas, "serie_ventas": serie_ventas, "mantenimiento": mantenimiento}
+
+
+def alertas_sistema(conn) -> List[Dict[str, str]]:
+    """Alertas transversales para la barra superior."""
+    al = []
+    for l in conn.execute("SELECT codigo, motivo_bloqueo FROM lotes WHERE estado='CUARENTENA' ORDER BY fecha DESC LIMIT 5"):
+        al.append({"nivel": "rojo", "texto": f"Lote {l['codigo']} en CUARENTENA: {l['motivo_bloqueo']}", "url": "/calidad"})
+    for it in conn.execute("SELECT nombre, stock, stock_minimo, unidad FROM items WHERE stock < stock_minimo"):
+        al.append({"nivel": "ambar", "texto": f"Stock bajo: {it['nombre']} ({it['stock']:g} {it['unidad']})",
+                   "url": "/inventario"})
+    for p in estado_planes(conn):
+        if p["estado"] == "VENCIDO":
+            al.append({"nivel": "ambar", "texto": f"Mantenimiento vencido: {p['tarea']} · {p['activo']}", "url": "/activos"})
+    return al

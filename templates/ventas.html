@@ -1,0 +1,339 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Nueva Venta con Motor de Tarifario Escalonado + Bloqueo Sanitario + Fidelización -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <section class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="text-sm font-bold text-white">Emitir Venta (Factura 01 / Boleta 03) con Tarifario Escalonado IGV 18%</h2>
+        <p class="text-xs text-slate-400">Solo permite seleccionar lotes con estado <strong class="text-emerald-400">LIBERADO</strong> en Calidad.</p>
+      </div>
+      <span class="text-xs px-2.5 py-1 rounded-lg bg-slate-800 text-sky-300">Flota Bidones disp: {{ flota_bidon.disponible }}/{{ flota_bidon.total }}</span>
+    </div>
+
+    <!-- Banner Fidelización Dinámico -->
+    <div id="fidelidad-banner" class="hidden p-3 rounded-xl bg-amber-950/70 border border-amber-500/60 text-amber-200 text-xs flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <span class="font-bold text-amber-300">🎁 ¡CLIENTE APTO PARA DESCUENTO DE FIN DE MES!</span>
+        <span id="fidelidad-detalle" class="ml-1"></span>
+      </div>
+      <label class="flex items-center gap-1.5 font-semibold text-white cursor-pointer">
+        <input type="checkbox" id="v-aplicar-descuento" onchange="cotizarVentaUI()" />
+        Aplicar descuento (-S/ {{ cfg.descuento_fidelidad_monto }})
+      </label>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+      <div class="col-span-2">
+        <label class="block text-slate-400 mb-1">Cliente (Zona)</label>
+        <select id="v-cliente" onchange="cotizarVentaUI()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+          {% for c in clientes %}
+          <option value="{{ c.id }}" data-doctipo="{{ c.doc_tipo }}" data-fid='{{ fidelizacion[c.id]|tojson }}'>
+            {{ c.nombre }} [{{ c.zona }}] ({{ 'RUC ' if c.doc_tipo == '6' else 'DNI ' }}{{ c.doc_num or '-' }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-slate-400 mb-1">Fecha Emisión</label>
+        <input type="date" id="v-fecha" value="{{ hoy }}" onchange="cotizarVentaUI()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+      </div>
+      <div>
+        <label class="block text-slate-400 mb-1">Comprobante</label>
+        <select id="v-tipodoc" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+          <option value="03">Boleta (03)</option>
+          <option value="01">Factura (01 - exige RUC)</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Líneas de Venta -->
+    <div class="space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold text-slate-300">Detalle de Productos y Lotes Aprobados</span>
+        <button type="button" onclick="agregarLineaVenta()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs">+ Agregar Línea</button>
+      </div>
+      <div id="venta-lineas" class="space-y-2"></div>
+    </div>
+
+    <!-- Envases y Pago -->
+    <div class="grid grid-cols-2 md:grid-cols-6 gap-2.5 text-xs bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+      <div><label class="text-[11px] text-slate-400">Medio de Pago</label>
+        <select id="v-medio" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5">
+          {% for m in MEDIOS_PAGO_VENTA %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+        </select>
+      </div>
+      <div><label class="text-[11px] text-slate-400">Monto Pagado (opc.)</label><input type="number" step="0.01" id="v-pagado" placeholder="Total" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5" /></div>
+      <div><label class="text-[11px] text-slate-400">Bidones Prestados</label><input type="number" min="0" id="v-bprest" value="0" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5" /></div>
+      <div><label class="text-[11px] text-slate-400">Bidones Devueltos</label><input type="number" min="0" id="v-bdev" value="0" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5" /></div>
+      <div><label class="text-[11px] text-slate-400">Dispens. Prest.</label><input type="number" min="0" id="v-dprest" value="0" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5" /></div>
+      <div><label class="text-[11px] text-slate-400">Dispens. Dev.</label><input type="number" min="0" id="v-ddev" value="0" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5" /></div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-3">
+      <div class="flex gap-5 text-xs">
+        <div>Base: <strong id="v-base" class="text-white tabular-nums">S/ 0.00</strong></div>
+        <div>IGV 18%: <strong id="v-igv" class="text-sky-300 tabular-nums">S/ 0.00</strong></div>
+        <div>Total: <strong id="v-total" class="text-lg text-emerald-400 tabular-nums">S/ 0.00</strong></div>
+      </div>
+      <button type="button" onclick="registrarVentaUI()" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Registrar Comprobante</button>
+    </div>
+    <div id="v-error" class="hidden p-2.5 rounded-lg bg-red-950 border border-red-700 text-red-200 text-xs"></div>
+  </section>
+
+  <!-- Tarifario de Referencia + Nuevo Cliente -->
+  <div class="space-y-4">
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+      <h3 class="text-xs font-bold text-sky-300 mb-2">Tarifario Escalonado Vigente (inc. IGV)</h3>
+      <div class="space-y-1 text-[11px]">
+        {% for t in tarifas %}
+        <div class="flex justify-between border-b border-slate-800/70 py-1">
+          <span>{{ PRODUCTOS[t.producto].nombre[:24] }} ({{ t.min_qty }}–{{ t.max_qty or '∞' }})</span>
+          <strong class="text-emerald-400">S/ {{ "%.2f"|format(t.precio) }}</strong>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+      <h3 class="text-xs font-bold text-white">Nuevo Cliente con Zona de Reparto</h3>
+      <form method="post" action="/clientes/guardar" class="space-y-2 text-xs">
+        <input type="text" name="nombre" placeholder="Razón Social / Nombre" required class="w-full bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5" />
+        <div class="grid grid-cols-3 gap-2">
+          <select name="doc_tipo" class="bg-slate-800 border border-slate-700 rounded px-2 py-1.5">
+            <option value="1">DNI</option><option value="6">RUC</option><option value="0">Sin doc</option>
+          </select>
+          <input type="text" name="doc_num" placeholder="N° RUC/DNI" class="col-span-2 bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <input type="text" name="telefono" placeholder="WhatsApp (9xxxxxxxx)" class="bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5" />
+          <select name="zona" class="bg-slate-800 border border-slate-700 rounded px-2 py-1.5">
+            {% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}
+          </select>
+        </div>
+        <input type="text" name="direccion" placeholder="Dirección exacta" class="w-full bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5" />
+        <div class="grid grid-cols-2 gap-2">
+          <input type="number" step="0.5" name="frecuencia_estimada_dias" placeholder="Frec. días/bidón (opc)" class="bg-slate-800 border border-slate-700 rounded px-2 py-1.5" />
+          <input type="number" name="meta_mensual" placeholder="Meta mes (4)" class="bg-slate-800 border border-slate-700 rounded px-2 py-1.5" />
+        </div>
+        <button type="submit" class="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Guardar Cliente</button>
+      </form>
+    </section>
+  </div>
+</div>
+
+<!-- Listado de Ventas -->
+<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+  <h3 class="text-sm font-bold text-white mb-3">Registro de Ventas y Cuentas por Cobrar</h3>
+  <table class="w-full text-xs text-left">
+    <thead class="text-[11px] text-slate-400 border-b border-slate-800">
+      <tr><th class="py-2">Fecha</th><th>Comprobante</th><th>Cliente / Zona</th><th>Detalle y Lotes</th><th>Base</th><th>IGV</th><th>Total</th><th>Pagado / Estado</th><th>Acción</th></tr>
+    </thead>
+    <tbody class="divide-y divide-slate-800">
+      {% for v in ventas[:35] %}
+      <tr>
+        <td class="py-2">{{ v.fecha }}</td>
+        <td class="font-mono text-sky-300">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
+        <td><div>{{ v.cliente }}</div><div class="text-[10px] text-slate-400">{{ v.zona }}</div></td>
+        <td class="space-y-0.5">
+          {% for it in v['items'] %}
+          <div>{{ it.cantidad }}x {{ it.producto }} @ S/{{ "%.2f"|format(it.precio_unit) }} {% if it.lote %}<span class="text-emerald-400">[{{ it.lote }}]</span>{% endif %}</div>
+          {% endfor %}
+          {% if v.descuento_fidelidad %}<span class="text-[10px] text-amber-300">🎁 Desc. fidelidad -S/ {{ "%.2f"|format(v.descuento_monto) }}</span>{% endif %}
+        </td>
+        <td class="tabular-nums">S/ {{ "%.2f"|format(v.base) }}</td>
+        <td class="tabular-nums">S/ {{ "%.2f"|format(v.igv) }}</td>
+        <td class="font-bold tabular-nums">S/ {{ "%.2f"|format(v.total) }}</td>
+        <td>
+          <span class="px-2 py-0.5 rounded-full text-[10px] {{ 'bg-emerald-950 text-emerald-300' if v.estado_pago == 'PAGADO' else 'bg-amber-950 text-amber-300' }}">
+            {{ v.estado_pago }} (S/ {{ "%.2f"|format(v.pagado) }})
+          </span>
+          {% if v.estado_pago != 'PAGADO' %}
+          <form method="post" action="/ventas/{{ v.id }}/cobro" class="mt-1 flex gap-1">
+            <input type="hidden" name="fecha" value="{{ hoy }}" />
+            <input type="number" step="0.01" name="monto" value="{{ '%.2f'|format(v.total - v.pagado) }}" class="w-20 bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-[10px]" />
+            <input type="hidden" name="medio" value="TRANSFERENCIA" />
+            <button type="submit" class="px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[10px]">Cobrar</button>
+          </form>
+          {% endif %}
+        </td>
+        <td>
+          <form method="post" action="/ventas/{{ v.id }}/anular" onsubmit="return confirm('¿Anular venta y restaurar stock?')">
+            <button type="submit" class="px-2 py-1 rounded bg-red-950/70 text-red-300">Anular</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<!-- Cuenta Corriente de Envases -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+    <h3 class="text-sm font-bold text-white mb-2">Cuenta Corriente de Envases y Saldos por Cliente</h3>
+    <table class="w-full text-xs text-left">
+      <thead class="text-[11px] text-slate-400 border-b border-slate-800">
+        <tr><th class="py-2">Cliente</th><th>Zona</th><th>Bidones Prest.</th><th>Dispens. Prest.</th><th>CxC</th></tr>
+      </thead>
+      <tbody class="divide-y divide-slate-800">
+        {% for c in clientes %}
+        <tr>
+          <td class="py-1.5">{{ c.nombre }}</td>
+          <td class="text-slate-400">{{ c.zona }}</td>
+          <td class="font-bold {{ 'text-amber-300' if c.bidones_prestados > 0 else 'text-slate-400' }}">{{ c.bidones_prestados }}</td>
+          <td>{{ c.dispensadores_prestados }}</td>
+          <td class="{{ 'text-red-400 font-bold' if c.cxc > 0 else 'text-slate-400' }}">S/ {{ "%.2f"|format(c.cxc) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+    <h3 class="text-sm font-bold text-white">Registrar Préstamo o Devolución Independiente</h3>
+    <form method="post" action="/envases/movimiento" class="grid grid-cols-2 gap-2 text-xs">
+      <select name="cliente_id" class="col-span-2 bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5">
+        {% for c in clientes %}<option value="{{ c.id }}">{{ c.nombre }} (Bid: {{ c.bidones_prestados }})</option>{% endfor %}
+      </select>
+      <input type="date" name="fecha" value="{{ hoy }}" class="bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5" />
+      <select name="envase" class="bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5">
+        <option value="BIDON20">Bidón 20L</option><option value="DISPENSADOR">Dispensador</option>
+      </select>
+      <select name="tipo" class="bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5">
+        <option value="DEVOLUCION">DEVOLUCIÓN</option><option value="PRESTAMO">PRÉSTAMO</option>
+      </select>
+      <input type="number" name="cantidad" min="1" value="1" class="bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5" />
+      <input type="text" name="observaciones" placeholder="Observaciones" class="col-span-2 bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5" />
+      <button type="submit" class="col-span-2 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Guardar Movimiento Envase</button>
+    </form>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const LOTES_DISP = {{ lotes_disp | tojson }};
+const PROD_MAP = {{ PRODUCTOS | tojson }};
+
+function crearSelectLotes(producto, idx) {
+  const opts = LOTES_DISP.filter(l => l.producto === producto);
+  if (!PROD_MAP[producto].requiere_lote) {
+    return `<input type="number" step="0.01" placeholder="Precio c/u (def. 50)" class="v-precio w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" onchange="cotizarVentaUI()" />`;
+  }
+  if (opts.length === 0) {
+    return `<select class="v-lote w-full bg-red-950 border border-red-700 rounded px-2 py-1 text-red-200"><option value="">Sin lotes LIBERADOS</option></select>`;
+  }
+  return `<select class="v-lote w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" onchange="cotizarVentaUI()">` +
+    opts.map(l => `<option value="${l.id}">${l.codigo} (disp: ${l.disponible})</option>`).join('') + `</select>`;
+}
+
+function agregarLineaVenta(prodDef = 'BID20R', qtyDef = 1) {
+  const wrap = document.getElementById('venta-lineas');
+  const row = document.createElement('div');
+  row.className = 'v-row grid grid-cols-12 gap-2 items-center text-xs bg-slate-950/60 p-2 rounded-lg border border-slate-800';
+  row.innerHTML = `
+    <div class="col-span-4">
+      <select class="v-prod w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" onchange="actualizarLoteRow(this)">
+        <option value="BID20R" ${prodDef==='BID20R'?'selected':''}>Bidón 20L Solo Recarga</option>
+        <option value="BID20C" ${prodDef==='BID20C'?'selected':''}>Bidón 20L Completo</option>
+        <option value="AGUA10" ${prodDef==='AGUA10'?'selected':''}>Botella Agua 10L</option>
+        <option value="ACC" ${prodDef==='ACC'?'selected':''}>Accesorios (dispensador/caño)</option>
+      </select>
+    </div>
+    <div class="col-span-2"><input type="number" min="1" value="${qtyDef}" class="v-qty w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" onchange="cotizarVentaUI()" /></div>
+    <div class="col-span-5 v-lote-wrap">${crearSelectLotes(prodDef)}</div>
+    <div class="col-span-1 text-right"><button type="button" onclick="this.closest('.v-row').remove(); cotizarVentaUI()" class="text-red-400 hover:text-red-200">✕</button></div>
+  `;
+  wrap.appendChild(row);
+  cotizarVentaUI();
+}
+
+function actualizarLoteRow(sel) {
+  const row = sel.closest('.v-row');
+  row.querySelector('.v-lote-wrap').innerHTML = crearSelectLotes(sel.value);
+  cotizarVentaUI();
+}
+
+function payloadVenta() {
+  const items = [];
+  document.querySelectorAll('.v-row').forEach(r => {
+    const prod = r.querySelector('.v-prod').value;
+    const qty = parseInt(r.querySelector('.v-qty').value || '1', 10);
+    const loteEl = r.querySelector('.v-lote');
+    const precioEl = r.querySelector('.v-precio');
+    items.push({
+      producto: prod,
+      cantidad: qty,
+      lote_linea_id: loteEl && loteEl.value ? parseInt(loteEl.value, 10) : null,
+      precio_manual: precioEl && precioEl.value ? parseFloat(precioEl.value) : null,
+    });
+  });
+  const pagRaw = document.getElementById('v-pagado').value;
+  return {
+    fecha: document.getElementById('v-fecha').value,
+    tipo_doc: document.getElementById('v-tipodoc').value,
+    cliente_id: parseInt(document.getElementById('v-cliente').value, 10),
+    medio_pago: document.getElementById('v-medio').value,
+    monto_pagado: pagRaw === '' ? null : parseFloat(pagRaw),
+    items,
+    bidones_prestados: parseInt(document.getElementById('v-bprest').value || '0', 10),
+    bidones_devueltos: parseInt(document.getElementById('v-bdev').value || '0', 10),
+    dispensadores_prestados: parseInt(document.getElementById('v-dprest').value || '0', 10),
+    dispensadores_devueltos: parseInt(document.getElementById('v-ddev').value || '0', 10),
+    aplicar_descuento: document.getElementById('v-aplicar-descuento').checked,
+  };
+}
+
+function actualizarBannerFidelidad(fid) {
+  const banner = document.getElementById('fidelidad-banner');
+  const chk = document.getElementById('v-aplicar-descuento');
+  if (fid && fid.aplica_descuento_fin_mes) {
+    banner.classList.remove('hidden');
+    document.getElementById('fidelidad-detalle').textContent =
+      `Lleva ${fid.bidones_mes} de ${fid.meta_mensual} bidones este mes. ¡Su siguiente bidón va con descuento!`;
+  } else {
+    banner.classList.add('hidden');
+    chk.checked = false;
+  }
+}
+
+async function cotizarVentaUI() {
+  const p = payloadVenta();
+  const sel = document.getElementById('v-cliente');
+  const opt = sel.options[sel.selectedIndex];
+  if (opt && opt.dataset.doctipo === '6') document.getElementById('v-tipodoc').value = '01';
+  else if (opt) document.getElementById('v-tipodoc').value = '03';
+  if (p.items.length === 0) return;
+
+  const res = await fetch('/api/cotizar', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(p)
+  });
+  const data = await res.json();
+  if (res.ok) {
+    document.getElementById('v-base').textContent = fmtSoles(data.base);
+    document.getElementById('v-igv').textContent = fmtSoles(data.igv);
+    document.getElementById('v-total').textContent = fmtSoles(data.total);
+    actualizarBannerFidelidad(data.fidelizacion);
+  }
+}
+
+async function registrarVentaUI() {
+  const errBox = document.getElementById('v-error');
+  errBox.classList.add('hidden');
+  const res = await fetch('/api/ventas', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payloadVenta())
+  });
+  const data = await res.json();
+  if (res.ok) {
+    window.location.href = '/ventas?msg=' + encodeURIComponent(`Comprobante ${data.comprobante} emitido por ${fmtSoles(data.total)}`);
+  } else {
+    errBox.textContent = data.detail || 'No se pudo registrar la venta.';
+    errBox.classList.remove('hidden');
+  }
+}
+
+agregarLineaVenta('BID20R', 5);
+</script>
+{% endblock %}

@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Separación clara Insumos de Consumo vs Activos Auxiliares / Flota -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-sm font-bold text-white">Insumos y Envases de Consumo / Venta (BOM)</h2>
+      <span class="text-[11px] text-slate-400">Se consumen al producir o vender</span>
+    </div>
+    <table class="w-full text-xs text-left">
+      <thead class="text-[11px] text-slate-400 border-b border-slate-800">
+        <tr><th class="py-2">Cód.</th><th>Descripción</th><th>Tipo</th><th>Stock Actual</th><th>Mínimo</th><th>Costo Prom.</th><th>Estado</th></tr>
+      </thead>
+      <tbody class="divide-y divide-slate-800">
+        {% for it in items %}
+        <tr class="hover:bg-slate-800/40">
+          <td class="py-2 font-mono text-sky-300">{{ it.codigo }}</td>
+          <td class="font-medium">{{ it.nombre }}</td>
+          <td><span class="px-2 py-0.5 rounded bg-slate-800 text-[10px]">{{ it.tipo }}</span></td>
+          <td class="font-bold tabular-nums {{ 'text-red-400' if it.stock < it.stock_minimo else 'text-emerald-400' }}">{{ "{:,.1f}".format(it.stock) }} {{ it.unidad }}</td>
+          <td class="tabular-nums text-slate-400">{{ "{:,.0f}".format(it.stock_minimo) }} {{ it.unidad }}</td>
+          <td class="tabular-nums">S/ {{ "%.4f"|format(it.costo_promedio) }}</td>
+          <td>
+            {% if it.stock < it.stock_minimo %}
+            <span class="px-2 py-0.5 rounded-full bg-red-950 text-red-300 text-[10px]">REPONER</span>
+            {% else %}
+            <span class="px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 text-[10px]">OK</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Flota Retornable / Activos Auxiliares (NO se consumen como BOM) -->
+  <div class="space-y-4">
+    <div class="bg-slate-900 border border-sky-800/50 rounded-2xl p-4 space-y-3">
+      <h2 class="text-sm font-bold text-sky-300">Activos Auxiliares y Flota Retornable</h2>
+      <p class="text-[11px] text-slate-400">No se gastan con el BOM; forman parte del Activo Fijo en almacén o comodato.</p>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+          <div class="text-slate-400">Flota Bidones 20L</div>
+          <div class="text-lg font-bold text-white">{{ flota_bidon.disponible }} / {{ flota_bidon.total }}</div>
+          <div class="text-[10px] text-amber-300">Prestados: {{ flota_bidon.prestado }}</div>
+        </div>
+        <div class="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+          <div class="text-slate-400">Dispensadores Comodato</div>
+          <div class="text-lg font-bold text-white">{{ flota_disp.disponible }} / {{ flota_disp.total }}</div>
+          <div class="text-[10px] text-amber-300">Prestados: {{ flota_disp.prestado }}</div>
+        </div>
+      </div>
+      <div class="space-y-1.5 text-xs border-t border-slate-800 pt-2">
+        {% for a in activos_aux %}
+        <div class="flex justify-between"><span>{{ a.nombre }}</span><strong>{{ a.cantidad }} und.</strong></div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+      <h3 class="text-xs font-bold text-white mb-2">Registrar Ajuste o Merma de Insumo</h3>
+      <form method="post" action="/inventario/ajustar" class="space-y-2.5 text-xs">
+        <select name="item_id" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+          {% for it in items %}<option value="{{ it.id }}">{{ it.codigo }} - {{ it.nombre }} ({{ it.stock|round(1) }})</option>{% endfor %}
+        </select>
+        <div class="grid grid-cols-2 gap-2">
+          <input type="date" name="fecha" value="{{ hoy }}" required class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+          <select name="tipo" class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+            <option value="MERMA">Merma / Envase dañado (-)</option>
+            <option value="AJUSTE_SALIDA">Ajuste salida (-)</option>
+            <option value="AJUSTE_INGRESO">Ajuste ingreso (+)</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <input type="number" step="0.1" min="0.1" name="cantidad" placeholder="Cantidad" required class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+          <input type="text" name="motivo" placeholder="Motivo" required class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+        </div>
+        <button type="submit" class="w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold">Aplicar Movimiento</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Kardex -->
+<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+  <h3 class="text-sm font-bold text-white mb-3">Últimos Movimientos de Inventario (Kardex)</h3>
+  <table class="w-full text-xs text-left">
+    <thead class="text-[11px] text-slate-400 border-b border-slate-800">
+      <tr><th class="py-2">Fecha</th><th>Insumo</th><th>Tipo</th><th>Cantidad</th><th>Costo Unit.</th><th>Referencia</th></tr>
+    </thead>
+    <tbody class="divide-y divide-slate-800">
+      {% for m in movimientos %}
+      <tr>
+        <td class="py-1.5">{{ m.fecha }}</td>
+        <td><span class="font-mono text-sky-300">{{ m.codigo }}</span> {{ m.nombre }}</td>
+        <td><span class="px-2 py-0.5 rounded bg-slate-800 text-[10px]">{{ m.tipo }}</span></td>
+        <td class="font-bold tabular-nums {{ 'text-emerald-400' if m.cantidad > 0 else 'text-amber-300' }}">{{ "{:+,.1f}".format(m.cantidad) }} {{ m.unidad }}</td>
+        <td class="tabular-nums">S/ {{ "%.4f"|format(m.costo_unit) }}</td>
+        <td class="text-slate-400">{{ m.referencia }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ title }} · {{ cfg.nombre_comercial }} ERP</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex antialiased">
+
+  <!-- Sidebar -->
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 border-r border-slate-800 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 flex flex-col">
+    <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-emerald-500 flex items-center justify-center text-slate-950 font-black text-base shadow">💧</div>
+        <div>
+          <div class="font-bold text-sm text-white leading-tight">{{ cfg.nombre_comercial }}</div>
+          <div class="text-[11px] text-sky-400">Planta {{ cfg.capacidad_lph }} LPH · RMT</div>
+        </div>
+      </div>
+      <button onclick="toggleSidebar()" class="lg:hidden text-slate-400 hover:text-white text-lg">✕</button>
+    </div>
+
+    <nav class="flex-1 overflow-y-auto p-3 space-y-1 text-xs font-medium">
+      {% set items_nav = [
+        ("dashboard", "/", "📊", "Dashboard KPIs", "Módulo 7"),
+        ("produccion", "/produccion", "🏭", "Producción y Lotes", "Módulo 1"),
+        ("inventario", "/inventario", "📦", "Inventario Insumos", "Módulo 1"),
+        ("calidad", "/calidad", "🧪", "Calidad e Inocuidad", "Módulo 2"),
+        ("activos", "/activos", "⚙️", "Equipos y Mant.", "Módulo 3"),
+        ("ventas", "/ventas", "🧾", "Ventas y Envases", "Módulo 4"),
+        ("radar", "/radar-reposicion", "📡", "Radar Reposición", "Módulo 8"),
+        ("compras", "/compras", "💳", "Compras y Capital", "Módulo 5"),
+        ("tributario", "/tributario", "🏛️", "Tributación SUNAT", "Módulo 6"),
+      ] %}
+      {% for key, url, icon, label, sub in items_nav %}
+      <a href="{{ url }}" class="flex items-center justify-between px-3 py-2.5 rounded-lg transition {{ 'bg-sky-500/15 text-sky-300 border border-sky-500/30' if nav == key else 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+        <span class="flex items-center gap-2.5">
+          <span class="text-sm">{{ icon }}</span>
+          <span>{{ label }}</span>
+        </span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">{{ sub }}</span>
+      </a>
+      {% endfor %}
+    </nav>
+
+    <div class="p-3 border-t border-slate-800 text-[11px] text-slate-400 space-y-1">
+      <div class="font-semibold text-slate-300 truncate">{{ cfg.razon_social }}</div>
+      <div>RUC: <span class="text-slate-200 tabular-nums">{{ cfg.ruc }}</span></div>
+      <div class="truncate">RS: {{ cfg.registro_sanitario }}</div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="flex-1 lg:ml-64 flex flex-col min-w-0">
+    <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur border-b border-slate-800 px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <button onclick="toggleSidebar()" class="lg:hidden px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-200">☰</button>
+        <div>
+          <h1 class="text-sm sm:text-base font-bold text-white">{{ title }}</h1>
+          <p class="text-[11px] text-slate-400 hidden sm:block">{{ cfg.direccion }} · Régimen MYPE Tributario</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 relative">
+        <a href="/export/excel" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">
+          📥 Excel RMT
+        </a>
+        <button id="alerts-btn" onclick="toggleAlerts()" class="relative px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold flex items-center gap-1.5 border border-slate-700">
+          <span>🔔 Alertas</span>
+          {% if alertas|length > 0 %}
+          <span class="px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[10px] font-bold">{{ alertas|length }}</span>
+          {% else %}
+          <span class="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-bold">0</span>
+          {% endif %}
+        </button>
+
+        <div id="alerts-popover" class="hidden absolute right-0 top-11 w-80 sm:w-96 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-3 z-50 space-y-2 max-h-96 overflow-y-auto">
+          <div class="text-xs font-bold text-slate-200 border-b border-slate-800 pb-1.5">Alertas Operativas y Sanitarias</div>
+          {% if alertas %}
+            {% for al in alertas %}
+            <a href="{{ al.url }}" class="block p-2 rounded-lg text-xs border {{ 'bg-red-950/60 border-red-800 text-red-200' if al.nivel == 'rojo' else 'bg-amber-950/50 border-amber-800 text-amber-200' }} hover:opacity-90">
+              {{ '🔴' if al.nivel == 'rojo' else '🟠' }} {{ al.texto }}
+            </a>
+            {% endfor %}
+          {% else %}
+            <p class="text-xs text-emerald-400 py-2">Todo en regla. Sin alertas activas.</p>
+          {% endif %}
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 p-4 sm:p-6 space-y-6 max-w-[1600px] w-full mx-auto">
+      {% if msg %}
+      <div class="p-3 rounded-xl bg-emerald-950/70 border border-emerald-700 text-emerald-200 text-xs sm:text-sm flex items-center justify-between">
+        <span>✅ {{ msg }}</span>
+        <a href="{{ request.url.path }}" class="text-emerald-400 hover:text-white ml-4">✕</a>
+      </div>
+      {% endif %}
+      {% if err %}
+      <div class="p-3 rounded-xl bg-red-950/70 border border-red-700 text-red-200 text-xs sm:text-sm flex items-center justify-between">
+        <span>⚠️ {{ err }}</span>
+        <a href="{{ request.url.path }}" class="text-red-400 hover:text-white ml-4">✕</a>
+      </div>
+      {% endif %}
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

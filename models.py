@@ -1,0 +1,263 @@
+"""
+models.py - Catálogos, constantes de negocio y esquemas de validación (Pydantic).
+
+ERP ACQUA Nova · Planta Embotelladora de Agua de Mesa 300 LPH · Ancón, Lima Norte
+Régimen MYPE Tributario (RMT) - SUNAT Perú.
+
+Aquí se centralizan TODAS las reglas parametrizables:
+  * Presentaciones de producto y Lista de Materiales (BOM)
+  * Rangos fisicoquímicos por punto de muestreo (bloqueo sanitario)
+  * Límites microbiológicos y VMA de descargas
+  * Tipos de documento tributario y su tratamiento IGV / Renta
+  * Categorías de gasto (COGS / OPEX) con su cuenta PCGE
+"""
+from __future__ import annotations
+
+from typing import Dict, List, Optional, Tuple
+
+from pydantic import BaseModel, Field
+
+# =============================================================================
+# PARÁMETROS TRIBUTARIOS GENERALES
+# =============================================================================
+IGV_RATE = 0.18
+CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
+UMBRAL_BANCARIZACION_PEN = 2000.0     # Ley 28194 (modif. DL 1529): desde S/ 2,000
+UMBRAL_BANCARIZACION_USD = 500.0      # o US$ 500
+UMBRAL_RETENCION_4TA = 1500.0         # RxH: retención 8% si el recibo supera S/ 1,500
+TASA_RETENCION_4TA = 0.08
+TASA_1RA_CATEGORIA = 0.05             # Arrendamiento PN (FV 1683): 5% efectivo
+UMBRAL_BOLETA_DNI = 700.0             # Boletas > S/ 700 deben identificar al adquirente
+LIMITE_BOLETAS_RUS_PCT = 0.06         # Art. 37 LIR: gastos con boletas RUS hasta 6% de compras con factura
+LIMITE_BOLETAS_RUS_UIT = 200
+
+ZONAS = ["Ancón Centro", "Santa Rosa", "Puente Piedra", "Los Olivos", "Ventanilla", "Playa Hermosa", "General"]
+TURNOS = ["Mañana", "Tarde", "Noche"]
+MEDIOS_PAGO_VENTA = ["EFECTIVO", "TRANSFERENCIA", "YAPE_PLIN", "CREDITO"]
+MEDIOS_PAGO_COMPRA = ["TRANSFERENCIA", "DEPOSITO", "YAPE_PLIN", "TARJETA", "CHEQUE", "EFECTIVO"]
+MEDIOS_BANCARIZADOS = {"TRANSFERENCIA", "DEPOSITO", "YAPE_PLIN", "TARJETA", "CHEQUE"}
+
+# =============================================================================
+# PRODUCTOS / PRESENTACIONES
+# =============================================================================
+PRODUCTOS: Dict[str, Dict] = {
+    "AGUA10": {"nombre": "Botella Agua 10L", "litros": 10.0, "producible": True, "cuenta_bidones": True,
+               "requiere_lote": True, "orden": 1},
+    "BID20C": {"nombre": "Bidón 20L Completo (Envase + Recarga)", "litros": 20.0, "producible": True,
+               "cuenta_bidones": True, "requiere_lote": True, "orden": 2},
+    "BID20R": {"nombre": "Bidón 20L Solo Recarga", "litros": 20.0, "producible": True, "cuenta_bidones": True,
+               "requiere_lote": True, "orden": 3},
+    "ACC":    {"nombre": "Accesorios (dispensadores / caños)", "litros": 0.0, "producible": False,
+               "cuenta_bidones": False, "requiere_lote": False, "orden": 4},
+}
+
+# Tarifario escalonado (precio unitario CON IGV). max=None => sin límite
+TARIFAS_DEFAULT: List[Tuple[str, int, Optional[int], float]] = [
+    ("AGUA10", 1, None, 3.50),
+    ("BID20C", 1, 4, 24.00),
+    ("BID20C", 5, 9, 21.00),
+    ("BID20C", 10, None, 19.00),
+    ("BID20R", 1, 4, 14.00),
+    ("BID20R", 5, 19, 6.50),
+    ("BID20R", 20, None, 5.50),
+    ("ACC", 1, None, 50.00),
+]
+
+# =============================================================================
+# INVENTARIO: INSUMOS / ENVASES DE CONSUMO (se gastan o se venden)
+# (los bienes durables -flota retornable, dispensadores en comodato, palets-
+#  son ACTIVOS FIJOS y viven en la tabla `activos`)
+# =============================================================================
+ITEMS_DEFAULT = [
+    # codigo, nombre, tipo, unidad, stock_minimo, cuenta PCGE
+    ("BOT10", "Botella PET 10L (envase nuevo)", "ENVASE", "und", 100, "2611"),
+    ("BID20N", "Bidón policarbonato 20L nuevo (para venta)", "ENVASE", "und", 30, "2611"),
+    ("TAPA", "Tapa a presión 55mm", "ENVASE", "und", 300, "2611"),
+    ("PREC", "Precinto termocontraíble de seguridad", "ENVASE", "und", 300, "2611"),
+    ("ETIQ", "Etiqueta autoadhesiva (rotulado DIGESA)", "ENVASE", "und", 300, "2611"),
+    ("DET", "Detergente alcalino grado alimentario", "QUIMICO", "L", 5, "2521"),
+    ("SAN", "Sanitizante (ácido peracético / cloro grado alim.)", "QUIMICO", "L", 5, "2521"),
+    ("AI", "Anti-incrustante para membrana OI", "QUIMICO", "gal", 1, "2521"),
+    ("CART2", "Cartucho pulidor 2.5x20 - 2 micras", "REPUESTO", "und", 2, "2524"),
+    ("DISPV", "Dispensador / caño para venta (mercadería)", "MERCADERIA", "und", 5, "2011"),
+]
+
+# BOM: unidades de insumo por unidad producida
+BOM: Dict[str, List[Tuple[str, float]]] = {
+    "AGUA10": [("BOT10", 1), ("TAPA", 1), ("PREC", 1), ("ETIQ", 1)],
+    "BID20C": [("BID20N", 1), ("TAPA", 1), ("PREC", 1), ("ETIQ", 1)],
+    "BID20R": [("TAPA", 1), ("PREC", 1), ("ETIQ", 1)],   # 0 bidones nuevos + lavado obligatorio
+}
+VENTA_DIRECTA_ITEM = {"ACC": "DISPV"}   # productos vendidos directamente desde inventario
+
+# =============================================================================
+# CALIDAD FISICOQUÍMICA: rangos por punto de muestreo
+#   param: (min, max) ; None = sin límite en ese lado
+#   requeridos: parámetros obligatorios para considerar el punto "completo"
+# =============================================================================
+PARAMETROS_QC = {
+    "ph": ("pH", ""),
+    "tds": ("STD / TDS", "ppm"),
+    "conductividad": ("Conductividad", "µS/cm"),
+    "dureza": ("Dureza total", "mg/L CaCO3"),
+    "cloro": ("Cloro libre", "mg/L"),
+    "ozono": ("Ozono residual", "ppm"),
+    "turbiedad": ("Turbiedad", "NTU"),
+}
+
+PUNTOS_MUESTREO: Dict[str, Dict] = {
+    "AGUA_CRUDA": {
+        "nombre": "Agua Cruda / Red (abastecimiento)",
+        "limites": {"ph": (6.5, 8.5), "cloro": (0.5, None), "turbiedad": (None, 5.0), "tds": (None, 1000.0)},
+        "requeridos": ["ph", "cloro"],
+    },
+    "POST_FILTROS": {
+        "nombre": "Post-Filtros Zeolita / Carbón Activado",
+        "limites": {"cloro": (None, 0.0), "dureza": (None, 50.0), "turbiedad": (None, 1.0)},
+        "requeridos": ["cloro", "dureza"],
+    },
+    "PERMEADO_OI": {
+        "nombre": "Permeado Ósmosis Inversa 300 LPH",
+        "limites": {"tds": (None, 150.0), "conductividad": (None, 300.0), "dureza": (None, 50.0), "cloro": (None, 0.0)},
+        "requeridos": ["tds", "conductividad"],
+    },
+    "POST_UV_OZONO": {
+        "nombre": "Post-UV / Ozono (punto de llenado)",
+        "limites": {"ozono": (0.1, 0.4), "cloro": (None, 0.0), "turbiedad": (None, 1.0)},
+        "requeridos": ["ozono"],
+    },
+    "PRODUCTO_TERMINADO": {
+        "nombre": "Producto Terminado",
+        "limites": {"ph": (6.5, 8.5), "tds": (None, 500.0), "cloro": (None, 0.0), "turbiedad": (None, 1.0),
+                    "ozono": (None, 0.4)},
+        "requeridos": ["ph", "tds", "cloro", "turbiedad"],
+        "optimos": {"tds": (None, 150.0)},
+    },
+}
+
+# Microbiología (DS 031-2010-SA / NTS DIGESA agua de consumo): ausencia = 0
+LIMITES_MICRO = {
+    "coliformes_totales": ("Coliformes totales", "UFC/100mL", 0),
+    "coliformes_termotolerantes": ("Coliformes termotolerantes", "UFC/100mL", 0),
+    "e_coli": ("Escherichia coli", "UFC/100mL", 0),
+    "pseudomonas": ("Pseudomonas aeruginosa", "UFC/100mL", 0),
+    "heterotrofos": ("Bacterias heterotróficas", "UFC/mL", 500),
+}
+
+# Valores Máximos Admisibles - descargas al alcantarillado (DS 010-2019-VIVIENDA)
+LIMITES_VMA = {
+    "ph": (6.0, 9.0),
+    "temperatura": (None, 35.0),
+    "sst": (None, 500.0),
+    "aceites": (None, 100.0),
+    "dbo": (None, 500.0),
+}
+
+# =============================================================================
+# ACTIVOS FIJOS
+# =============================================================================
+CATEGORIAS_ACTIVO = {
+    "MAQUINARIA": ("Maquinaria y equipo de planta", 0.10, "3336"),
+    "TANQUES": ("Tanques y estructuras", 0.10, "3336"),
+    "MOBILIARIO": ("Muebles y enseres", 0.10, "3351"),
+    "COMPUTO": ("Equipos de cómputo", 0.25, "3361"),
+    "MEJORAS_LOCAL": ("Mejoras en local arrendado", 0.10, "3391"),
+    "PALETS": ("Palets / parihuelas durables", 0.10, "3369"),
+    "FLOTA_BIDONES": ("Flota retornable de bidones (comodato)", 0.10, "3369"),
+    "DISPENSADORES": ("Dispensadores en comodato", 0.10, "3369"),
+    "INSTRUMENTOS": ("Instrumentos de medición (menor cuantía)", 0.0, "6569"),
+}
+
+# =============================================================================
+# COMPRAS Y GASTOS: tipos de documento
+#   igv: genera crédito fiscal ; registro_compras: va al RCE/PLE 8.1
+# =============================================================================
+TIPOS_DOC_COMPRA = {
+    "01": {"nombre": "Factura (01)", "igv": True, "registro_compras": True},
+    "03": {"nombre": "Boleta de Venta (03)", "igv": False, "registro_compras": True},
+    "02": {"nombre": "Recibo por Honorarios (02)", "igv": False, "registro_compras": False},
+    "14": {"nombre": "Recibo Servicios Públicos (14) - luz/agua/teléfono", "igv": True, "registro_compras": True},
+    "1683": {"nombre": "Formulario Virtual 1683 - Arrendamiento PN", "igv": False, "registro_compras": False},
+    "PLA": {"nombre": "Planilla (PLAME)", "igv": False, "registro_compras": False},
+    "TAS": {"nombre": "Tasa municipal / DIGESA / Tributo", "igv": False, "registro_compras": False},
+}
+
+# categoría -> (grupo, cuenta PCGE)
+CATEGORIAS_GASTO: Dict[str, Tuple[str, str]] = {
+    "COGS - Agua cruda / SEDAPAL": ("COGS", "6363"),
+    "COGS - Insumos filtrantes (sal, cartuchos, químicos CIP)": ("COGS", "6563"),
+    "COGS - Electricidad de planta": ("COGS", "6361"),
+    "COGS - Mano de Obra Directa (planilla operarios)": ("COGS", "6211"),
+    "COGS - Mantenimiento y repuestos de planta": ("COGS", "6343"),
+    "OPEX - Alquiler de local": ("OPEX", "6352"),
+    "OPEX - Arrendamiento vehículo de reparto (< 2 TON)": ("OPEX", "6354"),
+    "OPEX - Combustible de reparto": ("OPEX", "6591"),
+    "OPEX - Mantenimiento y repuestos vehiculares": ("OPEX", "6343"),
+    "OPEX - Planilla administrativa y ventas": ("OPEX", "6211"),
+    "OPEX - Honorarios contables y asesoría": ("OPEX", "6323"),
+    "OPEX - Servicios básicos administrativos (luz, agua, internet)": ("OPEX", "6364"),
+    "OPEX - Licencias, tasas, DIGESA y análisis de laboratorio": ("OPEX", "6431"),
+    "OPEX - Publicidad, útiles y otros gastos operativos": ("OPEX", "6372"),
+    "INVENTARIO - Envases, insumos y mercadería (almacén)": ("INVENTARIO", "6041"),
+    "ACTIVO FIJO - Maquinaria, equipos y flota": ("ACTIVO", "3336"),
+    "NO DEDUCIBLE - Pagos sin sustento tributario": ("NO_DEDUCIBLE", "6595"),
+}
+
+
+# =============================================================================
+# ESQUEMAS PYDANTIC (API JSON)
+# =============================================================================
+class LineaLote(BaseModel):
+    producto: str
+    cantidad: int = Field(ge=0)
+    merma: int = Field(default=0, ge=0)
+
+
+class LavadoIn(BaseModel):
+    recibidos: int = Field(ge=0)
+    aptos: int = Field(ge=0)
+    rechazados_contaminados: int = Field(default=0, ge=0)
+    rechazados_deformados: int = Field(default=0, ge=0)
+    detergente_l: float = Field(default=0, ge=0)
+    sanitizante_l: float = Field(default=0, ge=0)
+    concentracion_ppm: Optional[float] = None
+    tiempo_contacto_min: Optional[float] = None
+    enjuague_ozonizado: bool = True
+    responsable: str = ""
+
+
+class LoteIn(BaseModel):
+    fecha: str
+    hora_inicio: str
+    hora_fin: str
+    turno: str = "Mañana"
+    operador: str
+    registro_sanitario: Optional[str] = None
+    agua_cruda_l: float = Field(gt=0)
+    permeado_l: float = Field(gt=0)
+    observaciones: str = ""
+    lineas: List[LineaLote]
+    lavado: Optional[LavadoIn] = None
+
+
+class VentaItemIn(BaseModel):
+    producto: str
+    cantidad: int = Field(gt=0)
+    lote_linea_id: Optional[int] = None
+    precio_manual: Optional[float] = None   # solo editable para accesorios
+
+
+class VentaIn(BaseModel):
+    fecha: str
+    tipo_doc: str = "03"
+    cliente_id: int
+    medio_pago: str = "EFECTIVO"
+    monto_pagado: Optional[float] = None
+    nro_operacion: str = ""
+    items: List[VentaItemIn]
+    bidones_prestados: int = Field(default=0, ge=0)
+    bidones_devueltos: int = Field(default=0, ge=0)
+    dispensadores_prestados: int = Field(default=0, ge=0)
+    dispensadores_devueltos: int = Field(default=0, ge=0)
+    aplicar_descuento: bool = False
+    observaciones: str = ""

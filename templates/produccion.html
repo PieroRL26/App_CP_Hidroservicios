@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Stock Producto Terminado -->
+<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+  {% for cod in ['AGUA10', 'BID20C', 'BID20R'] %}
+  {% set st = stock_pt[cod] %}
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <div class="text-xs text-slate-400">{{ PRODUCTOS[cod].nombre }}</div>
+    <div class="flex items-baseline justify-between mt-1">
+      <span class="text-2xl font-bold text-emerald-400 tabular-nums">{{ st.LIBERADO }} <span class="text-xs font-normal text-slate-400">disp. venta</span></span>
+      <div class="text-[11px] space-x-2">
+        <span class="text-sky-300">Análisis: {{ st.EN_ANALISIS }}</span>
+        <span class="text-red-400">Cuarentena: {{ st.CUARENTENA }}</span>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Formulario Nuevo Lote -->
+<section class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+    <div>
+      <h2 class="text-sm font-bold text-white">Registrar Orden / Lote de Producción ({{ cfg.capacidad_lph }} LPH)</h2>
+      <p class="text-xs text-slate-400">Código automático: <span class="text-sky-300 font-semibold">{{ next_code }}</span> · Registro Sanitario: {{ cfg.registro_sanitario }} · Vencimiento automático +{{ cfg.vida_util_dias }} días</p>
+    </div>
+    <a href="/inventario" class="text-xs text-sky-400 hover:underline">Ver stock insumos BOM →</a>
+  </div>
+
+  <form method="post" action="/produccion/lotes" class="space-y-4 text-xs">
+    <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+      <div>
+        <label class="block text-slate-400 mb-1">Fecha</label>
+        <input type="date" name="fecha" value="{{ hoy }}" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+      </div>
+      <div>
+        <label class="block text-slate-400 mb-1">Hora Inicio</label>
+        <input type="time" name="hora_inicio" value="08:00" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+      </div>
+      <div>
+        <label class="block text-slate-400 mb-1">Hora Fin</label>
+        <input type="time" name="hora_fin" value="12:00" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+      </div>
+      <div>
+        <label class="block text-slate-400 mb-1">Turno</label>
+        <select name="turno" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+          {% for t in TURNOS %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-slate-400 mb-1">Operador</label>
+        <input type="text" name="operador" value="Carlos Mendoza" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+      </div>
+      <div>
+        <label class="block text-slate-400 mb-1">Agua Cruda Entrada (L)</label>
+        <input type="number" step="0.1" name="agua_cruda_l" value="1800" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+      </div>
+      <div>
+        <label class="block text-slate-400 mb-1">Permeado OI Producido (L)</label>
+        <input type="number" step="0.1" name="permeado_l" value="1150" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+      <div class="space-y-2">
+        <div class="font-semibold text-sky-300">1. Botella Agua 10L</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="text-[11px] text-slate-400">Cant. Buena</label><input type="number" min="0" name="qty_agua10" value="20" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1" /></div>
+          <div><label class="text-[11px] text-slate-400">Merma</label><input type="number" min="0" name="merma_agua10" value="0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1" /></div>
+        </div>
+        <p class="text-[10px] text-slate-400">BOM: 1 botella 10L + 1 tapa + 1 precinto + 1 etiqueta</p>
+      </div>
+      <div class="space-y-2">
+        <div class="font-semibold text-emerald-300">2. Bidón 20L Completo (Nuevo)</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="text-[11px] text-slate-400">Cant. Buena</label><input type="number" min="0" name="qty_bid20c" value="10" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1" /></div>
+          <div><label class="text-[11px] text-slate-400">Merma</label><input type="number" min="0" name="merma_bid20c" value="0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1" /></div>
+        </div>
+        <p class="text-[10px] text-slate-400">BOM: 1 bidón nuevo 20L + 1 tapa + 1 precinto + 1 etiqueta</p>
+      </div>
+      <div class="space-y-2">
+        <div class="font-semibold text-amber-300">3. Bidón 20L Solo Recarga</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="text-[11px] text-slate-400">Cant. Buena</label><input type="number" min="0" id="qty_bid20r" name="qty_bid20r" value="25" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1" /></div>
+          <div><label class="text-[11px] text-slate-400">Merma</label><input type="number" min="0" name="merma_bid20r" value="0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1" /></div>
+        </div>
+        <p class="text-[10px] text-slate-400">BOM: 0 bidones nuevos + 1 tapa + 1 precinto + 1 etiqueta + lavado</p>
+      </div>
+    </div>
+
+    <!-- Ciclo de Lavado y Sanitización Obligatorio -->
+    <div class="bg-amber-950/20 border border-amber-800/50 rounded-xl p-3 space-y-2">
+      <div class="font-semibold text-amber-300">🧼 Ciclo de Lavado y Sanitización de Bidones Retornables (obligatorio si Bidón 20L Recarga &gt; 0)</div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+        <div><label class="text-[11px] text-slate-400">Recibidos</label><input type="number" min="0" name="lav_recibidos" value="25" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[11px] text-slate-400">Aptos Sanit.</label><input type="number" min="0" name="lav_aptos" value="25" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[11px] text-slate-400">Rech. Contam.</label><input type="number" min="0" name="lav_contaminados" value="0" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[11px] text-slate-400">Rech. Deform.</label><input type="number" min="0" name="lav_deformados" value="0" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[11px] text-slate-400">Detergente (L)</label><input type="number" step="0.1" min="0" name="lav_detergente" value="1.2" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[11px] text-slate-400">Sanitizante (L)</label><input type="number" step="0.1" min="0" name="lav_sanitizante" value="1.0" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[11px] text-slate-400">Conc. (ppm)</label><input type="number" step="1" name="lav_ppm" value="150" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[11px] text-slate-400">Contacto (min)</label><input type="number" step="1" name="lav_min" value="5" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <input type="text" name="observaciones" placeholder="Observaciones del lote..." class="flex-1 min-w-[220px] bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5" />
+      <button type="submit" class="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Registrar Lote y Descontar BOM</button>
+    </div>
+  </form>
+</section>
+
+<!-- Tabla de Lotes -->
+<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+  <h3 class="text-sm font-bold text-white mb-3">Historial de Lotes, Balance Hídrico y Rotulado</h3>
+  <table class="w-full text-xs text-left">
+    <thead class="text-[11px] text-slate-400 border-b border-slate-800 uppercase">
+      <tr>
+        <th class="py-2 pr-3">Lote</th>
+        <th class="py-2 pr-3">Fecha / Venc.</th>
+        <th class="py-2 pr-3">Turno / Operador</th>
+        <th class="py-2 pr-3">Presentaciones</th>
+        <th class="py-2 pr-3">Balance Hídrico (L)</th>
+        <th class="py-2 pr-3">Costo Mat.</th>
+        <th class="py-2 pr-3">Estado Sanitario</th>
+        <th class="py-2">Acciones</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-800">
+      {% for l in lotes %}
+      <tr class="hover:bg-slate-800/40">
+        <td class="py-2.5 pr-3 font-bold text-sky-300">{{ l.codigo }}</td>
+        <td class="py-2.5 pr-3">
+          <div>{{ l.fecha }} ({{ l.horas }}h)</div>
+          <div class="text-[11px] text-slate-400">Vence: {{ l.fecha_vencimiento }}</div>
+        </td>
+        <td class="py-2.5 pr-3">{{ l.turno }} · {{ l.operador }}</td>
+        <td class="py-2.5 pr-3 space-y-0.5">
+          {% for ln in l.lineas %}
+          <div>{{ PRODUCTOS[ln.producto].nombre }}: <strong>{{ ln.cantidad }}</strong> (vend: {{ ln.vendido }}, merma: {{ ln.merma }})</div>
+          {% endfor %}
+        </td>
+        <td class="py-2.5 pr-3 tabular-nums">
+          <div>Cruda: {{ "{:,.0f}".format(l.agua_cruda_l) }} · Perm: {{ "{:,.0f}".format(l.permeado_l) }}</div>
+          <div class="text-[11px] text-amber-300">Rechazo OI: {{ "{:,.0f}".format(l.rechazo_l) }} L ({{ "%.1f"|format(l.recuperacion) }}% rec.)</div>
+        </td>
+        <td class="py-2.5 pr-3 tabular-nums">S/ {{ "%.2f"|format(l.costo_materiales) }}</td>
+        <td class="py-2.5 pr-3">
+          {% if l.estado == 'LIBERADO' %}
+          <span class="px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-700 text-emerald-300 font-semibold">✅ LIBERADO</span>
+          {% elif l.estado == 'CUARENTENA' %}
+          <span class="px-2 py-0.5 rounded-full bg-red-950 border border-red-700 text-red-300 font-semibold">🔴 CUARENTENA</span>
+          {% elif l.estado == 'DESCARTADO' %}
+          <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">DESCARTADO</span>
+          {% else %}
+          <span class="px-2 py-0.5 rounded-full bg-amber-950 border border-amber-700 text-amber-300 font-semibold">⏳ EN ANÁLISIS</span>
+          {% endif %}
+        </td>
+        <td class="py-2.5 space-x-1 whitespace-nowrap">
+          <a href="/lote/{{ l.id }}/rotulo" target="_blank" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300">🏷️ Rótulo</a>
+          <a href="/calidad" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300">🧪 QC</a>
+          <form method="post" action="/produccion/lotes/{{ l.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar lote y revertir inventario?')">
+            <button type="submit" class="px-2 py-1 rounded bg-red-950/60 hover:bg-red-900 text-red-300">✕</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<!-- Lavados recientes -->
+<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+  <h3 class="text-sm font-bold text-white mb-2">Últimos Ciclos de Lavado y Sanitización (Bidones Retornables)</h3>
+  <table class="w-full text-xs text-left">
+    <thead class="text-[11px] text-slate-400 border-b border-slate-800">
+      <tr><th class="py-2">Lote</th><th>Fecha</th><th>Recibidos</th><th>Aptos</th><th>Rech. Contam.</th><th>Rech. Deform.</th><th>Deterg. / Sanit.</th><th>Conc. / Tiempo</th></tr>
+    </thead>
+    <tbody class="divide-y divide-slate-800">
+      {% for lv in lavados %}
+      <tr>
+        <td class="py-2 font-semibold text-sky-300">{{ lv.codigo }}</td>
+        <td>{{ lv.fecha }}</td><td>{{ lv.recibidos }}</td><td class="text-emerald-400 font-bold">{{ lv.aptos }}</td>
+        <td class="text-red-400">{{ lv.rechazados_contaminados }}</td><td class="text-amber-400">{{ lv.rechazados_deformados }}</td>
+        <td>{{ lv.detergente_l }} L / {{ lv.sanitizante_l }} L</td>
+        <td>{{ lv.concentracion_ppm or '-' }} ppm · {{ lv.tiempo_contacto_min or '-' }} min</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

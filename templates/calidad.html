@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Matriz de liberación por lote -->
+<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+    <div>
+      <h2 class="text-sm font-bold text-white">Matriz de Liberación Sanitaria por Lote (Bloqueo Automático)</h2>
+      <p class="text-xs text-slate-400">Regla: Ningún lote pasa a Disponible para Venta sin los 5 puntos de muestreo aprobados dentro de rango.</p>
+    </div>
+  </div>
+  <table class="w-full text-xs text-left">
+    <thead class="text-[11px] text-slate-400 border-b border-slate-800">
+      <tr>
+        <th class="py-2 pr-3">Lote</th>
+        <th class="py-2 pr-3">Estado</th>
+        {% for pk, pv in PUNTOS_MUESTREO.items() %}
+        <th class="py-2 pr-2">{{ pk.replace('_', ' ') }}</th>
+        {% endfor %}
+        <th class="py-2">Acción Cuarentena</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-800">
+      {% for l in lotes %}
+      {% set pts = puntos_por_lote.get(l.id, {}) %}
+      <tr class="{{ 'bg-red-950/25' if l.estado == 'CUARENTENA' else '' }}">
+        <td class="py-2.5 pr-3">
+          <div class="font-bold text-sky-300">{{ l.codigo }}</div>
+          <div class="text-[10px] text-slate-400">{{ l.fecha }}</div>
+        </td>
+        <td class="py-2.5 pr-3">
+          {% if l.estado == 'LIBERADO' %}
+          <span class="px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-700 text-emerald-300 font-semibold">✅ LIBERADO</span>
+          {% elif l.estado == 'CUARENTENA' %}
+          <span class="px-2 py-0.5 rounded-full bg-red-950 border border-red-700 text-red-300 font-semibold">🔴 CUARENTENA</span>
+          <div class="text-[10px] text-red-300 mt-1 max-w-xs">{{ l.motivo_bloqueo }}</div>
+          {% elif l.estado == 'DESCARTADO' %}
+          <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">DESCARTADO</span>
+          {% else %}
+          <span class="px-2 py-0.5 rounded-full bg-amber-950 border border-amber-700 text-amber-300 font-semibold">⏳ EN ANÁLISIS</span>
+          {% endif %}
+        </td>
+        {% for pk in PUNTOS_MUESTREO.keys() %}
+        {% set q = pts.get(pk) %}
+        <td class="py-2.5 pr-2">
+          {% if not q %}
+          <span class="text-slate-500">—</span>
+          {% elif q.conforme %}
+          <span class="text-emerald-400 font-semibold">OK</span>
+          {% else %}
+          <span class="text-red-400 font-bold" title="{{ q.desviaciones }}">NO OK</span>
+          {% endif %}
+        </td>
+        {% endfor %}
+        <td class="py-2.5">
+          {% if l.estado == 'CUARENTENA' %}
+          <details class="text-[11px]">
+            <summary class="cursor-pointer text-amber-300 hover:underline font-semibold">Gestionar cuarentena</summary>
+            <div class="mt-2 space-y-2 p-2 bg-slate-950 border border-slate-700 rounded-lg w-64">
+              <form method="post" action="/calidad/liberar/{{ l.id }}" class="space-y-1.5">
+                <input type="text" name="responsable" placeholder="Jefe de Calidad" required class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" />
+                <input type="text" name="justificacion" placeholder="Justificación tras reanálisis conforme" required class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" />
+                <button type="submit" class="w-full py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Liberar tras Reanálisis</button>
+              </form>
+              <form method="post" action="/calidad/descartar/{{ l.id }}" onsubmit="return confirm('¿Descartar definitivamente este lote?')">
+                <input type="hidden" name="motivo" value="Fuera de especificación sanitaria" />
+                <button type="submit" class="w-full py-1 rounded bg-red-800 hover:bg-red-700 text-white">Descartar Lote</button>
+              </form>
+            </div>
+          </details>
+          {% else %}
+          <span class="text-slate-500">—</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<!-- Formularios de Registro -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <!-- 1. Fisicoquímico -->
+  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+    <h3 class="text-sm font-bold text-sky-300">Registrar Análisis Fisicoquímico</h3>
+    <form method="post" action="/calidad/lectura" class="space-y-2.5 text-xs">
+      <select name="lote_id" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+        {% for l in lotes if l.estado != 'DESCARTADO' %}
+        <option value="{{ l.id }}">{{ l.codigo }} ({{ l.estado }})</option>
+        {% endfor %}
+      </select>
+      <select name="punto" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+        {% for pk, pv in PUNTOS_MUESTREO.items() %}
+        <option value="{{ pk }}">{{ pv.nombre }}</option>
+        {% endfor %}
+      </select>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="date" name="fecha" value="{{ hoy }}" required class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+        <input type="time" name="hora" value="10:30" class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-[10px] text-slate-400">pH (PT: 6.5-8.5)</label><input type="number" step="0.01" name="ph" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">STD/TDS ppm (OI &lt;150)</label><input type="number" step="0.1" name="tds" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Conduct. µS/cm (&lt;300)</label><input type="number" step="0.1" name="conductividad" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Dureza mg/L (&lt;50)</label><input type="number" step="0.1" name="dureza" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Cloro mg/L (Cruda ≥0.5 / Carbón 0)</label><input type="number" step="0.01" name="cloro" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Ozono ppm (0.1-0.4)</label><input type="number" step="0.01" name="ozono" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Turbiedad NTU (&lt;1)</label><input type="number" step="0.01" name="turbiedad" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Analista</label><input type="text" name="analista" value="Ing. Lucía Quispe" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+      </div>
+      <button type="submit" class="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Evaluar y Guardar Lectura</button>
+    </form>
+  </section>
+
+  <!-- 2. Microbiológico -->
+  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+    <h3 class="text-sm font-bold text-emerald-400">Control Microbiológico / Laboratorio</h3>
+    <form method="post" action="/calidad/micro" class="space-y-2.5 text-xs">
+      <select name="lote_id" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5">
+        <option value="">-- Monitoreo periódico general --</option>
+        {% for l in lotes %}<option value="{{ l.id }}">{{ l.codigo }}</option>{% endfor %}
+      </select>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="date" name="fecha" value="{{ hoy }}" required class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
+        <input type="text" name="laboratorio" placeholder="Laboratorio INACAL" value="CERTILAB INACAL" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="text" name="informe" placeholder="N° Informe Ensayo" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
+        <label class="flex items-center gap-2 text-slate-300"><input type="checkbox" name="acreditado" checked /> Lab. Acreditado</label>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-[10px] text-slate-400">Colif. Totales (0)</label><input type="number" step="0.1" name="coliformes_totales" value="0" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Colif. Termotol. (0)</label><input type="number" step="0.1" name="coliformes_termotolerantes" value="0" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">E. coli (0)</label><input type="number" step="0.1" name="e_coli" value="0" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Pseudomonas (0)</label><input type="number" step="0.1" name="pseudomonas" value="0" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Heterótrofos (&le;500)</label><input type="number" step="1" name="heterotrofos" value="10" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Observaciones</label><input type="text" name="observaciones" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+      </div>
+      <button type="submit" class="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Registrar Ensayo Microbiológico</button>
+    </form>
+  </section>
+
+  <!-- 3. Descargas / VMA -->
+  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+    <h3 class="text-sm font-bold text-amber-400">Control de Descargas / Rechazo OI (VMA)</h3>
+    <form method="post" action="/calidad/descarga" class="space-y-2.5 text-xs">
+      <div class="grid grid-cols-2 gap-2">
+        <input type="date" name="fecha" value="{{ hoy }}" required class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5" />
+        <select name="lote_id" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5">
+          <option value="">-- Lote (opc.) --</option>
+          {% for l in lotes %}<option value="{{ l.id }}">{{ l.codigo }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-[10px] text-slate-400">Volumen m³</label><input type="number" step="0.01" name="volumen_m3" value="0.65" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Destino</label><input type="text" name="destino" value="Alcantarillado SEDAPAL" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">pH (6.0-9.0)</label><input type="number" step="0.1" name="ph" value="7.5" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">Temp. °C (&le;35)</label><input type="number" step="0.1" name="temperatura" value="22" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">SST mg/L (&le;500)</label><input type="number" step="1" name="sst" value="40" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+        <div><label class="text-[10px] text-slate-400">DBO mg/L (&le;500)</label><input type="number" step="1" name="dbo" value="15" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" /></div>
+      </div>
+      <input type="text" name="observaciones" placeholder="Observaciones descarga VMA..." class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1" />
+      <button type="submit" class="w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold">Registrar Descarga VMA</button>
+    </form>
+  </section>
+</div>
+
+<!-- Historial de lecturas fisicoquímicas -->
+<section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 overflow-x-auto">
+  <h3 class="text-sm font-bold text-white mb-3">Últimas Lecturas Fisicoquímicas</h3>
+  <table class="w-full text-xs text-left">
+    <thead class="text-[11px] text-slate-400 border-b border-slate-800">
+      <tr><th class="py-2">Lote</th><th>Punto</th><th>Fecha</th><th>pH</th><th>TDS</th><th>Cond.</th><th>Dureza</th><th>Cloro</th><th>Ozono</th><th>Turb.</th><th>Resultado</th></tr>
+    </thead>
+    <tbody class="divide-y divide-slate-800">
+      {% for q in lecturas[:25] %}
+      <tr>
+        <td class="py-1.5 font-semibold text-sky-300">{{ q.codigo }}</td>
+        <td>{{ PUNTOS_MUESTREO[q.punto].nombre }}</td>
+        <td>{{ q.fecha }} {{ q.hora }}</td>
+        <td>{{ q.ph if q.ph is not none else '-' }}</td>
+        <td>{{ q.tds if q.tds is not none else '-' }}</td>
+        <td>{{ q.conductividad if q.conductividad is not none else '-' }}</td>
+        <td>{{ q.dureza if q.dureza is not none else '-' }}</td>
+        <td>{{ q.cloro if q.cloro is not none else '-' }}</td>
+        <td>{{ q.ozono if q.ozono is not none else '-' }}</td>
+        <td>{{ q.turbiedad if q.turbiedad is not none else '-' }}</td>
+        <td>{% if q.conforme %}<span class="text-emerald-400 font-semibold">CONFORME</span>{% else %}<span class="text-red-400 font-bold" title="{{ q.desviaciones }}">NO CONFORME: {{ q.desviaciones }}</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

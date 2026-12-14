@@ -1,0 +1,16 @@
+[Unit]
+Description=ACQUA Nova ERP (Planta Agua 300 LPH - RMT)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pieco
+WorkingDirectory=/home/pieco/App_CP_Hidroservicios
+Environment="PATH=/home/pieco/App_CP_Hidroservicios/.venv_erp/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=/home/pieco/App_CP_Hidroservicios/.venv_erp/bin/uvicorn app:app --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
