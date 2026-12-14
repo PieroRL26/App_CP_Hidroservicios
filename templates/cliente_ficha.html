@@ -30,7 +30,7 @@
   <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
     <div class="text-[11px] text-slate-500">Fidelización Mes Actual</div>
     <div class="text-xl font-bold text-sky-700 tabular-nums">{{ ficha.fidelizacion.bidones_mes }} / {{ ficha.fidelizacion.meta_mensual }}</div>
-    {% if ficha.fidelizacion.aplica_descuento_fin_mes %}<span class="badge badge-warning badge-xs font-bold">🎁 Toca descuento</span>{% endif %}
+    {% if ficha.fidelizacion.aplica_descuento_fin_mes %}<span class="pill pill-amber mt-1">🎁 Toca descuento</span>{% endif %}
   </div>
   <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
     <div class="text-[11px] text-slate-500">Estado Radar</div>
@@ -46,15 +46,41 @@
 <!-- Ajuste manual de frecuencia + WhatsApp Booster -->
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
   <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <h2 class="text-sm font-bold text-slate-900">Datos CRM y Ajuste Manual de Frecuencia</h2>
+    <div class="flex items-center justify-between">
+      <h2 class="text-sm font-bold text-slate-900">Datos CRM, Maps y Frecuencia</h2>
+      <button type="button" onclick="document.getElementById('fc-edit-wrap').classList.toggle('hidden')" class="btn btn-xs btn-outline border-sky-300 text-sky-700">✏️ Editar Datos CRM</button>
+    </div>
     <div class="text-xs text-slate-600 space-y-1">
       <div><strong>Documento:</strong> {{ 'RUC' if cli.doc_tipo=='6' else 'DNI' }} {{ cli.doc_num or '-' }} · <strong>Teléfono:</strong> {{ cli.telefono or '-' }}</div>
-      <div><strong>Dirección:</strong> {{ cli.direccion or '-' }}</div>
+      <div>
+        <strong>Dirección:</strong> {{ cli.direccion or '-' }}
+        {% if cli.maps_url %} · <a href="{{ cli.maps_url }}" target="_blank" class="text-emerald-700 font-semibold hover:underline">🗺️ Abrir en Google Maps</a>{% endif %}
+      </div>
+      {% if cli.comentario %}<div><strong>Comentario:</strong> <span class="italic text-slate-500">{{ cli.comentario }}</span></div>{% endif %}
     </div>
+    <form id="fc-edit-wrap" method="post" action="/clientes/guardar" class="hidden grid grid-cols-2 gap-2 text-xs pt-2 border-t border-slate-100 bg-slate-50 p-2.5 rounded-xl">
+      <input type="hidden" name="cliente_id" value="{{ cli.id }}" />
+      <input type="hidden" name="next_url" value="/clientes/{{ cli.id }}" />
+      <input type="hidden" name="frecuencia_estimada_dias" value="{{ cli.frecuencia_estimada_dias or '' }}" />
+      <input type="hidden" name="meta_mensual" value="{{ cli.meta_mensual or '' }}" />
+      <input type="text" name="nombre" value="{{ cli.nombre }}" required placeholder="Nombre / Razón Social" class="col-span-2 input input-bordered input-xs bg-white" />
+      <select name="doc_tipo" class="select select-bordered select-xs bg-white">
+        <option value="1" {{ 'selected' if cli.doc_tipo=='1' }}>DNI</option>
+        <option value="6" {{ 'selected' if cli.doc_tipo=='6' }}>RUC</option>
+        <option value="0" {{ 'selected' if cli.doc_tipo=='0' }}>Sin doc</option>
+      </select>
+      <input type="text" name="doc_num" value="{{ cli.doc_num or '' }}" placeholder="RUC/DNI" class="input input-bordered input-xs bg-white" />
+      <input type="text" name="telefono" value="{{ cli.telefono or '' }}" placeholder="WhatsApp" class="input input-bordered input-xs bg-white" />
+      <select name="zona" data-catalogo="ZONA" class="select select-bordered select-xs bg-white">{% for z in ZONAS %}<option value="{{ z }}" {{ 'selected' if cli.zona==z }}>{{ z }}</option>{% endfor %}</select>
+      <input type="text" name="direccion" value="{{ cli.direccion or '' }}" placeholder="Dirección" class="col-span-2 input input-bordered input-xs bg-white" />
+      <input type="url" name="maps_url" value="{{ cli.maps_url or '' }}" placeholder="Link Google Maps (opc.)" class="col-span-2 input input-bordered input-xs bg-white" />
+      <input type="text" name="comentario" value="{{ cli.comentario or '' }}" placeholder="Comentario opcional" class="col-span-2 input input-bordered input-xs bg-white" />
+      <button type="submit" class="col-span-2 btn btn-primary btn-xs text-white">Guardar Datos CRM</button>
+    </form>
     <form method="post" action="/clientes/{{ cli.id }}/frecuencia" class="grid grid-cols-3 gap-2 text-xs pt-2 border-t border-slate-100">
       <div>
         <label class="text-[11px] text-slate-500">Zona / Ruta</label>
-        <select name="zona" class="select select-bordered select-xs w-full bg-white">
+        <select name="zona" data-catalogo="ZONA" class="select select-bordered select-xs w-full bg-white">
           {% for z in ZONAS %}<option value="{{ z }}" {{ 'selected' if cli.zona==z }}>{{ z }}</option>{% endfor %}
         </select>
       </div>
@@ -81,7 +107,7 @@
     </div>
     <div class="grid grid-cols-2 gap-2">
       <select id="fc-prod" class="select select-bordered select-xs bg-white">
-        <option value="BID20R">Bidón 20L Recarga</option><option value="BID20C">Bidón 20L Completo</option><option value="AGUA10">Botella 10L</option>
+        {% for cod, pr in PRODUCTOS_ACTIVOS.items() %}<option value="{{ cod }}">{{ pr.nombre }}</option>{% endfor %}
       </select>
       <button type="button" onclick="previewWaFicha()" class="btn btn-outline btn-xs border-emerald-400 text-emerald-700">Generar Mensaje + Monto</button>
     </div>
@@ -102,7 +128,7 @@
           <td>{{ v.fecha }}</td><td class="font-mono text-sky-700">{{ v.comprobante }}</td>
           <td>{% for it in v['items'] %}{{ it.cantidad }}x {{ it.producto }} {% if it.lote %}[{{ it.lote }}]{% endif %} {% endfor %}</td>
           <td class="font-bold">S/ {{ "%.2f"|format(v.total) }}</td>
-          <td><span class="badge badge-xs {{ 'badge-success text-white' if v.estado_pago=='PAGADO' else 'badge-warning' }}">{{ v.estado_pago }}</span></td>
+          <td><span class="pill {{ 'pill-green' if v.estado_pago=='PAGADO' else 'pill-amber' }}">{{ v.estado_pago }}</span></td>
         </tr>
         {% else %}
         <tr><td colspan="5" class="text-center text-slate-400">Sin compras registradas.</td></tr>
@@ -119,7 +145,7 @@
         {% for e in ficha.envases %}
         <tr>
           <td>{{ e.fecha }}</td><td>{{ e.envase }}</td>
-          <td><span class="badge badge-xs {{ 'badge-warning' if e.tipo=='PRESTAMO' else 'badge-success text-white' }}">{{ e.tipo }}</span></td>
+          <td><span class="pill {{ 'pill-amber' if e.tipo=='PRESTAMO' else 'pill-green' }}">{{ e.tipo }}</span></td>
           <td class="font-bold">{{ e.cantidad }}</td><td class="text-slate-500">{{ e.observaciones or '' }}</td>
         </tr>
         {% else %}

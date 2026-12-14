@@ -23,13 +23,14 @@ PERMISOS_MODULO: Dict[str, set] = {
     "ADMIN": {
         "dashboard", "produccion", "inventario", "calidad", "activos",
         "ventas", "clientes", "radar", "logistica", "whatsapp",
-        "compras", "finanzas", "tributario", "configuracion", "documentos",
+        "productos", "comprobantes", "compras", "finanzas", "tributario",
+        "configuracion", "backups", "documentos",
     },
     "OPERADOR": {
-        "dashboard", "produccion", "inventario", "calidad", "activos", "documentos",
+        "dashboard", "produccion", "inventario", "calidad", "activos", "productos", "documentos",
     },
     "VENTAS": {
-        "dashboard", "ventas", "clientes", "radar", "logistica", "whatsapp",
+        "dashboard", "ventas", "clientes", "radar", "logistica", "whatsapp", "productos", "comprobantes",
     },
 }
 

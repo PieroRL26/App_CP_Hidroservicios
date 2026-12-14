@@ -21,11 +21,20 @@ from models import (
 from routers.deps import base_ctx, redir, require_module, templates, to_float
 from services import (
     BusinessError,
+    actualizar_descarga,
+    actualizar_item,
     actualizar_lote,
+    actualizar_micro,
+    actualizar_qc_lectura,
     ajustar_inventario,
+    crear_item,
     crear_lote,
     descartar_lote,
+    eliminar_descarga,
+    eliminar_item,
     eliminar_lote,
+    eliminar_micro,
+    eliminar_qc_lectura,
     flota_disponible,
     liberar_tras_reanalisis,
     lotes_listado,
@@ -236,6 +245,54 @@ def post_ajustar_inventario(
         return redir("/inventario", err=str(e))
 
 
+@router.post("/inventario/item/guardar")
+def post_guardar_item(
+    request: Request,
+    item_id: Optional[str] = Form(None),
+    codigo: str = Form(""),
+    nombre: str = Form(...),
+    tipo: str = Form("ENVASE"),
+    unidad: str = Form("und"),
+    stock_minimo: float = Form(0),
+    cuenta_pcge: str = Form("2611"),
+    stock: float = Form(0),
+    costo_promedio: float = Form(0),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "inventario")
+            if item_id:
+                actualizar_item(conn, int(item_id), {
+                    "nombre": nombre, "tipo": tipo, "unidad": unidad,
+                    "stock_minimo": stock_minimo, "cuenta_pcge": cuenta_pcge,
+                })
+                security.log_audit(conn, user, "inventario", "EDITAR", "item", item_id, f"Editó insumo {nombre}")
+                msg = "Insumo actualizado."
+            else:
+                iid = crear_item(conn, {
+                    "codigo": codigo, "nombre": nombre, "tipo": tipo, "unidad": unidad,
+                    "stock": stock, "costo_promedio": costo_promedio,
+                    "stock_minimo": stock_minimo, "cuenta_pcge": cuenta_pcge,
+                })
+                security.log_audit(conn, user, "inventario", "CREAR", "item", iid, f"Creó insumo {codigo} - {nombre}")
+                msg = f"Insumo {codigo.upper()} creado."
+        return redir("/inventario", msg=msg)
+    except BusinessError as e:
+        return redir("/inventario", err=str(e))
+
+
+@router.post("/inventario/item/{item_id}/eliminar")
+def post_eliminar_item(request: Request, item_id: int):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "inventario")
+            eliminar_item(conn, item_id)
+            security.log_audit(conn, user, "inventario", "ELIMINAR", "item", item_id, f"Eliminó insumo #{item_id}")
+        return redir("/inventario", msg="Insumo eliminado.")
+    except BusinessError as e:
+        return redir("/inventario", err=str(e))
+
+
 # =============================================================================
 # MÓDULO 2: CALIDAD
 # =============================================================================
@@ -367,3 +424,113 @@ def post_descarga(
         return redir("/calidad", msg="Descarga VMA registrada." if ok else "ALERTA: Parámetro de descarga fuera de VMA.")
     except BusinessError as e:
         return redir("/calidad", err=str(e))
+
+
+@router.post("/calidad/lectura/{reading_id}/editar")
+def post_editar_qc_lectura(
+    request: Request, reading_id: int, fecha: str = Form(...), hora: str = Form("10:00"),
+    ph: Optional[str] = Form(None), tds: Optional[str] = Form(None),
+    conductividad: Optional[str] = Form(None), dureza: Optional[str] = Form(None),
+    cloro: Optional[str] = Form(None), ozono: Optional[str] = Form(None),
+    turbiedad: Optional[str] = Form(None), analista: str = Form(""),
+):
+    valores = {
+        "ph": to_float(ph), "tds": to_float(tds), "conductividad": to_float(conductividad),
+        "dureza": to_float(dureza), "cloro": to_float(cloro), "ozono": to_float(ozono),
+        "turbiedad": to_float(turbiedad),
+    }
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "calidad")
+            res = actualizar_qc_lectura(conn, reading_id, fecha, hora, valores, analista)
+            security.log_audit(conn, user, "calidad", "EDITAR", "qc_lectura", reading_id,
+                               f"Editó muestra #{reading_id} -> lote {res['estado_lote']}")
+        if res["conforme"]:
+            return redir("/calidad", msg=f"Lectura actualizada. Estado del lote: {res['estado_lote']}.")
+        return redir("/calidad", err=f"LOTE EN CUARENTENA tras edición: {', '.join(res['desviaciones'])}")
+    except BusinessError as e:
+        return redir("/calidad", err=str(e))
+
+
+@router.post("/calidad/lectura/{reading_id}/eliminar")
+def post_eliminar_qc_lectura(request: Request, reading_id: int):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "calidad")
+            eliminar_qc_lectura(conn, reading_id)
+            security.log_audit(conn, user, "calidad", "ELIMINAR", "qc_lectura", reading_id, f"Eliminó lectura #{reading_id}")
+        return redir("/calidad", msg="Lectura eliminada y estado del lote recalculado.")
+    except BusinessError as e:
+        return redir("/calidad", err=str(e))
+
+
+@router.post("/calidad/micro/{micro_id}/editar")
+def post_editar_micro(
+    request: Request, micro_id: int, lote_id: Optional[str] = Form(None), fecha: str = Form(...),
+    laboratorio: str = Form(""), informe: str = Form(""), acreditado: Optional[str] = Form(None),
+    coliformes_totales: Optional[str] = Form(None), coliformes_termotolerantes: Optional[str] = Form(None),
+    e_coli: Optional[str] = Form(None), pseudomonas: Optional[str] = Form(None),
+    heterotrofos: Optional[str] = Form(None), observaciones: str = Form(""),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "calidad")
+            ok = actualizar_micro(conn, micro_id, {
+                "lote_id": int(lote_id) if lote_id else None, "fecha": fecha,
+                "laboratorio": laboratorio, "informe": informe, "acreditado": bool(acreditado),
+                "coliformes_totales": to_float(coliformes_totales),
+                "coliformes_termotolerantes": to_float(coliformes_termotolerantes),
+                "e_coli": to_float(e_coli), "pseudomonas": to_float(pseudomonas),
+                "heterotrofos": to_float(heterotrofos), "observaciones": observaciones,
+            })
+            security.log_audit(conn, user, "calidad", "EDITAR", "micro", micro_id,
+                               f"Editó ensayo micro #{micro_id} ({'CONFORME' if ok else 'NO CONFORME'})")
+        return redir("/calidad", msg="Ensayo microbiológico actualizado.")
+    except BusinessError as e:
+        return redir("/calidad", err=str(e))
+
+
+@router.post("/calidad/micro/{micro_id}/eliminar")
+def post_eliminar_micro(request: Request, micro_id: int):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "calidad")
+            eliminar_micro(conn, micro_id)
+            security.log_audit(conn, user, "calidad", "ELIMINAR", "micro", micro_id, f"Eliminó ensayo micro #{micro_id}")
+        return redir("/calidad", msg="Ensayo microbiológico eliminado.")
+    except BusinessError as e:
+        return redir("/calidad", err=str(e))
+
+
+@router.post("/calidad/descarga/{log_id}/editar")
+def post_editar_descarga(
+    request: Request, log_id: int, fecha: str = Form(...), lote_id: Optional[str] = Form(None),
+    volumen_m3: Optional[str] = Form(None), destino: str = Form("Alcantarillado SEDAPAL"),
+    ph: Optional[str] = Form(None), temperatura: Optional[str] = Form(None),
+    sst: Optional[str] = Form(None), aceites: Optional[str] = Form(None),
+    dbo: Optional[str] = Form(None), observaciones: str = Form(""),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "calidad")
+            ok = actualizar_descarga(conn, log_id, {
+                "fecha": fecha, "lote_id": int(lote_id) if lote_id else None,
+                "volumen_m3": to_float(volumen_m3), "destino": destino,
+                "ph": to_float(ph), "temperatura": to_float(temperatura),
+                "sst": to_float(sst), "aceites": to_float(aceites), "dbo": to_float(dbo),
+                "observaciones": observaciones,
+            })
+            security.log_audit(conn, user, "calidad", "EDITAR", "descarga_vma", log_id,
+                               f"Editó descarga #{log_id} ({'OK' if ok else 'FUERA VMA'})")
+        return redir("/calidad", msg="Descarga VMA actualizada.")
+    except BusinessError as e:
+        return redir("/calidad", err=str(e))
+
+
+@router.post("/calidad/descarga/{log_id}/eliminar")
+def post_eliminar_descarga(request: Request, log_id: int):
+    with db_session() as conn:
+        user = require_module(request, conn, "calidad")
+        eliminar_descarga(conn, log_id)
+        security.log_audit(conn, user, "calidad", "ELIMINAR", "descarga_vma", log_id, f"Eliminó descarga #{log_id}")
+    return redir("/calidad", msg="Registro de descarga eliminado.")

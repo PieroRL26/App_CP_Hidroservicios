@@ -28,7 +28,7 @@
       <div><strong>Fecha:</strong> {{ hoja.fecha }}</div>
       <div><strong>Chofer:</strong> {{ hoja.chofer }}</div>
       <div><strong>Vehículo:</strong> {{ hoja.vehiculo }}</div>
-      <div><strong>Estado:</strong> <span class="badge badge-sm badge-info text-white">{{ hoja.estado }}</span></div>
+      <div><strong>Estado:</strong> <span class="pill pill-sky">{{ hoja.estado }}</span></div>
     </div>
   </div>
 
@@ -59,7 +59,7 @@
         {% for it in items %}
         <tr class="{{ 'bg-emerald-50/70' if it.entregado else 'hover' }}">
           <td class="font-bold">{{ loop.index }}</td>
-          <td><span class="badge badge-ghost badge-xs">{{ it.zona }}</span></td>
+          <td><span class="pill pill-slate">{{ it.zona }}</span></td>
           <td>
             <div class="font-bold text-slate-900">{{ it.cliente }}</div>
             <div class="text-[11px] text-slate-500">📍 {{ it.direccion or 'Sin dirección' }} · 📱 {{ it.telefono or '-' }}</div>

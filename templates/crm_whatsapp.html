@@ -1,10 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
 
-<!-- Simulador WhatsApp Booster -->
+<!-- Simulador WhatsApp Booster Multi-producto -->
 <section class="bg-white border border-emerald-200 rounded-2xl p-5 shadow-sm space-y-3">
-  <h2 class="text-sm font-bold text-emerald-800">💬 Simulador WhatsApp Booster (Cálculo Automático de Tarifario y Descuento)</h2>
-  <div class="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="text-sm font-bold text-emerald-800">💬 Simulador WhatsApp Booster (Multi-producto + Tarifario + Bonos)</h2>
+    <button type="button" onclick="agregarLineaWB()" class="btn btn-xs btn-outline border-sky-300 text-sky-700">+ Agregar Producto</button>
+  </div>
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
     <div>
       <label class="block text-slate-500 mb-1">Plantilla</label>
       <select id="wb-tpl" class="select select-bordered select-sm w-full bg-white">
@@ -18,16 +21,6 @@
       </select>
     </div>
     <div>
-      <label class="block text-slate-500 mb-1">Producto</label>
-      <select id="wb-prod" class="select select-bordered select-sm w-full bg-white">
-        <option value="BID20R">Bidón 20L Recarga</option><option value="BID20C">Bidón 20L Completo</option><option value="AGUA10">Botella 10L</option>
-      </select>
-    </div>
-    <div>
-      <label class="block text-slate-500 mb-1">Cantidad</label>
-      <input type="number" id="wb-cant" value="5" min="1" class="input input-bordered input-sm w-full bg-white" />
-    </div>
-    <div>
       <label class="block text-slate-500 mb-1">Flyer Promo (opc.)</label>
       <select id="wb-promo" class="select select-bordered select-sm w-full bg-white">
         <option value="">Sin flyer adjunto</option>
@@ -35,12 +28,14 @@
       </select>
     </div>
   </div>
+  <div id="wb-lineas" class="space-y-2"></div>
   <div class="flex flex-wrap items-center gap-3">
     <button type="button" onclick="generarPreviewWB()" class="btn btn-primary btn-sm text-white">Generar Mensaje Personalizado</button>
     <span id="wb-meta" class="text-xs text-slate-600"></span>
+    <span id="wb-bonos" class="hidden pill pill-amber"></span>
     <a id="wb-link" href="#" target="_blank" class="hidden btn btn-success btn-sm text-white ml-auto">Enviar por WhatsApp →</a>
   </div>
-  <textarea id="wb-out" rows="2" class="textarea textarea-bordered w-full bg-slate-50 text-xs" placeholder="Aquí aparecerá el mensaje listo para enviar..."></textarea>
+  <textarea id="wb-out" rows="3" class="textarea textarea-bordered w-full bg-slate-50 text-xs" placeholder="Aquí aparecerá el mensaje listo para enviar..."></textarea>
 </section>
 
 <!-- Gestor de Plantillas + Media Manager /static/promos -->
@@ -64,7 +59,7 @@
       {% for t in plantillas %}
       <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs flex justify-between gap-2">
         <div>
-          <span class="badge badge-xs {{ 'badge-info text-white' if t.categoria=='OFRECER' else ('badge-warning' if t.categoria=='NEGOCIAR' else 'badge-success text-white') }}">{{ t.categoria }}</span>
+          <span class="pill {{ 'pill-sky' if t.categoria=='OFRECER' else ('pill-amber' if t.categoria=='NEGOCIAR' else 'pill-green') }}">{{ t.categoria }}</span>
           <strong class="ml-1">{{ t.nombre }}</strong>
           <p class="text-slate-600 mt-1">{{ t.cuerpo }}</p>
         </div>
@@ -116,25 +111,58 @@
 
 {% block scripts %}
 <script>
+const WB_PRODS = {{ PRODUCTOS_ACTIVOS | tojson }};
+
+function agregarLineaWB(prodDef = 'BID20R', qtyDef = 5) {
+  const wrap = document.getElementById('wb-lineas');
+  const row = document.createElement('div');
+  row.className = 'wb-row grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded-lg border border-slate-200';
+  const opts = Object.entries(WB_PRODS).map(([k, v]) => `<option value="${k}" ${k===prodDef?'selected':''}>${v.nombre}</option>`).join('');
+  row.innerHTML = `
+    <div class="col-span-7"><select class="wb-prod select select-bordered select-xs w-full bg-white">${opts}</select></div>
+    <div class="col-span-3"><input type="number" min="1" value="${qtyDef}" class="wb-cant input input-bordered input-xs w-full bg-white" /></div>
+    <div class="col-span-2 text-right"><button type="button" onclick="if(document.querySelectorAll('.wb-row').length>1) this.closest('.wb-row').remove()" class="btn btn-ghost btn-xs text-red-600">✕</button></div>
+  `;
+  wrap.appendChild(row);
+}
+
 async function generarPreviewWB() {
+  const items = [];
+  document.querySelectorAll('.wb-row').forEach(r => {
+    items.push({
+      producto: r.querySelector('.wb-prod').value,
+      cantidad: parseInt(r.querySelector('.wb-cant').value || '1', 10),
+    });
+  });
+  const first = items[0] || {producto: 'BID20R', cantidad: 1};
   const res = await fetch('/api/whatsapp/preview', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
       template_id: parseInt(document.getElementById('wb-tpl').value, 10),
       cliente_id: parseInt(document.getElementById('wb-cli').value, 10),
-      producto: document.getElementById('wb-prod').value,
-      cantidad: parseInt(document.getElementById('wb-cant').value || '1', 10),
+      producto: first.producto,
+      cantidad: first.cantidad,
+      items,
       promo_url: document.getElementById('wb-promo').value,
     })
   });
   const d = await res.json();
   if (res.ok) {
     document.getElementById('wb-out').value = d.mensaje;
-    document.getElementById('wb-meta').textContent = `Tarifa: S/ ${d.precio_unit.toFixed(2)} (${d.tramo}) · Desc: S/ ${d.descuento.toFixed(2)} · Total: S/ ${d.monto.toFixed(2)}`;
+    document.getElementById('wb-meta').textContent = `Productos: ${items.length} · Desc: S/ ${d.descuento.toFixed(2)} · Total: S/ ${d.monto.toFixed(2)}`;
+    const bonosEl = document.getElementById('wb-bonos');
+    if (d.bonificaciones && d.bonificaciones.length) {
+      bonosEl.textContent = '🎁 Bonos: ' + d.bonificaciones.map(b => `+${b.unidades} ${b.nombre_producto}`).join(', ');
+      bonosEl.classList.remove('hidden');
+    } else {
+      bonosEl.classList.add('hidden');
+    }
     const link = document.getElementById('wb-link');
     if (d.whatsapp_url) { link.href = d.whatsapp_url; link.classList.remove('hidden'); }
     else { link.classList.add('hidden'); }
   }
 }
+
+agregarLineaWB('BID20R', 5);
 </script>
 {% endblock %}

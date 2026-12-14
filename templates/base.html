@@ -11,20 +11,20 @@
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex antialiased">
 
-  <!-- Sidebar Clean UI -->
+  <!-- Sidebar Desplegable y Ocultable -->
   <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 flex flex-col shadow-sm">
     <div class="p-4 border-b border-slate-200 flex items-center justify-between">
       <div class="flex items-center gap-2.5">
         <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-teal-500 flex items-center justify-center text-white font-black text-base shadow-sm">💧</div>
         <div>
           <div class="font-bold text-sm text-slate-900 leading-tight">{{ cfg.nombre_comercial }}</div>
-          <div class="text-[11px] text-sky-600 font-semibold">Planta {{ cfg.capacidad_lph }} LPH · v2.0</div>
+          <div class="text-[11px] text-sky-600 font-semibold">Planta {{ cfg.capacidad_lph }} LPH · v2.1</div>
         </div>
       </div>
-      <button onclick="toggleSidebar()" class="lg:hidden btn btn-ghost btn-xs">✕</button>
+      <button onclick="toggleSidebar()" class="btn btn-ghost btn-xs text-slate-400 hover:text-slate-700" title="Ocultar menú">✕</button>
     </div>
 
-    <nav class="flex-1 overflow-y-auto p-3 space-y-4 text-xs font-medium">
+    <nav class="flex-1 overflow-y-auto p-3 space-y-2 text-xs font-medium">
       {% set grupos = [
         ("Principal", [
           ("dashboard", "/", "📊", "Dashboard KPIs", "dashboard"),
@@ -36,7 +36,9 @@
           ("activos", "/activos", "⚙️", "Equipos y Mant.", "activos"),
         ]),
         ("Comercial y Logística", [
+          ("productos", "/productos", "🏷️", "Productos y Tarifas", "productos"),
           ("ventas", "/ventas", "🧾", "Ventas y Envases", "ventas"),
+          ("comprobantes", "/comprobantes", "🖨️", "Boletas y Cotizaciones", "comprobantes"),
           ("clientes", "/clientes", "👥", "Clientes CRM", "clientes"),
           ("radar", "/radar-reposicion", "📡", "Radar 2.0", "radar"),
           ("logistica", "/logistica", "🚚", "Hoja de Ruta", "logistica"),
@@ -47,8 +49,9 @@
           ("finanzas", "/finanzas", "🏦", "Préstamos, Personal y Docs", "finanzas"),
           ("tributario", "/tributario", "🏛️", "Tributación SUNAT", "tributario"),
         ]),
-        ("Sistema", [
-          ("configuracion", "/configuracion", "🛡️", "Config, Roles y Backups", "configuracion"),
+        ("Sistema y BD", [
+          ("backups", "/backups", "💾", "Gestor Backups BD", "backups"),
+          ("configuracion", "/configuracion", "🛡️", "Config, Roles y Auditoría", "configuracion"),
         ]),
       ] %}
       {% for grupo_nom, links in grupos %}
@@ -59,22 +62,25 @@
           {% endif %}
         {% endfor %}
         {% if visible_links %}
-        <div>
-          <div class="px-2.5 mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ grupo_nom }}</div>
-          <div class="space-y-0.5">
+        <details open class="group border border-slate-100 rounded-xl p-1.5 bg-slate-50/40">
+          <summary class="cursor-pointer list-none flex items-center justify-between px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-800">
+            <span>{{ grupo_nom }}</span>
+            <span class="text-[10px] transition-transform group-open:rotate-180">▾</span>
+          </summary>
+          <div class="space-y-0.5 mt-1">
             {% for key, url, icon, label in visible_links %}
-            <a href="{{ url }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition {{ 'bg-sky-50 text-sky-700 font-semibold border border-sky-200' if nav == key else 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+            <a href="{{ url }}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition {{ 'bg-sky-50 text-sky-700 font-semibold border border-sky-200 shadow-2xs' if nav == key else 'text-slate-600 hover:bg-white hover:text-slate-900' }}">
               <span class="text-sm">{{ icon }}</span>
               <span class="truncate">{{ label }}</span>
             </a>
             {% endfor %}
           </div>
-        </div>
+        </details>
         {% endif %}
       {% endfor %}
     </nav>
 
-    <div class="p-3 border-t border-slate-200 bg-slate-50/70 text-[11px] text-slate-500 space-y-0.5">
+    <div class="p-3 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500 space-y-0.5">
       <div class="font-semibold text-slate-700 truncate">{{ cfg.razon_social }}</div>
       <div>RUC: <span class="text-slate-800 font-mono tabular-nums">{{ cfg.ruc }}</span></div>
       <div class="truncate">DIGESA: {{ cfg.registro_sanitario }}</div>
@@ -82,10 +88,10 @@
   </aside>
 
   <!-- Main -->
-  <div class="flex-1 lg:ml-64 flex flex-col min-w-0">
+  <div id="main-wrap" class="flex-1 lg:ml-64 flex flex-col min-w-0 transition-all duration-200">
     <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xs">
       <div class="flex items-center gap-3">
-        <button onclick="toggleSidebar()" class="lg:hidden btn btn-ghost btn-sm">☰</button>
+        <button onclick="toggleSidebar()" class="btn btn-ghost btn-sm border border-slate-200 bg-white" title="Mostrar / ocultar menú de módulos">☰</button>
         <div>
           <h1 class="text-sm sm:text-base font-bold text-slate-900">{{ title }}</h1>
           <p class="text-[11px] text-slate-500 hidden sm:block">{{ cfg.direccion }} · Régimen MYPE Tributario</p>
@@ -102,19 +108,19 @@
         </a>
         {% endif %}
 
-        <button id="alerts-btn" onclick="toggleAlerts()" class="btn btn-ghost btn-xs border border-slate-200 bg-white">
+        <button id="alerts-btn" onclick="toggleAlerts()" class="btn btn-ghost btn-xs border border-slate-200 bg-white gap-1">
           <span>🔔 Alertas</span>
           {% if alertas|length > 0 %}
-          <span class="badge badge-error badge-xs text-white font-bold">{{ alertas|length }}</span>
+          <span class="pill pill-red">{{ alertas|length }}</span>
           {% else %}
-          <span class="badge badge-success badge-xs text-white font-bold">0</span>
+          <span class="pill pill-green">0</span>
           {% endif %}
         </button>
 
         <div class="dropdown dropdown-end">
           <label tabindex="0" class="btn btn-ghost btn-xs border border-slate-200 bg-slate-50 gap-1.5">
             <span class="font-semibold text-slate-700">{{ user.usuario }}</span>
-            <span class="badge badge-info badge-outline badge-xs">{{ user.rol }}</span>
+            <span class="pill pill-sky">{{ user.rol }}</span>
           </label>
           <ul tabindex="0" class="dropdown-content menu p-2 shadow-lg bg-white border border-slate-200 rounded-box w-48 text-xs z-50">
             <li class="menu-title text-[10px]">{{ user.nombre }}</li>
@@ -157,6 +163,20 @@
       {% block content %}{% endblock %}
     </main>
   </div>
+
+  <!-- Modal Global: Agregar nuevo valor a menú desplegable -->
+  <dialog id="modal-catalogo-nuevo" class="modal">
+    <div class="modal-box bg-white max-w-sm">
+      <h3 class="font-bold text-sm text-slate-900 mb-2">Agregar opción en <span id="cat-modal-tipo" class="text-sky-700"></span></h3>
+      <form onsubmit="guardarCatalogoNuevo(event)" class="space-y-3 text-xs">
+        <input type="text" id="cat-modal-valor" required placeholder="Escribe el nuevo nombre..." class="input input-bordered input-sm w-full bg-white" />
+        <div class="modal-action">
+          <button type="button" onclick="cancelarCatalogoNuevo()" class="btn btn-ghost btn-sm">Cancelar</button>
+          <button type="submit" class="btn btn-primary btn-sm">Guardar y Seleccionar</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
 
   <script src="/static/app.js"></script>
   {% block scripts %}{% endblock %}

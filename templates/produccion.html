@@ -33,7 +33,7 @@
       <div><label class="block text-slate-500 mb-1">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
       <div><label class="block text-slate-500 mb-1">Hora Inicio</label><input type="time" name="hora_inicio" value="08:00" required class="input input-bordered input-sm w-full bg-white" /></div>
       <div><label class="block text-slate-500 mb-1">Hora Fin</label><input type="time" name="hora_fin" value="12:00" required class="input input-bordered input-sm w-full bg-white" /></div>
-      <div><label class="block text-slate-500 mb-1">Turno</label><select name="turno" class="select select-bordered select-sm w-full bg-white">{% for t in TURNOS %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></div>
+      <div><label class="block text-slate-500 mb-1">Turno</label><select name="turno" data-catalogo="TURNO" data-catalogo-label="Turnos" class="select select-bordered select-sm w-full bg-white">{% for t in TURNOS %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></div>
       <div><label class="block text-slate-500 mb-1">Operador</label><input type="text" name="operador" value="Carlos Mendoza" required class="input input-bordered input-sm w-full bg-white" /></div>
       <div><label class="block text-slate-500 mb-1">Agua Cruda (L)</label><input type="number" step="0.1" name="agua_cruda_l" value="1800" required class="input input-bordered input-sm w-full bg-white" /></div>
       <div><label class="block text-slate-500 mb-1">Permeado OI (L)</label><input type="number" step="0.1" name="permeado_l" value="1150" required class="input input-bordered input-sm w-full bg-white" /></div>
@@ -114,10 +114,10 @@
         </td>
         <td class="tabular-nums">S/ {{ "%.2f"|format(l.costo_materiales) }}</td>
         <td>
-          {% if l.estado == 'LIBERADO' %}<span class="badge badge-success badge-sm text-white">✅ LIBERADO</span>
-          {% elif l.estado == 'CUARENTENA' %}<span class="badge badge-error badge-sm text-white">🔴 CUARENTENA</span>
-          {% elif l.estado == 'DESCARTADO' %}<span class="badge badge-ghost badge-sm">DESCARTADO</span>
-          {% else %}<span class="badge badge-warning badge-sm">⏳ EN ANÁLISIS</span>{% endif %}
+          {% if l.estado == 'LIBERADO' %}<span class="pill pill-green">✅ LIBERADO</span>
+          {% elif l.estado == 'CUARENTENA' %}<span class="pill pill-red">🔴 CUARENTENA</span>
+          {% elif l.estado == 'DESCARTADO' %}<span class="pill pill-slate">DESCARTADO</span>
+          {% else %}<span class="pill pill-amber">⏳ EN ANÁLISIS</span>{% endif %}
         </td>
         <td class="space-x-1 whitespace-nowrap">
           <a href="/lote/{{ l.id }}/rotulo" target="_blank" class="btn btn-xs btn-outline">🏷️ Rótulo</a>

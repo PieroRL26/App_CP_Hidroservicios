@@ -1,6 +1,57 @@
-/* styles.css - Clean UI + DaisyUI e Impresión para ACQUA Nova ERP v2.0 */
+/* styles.css - Clean UI Corporativa Blanca + Pills Sin Recortes + Impresión */
+:root {
+  --p: 0.588 0.158 241.966;
+  --s: 0.511 0.096 186.391;
+}
+
+.btn-primary {
+  background-color: #0284c7 !important;
+  border-color: #0284c7 !important;
+  color: #ffffff !important;
+}
+.btn-primary:hover {
+  background-color: #0369a1 !important;
+  border-color: #0369a1 !important;
+}
+
+.btn-secondary {
+  background-color: #0f766e !important;
+  border-color: #0f766e !important;
+  color: #ffffff !important;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+  padding: 0.25rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  border-width: 1px;
+  border-style: solid;
+}
+.pill-red    { background-color: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.pill-green  { background-color: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.pill-amber  { background-color: #fffbeb; border-color: #fde68a; color: #b45309; }
+.pill-sky    { background-color: #f0f9ff; border-color: #bae6fd; color: #0369a1; }
+.pill-slate  { background-color: #f8fafc; border-color: #cbd5e1; color: #475569; }
+.pill-purple { background-color: #faf5ff; border-color: #e9d5ff; color: #6d28d9; }
+
 @layer utilities {
   .tabular-nums { font-variant-numeric: tabular-nums; }
+}
+
+/* Sidebar ocultable en escritorio y móvil */
+@media (min-width: 1024px) {
+  body.sidebar-collapsed #sidebar {
+    transform: translateX(-100%) !important;
+  }
+  body.sidebar-collapsed #main-wrap {
+    margin-left: 0 !important;
+  }
 }
 
 ::-webkit-scrollbar { width: 7px; height: 7px; }
@@ -10,6 +61,7 @@
 
 @media print {
   aside, header, .no-print { display: none !important; }
+  #main-wrap { margin: 0 !important; }
   main { margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
   .print-card { border: 1.5px solid #1e293b !important; box-shadow: none !important; color: #000 !important; background: #fff !important; }
 }

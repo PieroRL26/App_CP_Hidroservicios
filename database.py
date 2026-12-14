@@ -13,7 +13,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterator, List
+from typing import Any, Dict, Iterator, List, Optional
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("ERP_DB_PATH", BASE_DIR / "erp_acqua.db"))
@@ -43,7 +43,27 @@ CREATE TABLE IF NOT EXISTS tarifas (
     producto TEXT NOT NULL,
     min_qty INTEGER NOT NULL,
     max_qty INTEGER,
-    precio REAL NOT NULL
+    precio REAL NOT NULL,
+    bonificacion_unidades INTEGER DEFAULT 0,
+    bonificacion_producto TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS productos (
+    codigo TEXT PRIMARY KEY,
+    nombre TEXT NOT NULL,
+    litros REAL DEFAULT 0,
+    producible INTEGER DEFAULT 0,
+    cuenta_bidones INTEGER DEFAULT 0,
+    requiere_lote INTEGER DEFAULT 0,
+    activo INTEGER DEFAULT 1,
+    orden INTEGER DEFAULT 99
+);
+
+CREATE TABLE IF NOT EXISTS catalogos_extra (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo TEXT NOT NULL,
+    valor TEXT NOT NULL,
+    UNIQUE(tipo, valor)
 );
 
 -- ============ MÓDULO 1: INVENTARIO DE INSUMOS / ENVASES DE CONSUMO ============
@@ -412,6 +432,33 @@ CREATE TABLE IF NOT EXISTS documentos_digitales (
     subido_por TEXT
 );
 
+CREATE TABLE IF NOT EXISTS cotizaciones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT UNIQUE NOT NULL,
+    fecha TEXT NOT NULL,
+    vigencia_dias INTEGER DEFAULT 7,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+    base REAL NOT NULL,
+    igv REAL NOT NULL,
+    total REAL NOT NULL,
+    descuento_monto REAL DEFAULT 0,
+    estado TEXT DEFAULT 'EMITIDA',
+    observaciones TEXT,
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS cotizacion_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cotizacion_id INTEGER NOT NULL REFERENCES cotizaciones(id) ON DELETE CASCADE,
+    producto TEXT NOT NULL,
+    cantidad INTEGER NOT NULL,
+    precio_lista REAL,
+    precio_unit REAL,
+    subtotal REAL,
+    bonificacion_unidades INTEGER DEFAULT 0,
+    bonificacion_producto TEXT DEFAULT ''
+);
+
 CREATE INDEX IF NOT EXISTS ix_ventas_fecha ON ventas(fecha);
 CREATE INDEX IF NOT EXISTS ix_ventas_cliente ON ventas(cliente_id);
 CREATE INDEX IF NOT EXISTS ix_compras_fecha ON compras(fecha);
@@ -439,6 +486,17 @@ CONFIG_DEFAULT: Dict[str, str] = {
     "serie_factura": "F001",
     "serie_boleta": "B001",
     "auth_requerida": "0",
+    "backup_auto_activo": "1",
+    "backup_auto_horas": "24",
+    "backup_ultimo_auto": "",
+    "doc_formato": "A4",
+    "doc_color": "#0f2942",
+    "doc_subtitulo": "Agua de Mesa Purificada por Ósmosis Inversa · 300 LPH",
+    "doc_cuentas_pago": "BCP Soles · Yape/Plin: 987 654 321",
+    "doc_pie_pagina": "Gracias por su preferencia. Conserve el envase en un lugar fresco y alejado del sol.",
+    "doc_terminos_cot": "Validez: 7 días calendario. Precios incluyen IGV (18%).",
+    "doc_mostrar_lotes": "1",
+    "doc_mostrar_bonos": "1",
 }
 
 
@@ -464,8 +522,22 @@ def db_session(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _ensure_migrations(conn: sqlite3.Connection) -> None:
+    def add_col(table: str, col: str, ddl: str) -> None:
+        cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if col not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+    add_col("clientes", "maps_url", "TEXT DEFAULT ''")
+    add_col("clientes", "comentario", "TEXT DEFAULT ''")
+    add_col("tarifas", "bonificacion_unidades", "INTEGER DEFAULT 0")
+    add_col("tarifas", "bonificacion_producto", "TEXT DEFAULT ''")
+    add_col("venta_items", "bonificacion_unidades", "INTEGER DEFAULT 0")
+    add_col("venta_items", "bonificacion_producto", "TEXT DEFAULT ''")
+
+
 def init_db(db_path: Path | None = None) -> None:
-    from models import ITEMS_DEFAULT, TARIFAS_DEFAULT
+    from models import ITEMS_DEFAULT, PRODUCTOS, TARIFAS_DEFAULT
     import security
 
     for d in (PROMOS_DIR, DOCS_DIR, BACKUPS_DIR, Path(db_path or DB_PATH).parent):
@@ -473,16 +545,96 @@ def init_db(db_path: Path | None = None) -> None:
 
     with db_session(db_path) as conn:
         conn.executescript(SCHEMA)
+        _ensure_migrations(conn)
         for k, v in CONFIG_DEFAULT.items():
             conn.execute("INSERT OR IGNORE INTO config(clave, valor) VALUES (?, ?)", (k, v))
+        if conn.execute("SELECT COUNT(*) FROM productos").fetchone()[0] == 0:
+            for cod, p in PRODUCTOS.items():
+                conn.execute(
+                    "INSERT OR IGNORE INTO productos(codigo,nombre,litros,producible,cuenta_bidones,requiere_lote,activo,orden) "
+                    "VALUES (?,?,?,?,?,?,1,?)",
+                    (cod, p["nombre"], p["litros"], int(p["producible"]), int(p["cuenta_bidones"]),
+                     int(p["requiere_lote"]), p["orden"]),
+                )
         if conn.execute("SELECT COUNT(*) FROM tarifas").fetchone()[0] == 0:
-            conn.executemany("INSERT INTO tarifas(producto, min_qty, max_qty, precio) VALUES (?,?,?,?)",
-                             TARIFAS_DEFAULT)
+            conn.executemany(
+                "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
+                "VALUES (?,?,?,?,?,?)",
+                TARIFAS_DEFAULT,
+            )
         for codigo, nombre, tipo, unidad, minimo, cuenta in ITEMS_DEFAULT:
             conn.execute(
                 "INSERT OR IGNORE INTO items(codigo, nombre, tipo, unidad, stock_minimo, cuenta_pcge) "
                 "VALUES (?,?,?,?,?,?)", (codigo, nombre, tipo, unidad, minimo, cuenta))
         security.ensure_default_users(conn)
+
+
+def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:
+    bdir = Path(backups_dir or BACKUPS_DIR)
+    safe = Path(filename).name
+    target = bdir / safe
+    if target.exists() and target.is_file():
+        target.unlink()
+
+
+def verificar_auto_backup(db_path: Path | None = None, backups_dir: Path | None = None) -> Optional[Path]:
+    target = Path(db_path or DB_PATH)
+    if not target.exists():
+        return None
+    with db_session(target) as conn:
+        cfg = get_config(conn)
+        if cfg.get("backup_auto_activo") != "1":
+            return None
+        horas = max(1.0, cfg_float(cfg, "backup_auto_horas") or 24.0)
+        ultimo = cfg.get("backup_ultimo_auto") or ""
+        ahora = datetime.now()
+        if ultimo:
+            try:
+                prev = datetime.strptime(ultimo[:19], "%Y-%m-%d %H:%M:%S")
+                if (ahora - prev).total_seconds() < horas * 3600:
+                    return None
+            except ValueError:
+                pass
+        dst = crear_backup("auto", target, backups_dir)
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_ultimo_auto', ?)",
+                     (ahora.strftime("%Y-%m-%d %H:%M:%S"),))
+        return dst
+
+
+def reiniciar_datos_operativos(modo: str, db_path: Path | None = None, backups_dir: Path | None = None) -> Path:
+    """
+    Modos:
+      * DEMO        : restablece la BD con los datos de ejemplo de seed.py
+      * SOLO_PLANTA : borra operaciones y gastos corrientes, conservando planta/activos, config, usuarios, productos y tarifas
+      * DATOS_REALES: igual que SOLO_PLANTA pero también limpia clientes y capital demo para iniciar operación real
+    """
+    import seed
+    target = Path(db_path or DB_PATH)
+    pre = crear_backup(f"pre_{modo.lower()}", target, backups_dir)
+    if modo == "DEMO":
+        seed.seed_data(db_path=target, reset=True)
+        return pre
+    if modo not in ("SOLO_PLANTA", "DATOS_REALES"):
+        raise ValueError("Modo de reinicio inválido.")
+    with db_session(target) as conn:
+        for tbl in (
+            "venta_items", "cobros", "envases_mov", "ventas",
+            "cotizacion_items", "cotizaciones",
+            "hoja_ruta_items", "hojas_ruta",
+            "qc_lecturas", "micro_analisis", "descargas", "lavados",
+            "movimientos_inv", "lote_lineas", "lotes",
+            "prestamo_cuotas", "prestamos",
+            "planilla_pagos", "documentos_digitales",
+            "mant_registros",
+        ):
+            conn.execute(f"DELETE FROM {tbl}")
+        conn.execute("DELETE FROM compras WHERE grupo != 'ACTIVO'")
+        conn.execute("UPDATE items SET stock=0, costo_promedio=0")
+        conn.execute("UPDATE activos SET horas_operacion=0")
+        if modo == "DATOS_REALES":
+            conn.execute("DELETE FROM clientes")
+            conn.execute("DELETE FROM capital")
+    return pre
 
 
 def crear_backup(label: str = "manual", db_path: Path | None = None, backups_dir: Path | None = None) -> Path:

@@ -19,7 +19,7 @@
           <td class="font-bold">{{ h.paradas }}</td>
           <td>{{ h.total_bid20 }} bid. 20L · {{ h.total_a10 }} bot. 10L</td>
           <td class="tabular-nums font-semibold">S/ {{ "%.2f"|format(h.monto_estimado) }}</td>
-          <td><span class="badge badge-xs {{ 'badge-success text-white' if h.estado=='COMPLETADA' else ('badge-warning' if h.estado=='EN_RUTA' else 'badge-info text-white') }}">{{ h.estado }}</span></td>
+          <td><span class="pill {{ 'pill-green' if h.estado=='COMPLETADA' else ('pill-amber' if h.estado=='EN_RUTA' else 'pill-sky') }}">{{ h.estado }}</span></td>
           <td><a href="/logistica/hoja-ruta/{{ h.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver / Imprimir</a></td>
         </tr>
         {% else %}

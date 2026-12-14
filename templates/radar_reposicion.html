@@ -83,7 +83,7 @@
             <a href="/clientes/{{ c.cliente_id }}" class="font-bold text-slate-900 hover:text-sky-700">{{ c.nombre }}</a>
             <div class="text-[11px] text-slate-500">📱 {{ c.telefono or 'Sin teléfono' }}</div>
           </td>
-          <td><span class="badge badge-ghost badge-sm font-semibold">{{ c.zona }}</span></td>
+          <td><span class="pill pill-slate">{{ c.zona }}</span></td>
           <td class="tabular-nums">
             <div>{{ c.ultimo_pedido_fecha }}</div>
             <div class="text-[11px] text-slate-500">{{ c.ultimo_pedido_cantidad }} bidón(es)</div>
@@ -95,16 +95,16 @@
           <td>
             <div class="font-semibold tabular-nums">{{ c.bidones_mes }} / {{ c.meta_mensual }} bid.</div>
             {% if c.aplica_descuento_fin_mes %}
-            <span class="badge badge-warning badge-xs font-bold mt-0.5">🎁 Toca descuento</span>
+            <span class="pill pill-amber mt-0.5">🎁 Toca descuento</span>
             {% elif c.ya_uso_descuento %}
-            <span class="badge badge-ghost badge-xs mt-0.5">Usado</span>
+            <span class="pill pill-slate mt-0.5">Usado</span>
             {% endif %}
           </td>
           <td class="font-mono tabular-nums">{{ c.fecha_estimada_agotamiento }}</td>
           <td>
-            {% if c.semaforo == 'ROJO' %}<span class="badge badge-error badge-sm text-white font-bold">🔴 {{ c.dias_restantes }} d</span>
-            {% elif c.semaforo == 'AMBAR' %}<span class="badge badge-warning badge-sm font-bold">🟡 {{ c.dias_restantes }} d</span>
-            {% else %}<span class="badge badge-success badge-sm text-white font-bold">🟢 {{ c.dias_restantes }} d</span>{% endif %}
+            {% if c.semaforo == 'ROJO' %}<span class="pill pill-red">🔴 {{ c.dias_restantes }} d</span>
+            {% elif c.semaforo == 'AMBAR' %}<span class="pill pill-amber">🟡 {{ c.dias_restantes }} d</span>
+            {% else %}<span class="pill pill-green">🟢 {{ c.dias_restantes }} d</span>{% endif %}
           </td>
           <td class="whitespace-nowrap">
             <div class="flex gap-1">

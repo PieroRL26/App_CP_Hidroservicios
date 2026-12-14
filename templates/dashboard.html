@@ -34,9 +34,9 @@
   <div class="xl:col-span-2 bg-gradient-to-r from-sky-50 via-white to-teal-50 border border-sky-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
     <div class="flex flex-wrap items-center gap-2.5 text-xs">
       <span class="font-bold text-sky-900 text-sm">📡 Radar de Reposición Hoy:</span>
-      <span class="badge badge-error text-white font-semibold py-2.5">🔴 {{ radar_resumen.clientes_rojo }} Críticos</span>
-      <span class="badge badge-warning font-semibold py-2.5">🟡 {{ radar_resumen.clientes_ambar }} Próximos</span>
-      <span class="badge badge-outline border-amber-500 text-amber-700 font-semibold py-2.5">🎁 {{ radar_resumen.clientes_con_descuento }} Desc. Mes</span>
+      <span class="pill pill-red">🔴 {{ radar_resumen.clientes_rojo }} Críticos</span>
+      <span class="pill pill-amber">🟡 {{ radar_resumen.clientes_ambar }} Próximos</span>
+      <span class="pill pill-amber">🎁 {{ radar_resumen.clientes_con_descuento }} Desc. Mes</span>
       <span class="text-slate-600">Semana: <strong>{{ radar_resumen.bidones_proyectados_semana }} bid.</strong></span>
     </div>
     <div class="flex gap-2">

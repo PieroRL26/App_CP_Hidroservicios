@@ -20,17 +20,17 @@
       <tr class="{{ 'bg-red-50' if l.estado == 'CUARENTENA' else 'hover' }}">
         <td><div class="font-bold text-sky-700">{{ l.codigo }}</div><div class="text-[10px] text-slate-400">{{ l.fecha }}</div></td>
         <td>
-          {% if l.estado == 'LIBERADO' %}<span class="badge badge-success badge-sm text-white">✅ LIBERADO</span>
-          {% elif l.estado == 'CUARENTENA' %}<span class="badge badge-error badge-sm text-white">🔴 CUARENTENA</span><div class="text-[10px] text-red-700 mt-1 max-w-xs">{{ l.motivo_bloqueo }}</div>
-          {% elif l.estado == 'DESCARTADO' %}<span class="badge badge-ghost badge-sm">DESCARTADO</span>
-          {% else %}<span class="badge badge-warning badge-sm">⏳ EN ANÁLISIS</span>{% endif %}
+          {% if l.estado == 'LIBERADO' %}<span class="pill pill-green">✅ LIBERADO</span>
+          {% elif l.estado == 'CUARENTENA' %}<span class="pill pill-red">🔴 CUARENTENA</span><div class="text-[10px] text-red-700 mt-1 max-w-xs">{{ l.motivo_bloqueo }}</div>
+          {% elif l.estado == 'DESCARTADO' %}<span class="pill pill-slate">DESCARTADO</span>
+          {% else %}<span class="pill pill-amber">⏳ EN ANÁLISIS</span>{% endif %}
         </td>
         {% for pk in PUNTOS_MUESTREO.keys() %}
         {% set q = pts.get(pk) %}
         <td>
           {% if not q %}<span class="text-slate-400">—</span>
-          {% elif q.conforme %}<span class="text-emerald-600 font-bold">OK</span>
-          {% else %}<span class="text-red-600 font-bold" title="{{ q.desviaciones }}">NO OK</span>{% endif %}
+          {% elif q.conforme %}<span class="text-emerald-700 font-bold">OK</span>
+          {% else %}<span class="text-red-700 font-bold" title="{{ q.desviaciones }}">NO OK</span>{% endif %}
         </td>
         {% endfor %}
         <td>
@@ -57,6 +57,7 @@
   </table>
 </section>
 
+<!-- Formularios de Registro -->
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
   <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
     <h3 class="text-sm font-bold text-sky-700">Registrar Análisis Fisicoquímico</h3>
@@ -81,7 +82,7 @@
         <div><label class="text-[10px] text-slate-500">Turbiedad NTU (&lt;1)</label><input type="number" step="0.01" name="turbiedad" class="input input-bordered input-xs w-full bg-white" /></div>
         <div><label class="text-[10px] text-slate-500">Analista</label><input type="text" name="analista" value="Ing. Lucía Quispe" class="input input-bordered input-xs w-full bg-white" /></div>
       </div>
-      <button type="submit" class="btn btn-primary btn-sm w-full text-white">Evaluar y Guardar Lectura</button>
+      <button type="submit" class="btn btn-primary btn-sm w-full">Evaluar y Guardar Lectura</button>
     </form>
   </section>
 
@@ -136,10 +137,11 @@
   </section>
 </div>
 
+<!-- Tabla Lecturas Fisicoquímicas con Editar / Eliminar -->
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
   <h3 class="text-sm font-bold text-slate-900 mb-3">Últimas Lecturas Fisicoquímicas</h3>
   <table class="table table-xs w-full">
-    <thead><tr class="text-slate-500"><th>Lote</th><th>Punto</th><th>Fecha</th><th>pH</th><th>TDS</th><th>Cond.</th><th>Dureza</th><th>Cloro</th><th>Ozono</th><th>Turb.</th><th>Resultado</th></tr></thead>
+    <thead><tr class="text-slate-500"><th>Lote</th><th>Punto</th><th>Fecha</th><th>pH</th><th>TDS</th><th>Cond.</th><th>Dureza</th><th>Cloro</th><th>Ozono</th><th>Turb.</th><th>Resultado</th><th>Acciones</th></tr></thead>
     <tbody>
       {% for q in lecturas[:25] %}
       <tr class="hover">
@@ -150,10 +152,179 @@
         <td>{{ q.conductividad if q.conductividad is not none else '-' }}</td><td>{{ q.dureza if q.dureza is not none else '-' }}</td>
         <td>{{ q.cloro if q.cloro is not none else '-' }}</td><td>{{ q.ozono if q.ozono is not none else '-' }}</td>
         <td>{{ q.turbiedad if q.turbiedad is not none else '-' }}</td>
-        <td>{% if q.conforme %}<span class="text-emerald-600 font-bold">CONFORME</span>{% else %}<span class="text-red-600 font-bold">NO CONFORME: {{ q.desviaciones }}</span>{% endif %}</td>
+        <td>{% if q.conforme %}<span class="pill pill-green">CONFORME</span>{% else %}<span class="pill pill-red" title="{{ q.desviaciones }}">NO CONFORME</span>{% endif %}</td>
+        <td class="whitespace-nowrap space-x-1">
+          <button type="button" onclick='editarQC({{ q|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+          <form method="post" action="/calidad/lectura/{{ q.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar lectura? Se recalculará el estado del lote.')">
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+          </form>
+        </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 </section>
+
+<!-- Tablas Microbiológicos y Descargas con Editar / Eliminar -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+    <h3 class="text-sm font-bold text-slate-900 mb-2">Ensayos Microbiológicos</h3>
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Fecha</th><th>Lote</th><th>Laboratorio / Inf.</th><th>Resultado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for m in micros %}
+        <tr>
+          <td>{{ m.fecha }}</td><td>{{ m.codigo or 'General' }}</td>
+          <td>{{ m.laboratorio }} ({{ m.informe or '-' }})</td>
+          <td>{% if m.conforme %}<span class="pill pill-green">CONFORME</span>{% else %}<span class="pill pill-red">NO CONFORME</span>{% endif %}</td>
+          <td class="whitespace-nowrap space-x-1">
+            <button type="button" onclick='editarMicro({{ m|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+            <form method="post" action="/calidad/micro/{{ m.id }}/eliminar" class="inline"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+    <h3 class="text-sm font-bold text-slate-900 mb-2">Descargas y Rechazos OI (VMA)</h3>
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Fecha</th><th>Lote</th><th>Vol (m³) / pH</th><th>Resultado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for d in descargas %}
+        <tr>
+          <td>{{ d.fecha }}</td><td>{{ d.codigo or '-' }}</td>
+          <td>{{ d.volumen_m3 or '-' }} m³ · pH {{ d.ph or '-' }}</td>
+          <td>{% if d.conforme %}<span class="pill pill-green">VMA OK</span>{% else %}<span class="pill pill-red">FUERA VMA</span>{% endif %}</td>
+          <td class="whitespace-nowrap space-x-1">
+            <button type="button" onclick='editarDescarga({{ d|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+            <form method="post" action="/calidad/descarga/{{ d.id }}/eliminar" class="inline"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<!-- Modales Edición Calidad -->
+<dialog id="modal-edit-qc" class="modal">
+  <div class="modal-box bg-white">
+    <h3 class="font-bold text-sm mb-3">Editar Lectura Fisicoquímica</h3>
+    <form id="eqc-form" method="post" class="space-y-2 text-xs">
+      <div class="grid grid-cols-2 gap-2">
+        <div><label>Fecha</label><input type="date" name="fecha" id="eqc-fec" required class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Hora</label><input type="time" name="hora" id="eqc-hor" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>pH</label><input type="number" step="0.01" name="ph" id="eqc-ph" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>TDS (ppm)</label><input type="number" step="0.1" name="tds" id="eqc-tds" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Conductividad</label><input type="number" step="0.1" name="conductividad" id="eqc-con" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Dureza</label><input type="number" step="0.1" name="dureza" id="eqc-dur" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Cloro</label><input type="number" step="0.01" name="cloro" id="eqc-clo" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Ozono</label><input type="number" step="0.01" name="ozono" id="eqc-ozo" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Turbiedad</label><input type="number" step="0.01" name="turbiedad" id="eqc-tur" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Analista</label><input type="text" name="analista" id="eqc-ana" class="input input-bordered input-xs w-full bg-white" /></div>
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-edit-qc')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm">Guardar y Re-evaluar</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="modal-edit-micro" class="modal">
+  <div class="modal-box bg-white">
+    <h3 class="font-bold text-sm mb-3">Editar Ensayo Microbiológico</h3>
+    <form id="em-form" method="post" class="space-y-2 text-xs">
+      <div class="grid grid-cols-2 gap-2">
+        <input type="date" name="fecha" id="em-fec" required class="input input-bordered input-xs bg-white" />
+        <select name="lote_id" id="em-lot" class="select select-bordered select-xs bg-white"><option value="">General</option>{% for l in lotes %}<option value="{{ l.id }}">{{ l.codigo }}</option>{% endfor %}</select>
+        <input type="text" name="laboratorio" id="em-lab" placeholder="Laboratorio" class="input input-bordered input-xs bg-white" />
+        <input type="text" name="informe" id="em-inf" placeholder="Informe" class="input input-bordered input-xs bg-white" />
+        <div><label>Colif. Tot.</label><input type="number" step="0.1" name="coliformes_totales" id="em-ct" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Termotol.</label><input type="number" step="0.1" name="coliformes_termotolerantes" id="em-ctt" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>E. coli</label><input type="number" step="0.1" name="e_coli" id="em-ec" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Pseudomonas</label><input type="number" step="0.1" name="pseudomonas" id="em-ps" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Heterótrofos</label><input type="number" step="1" name="heterotrofos" id="em-he" class="input input-bordered input-xs w-full bg-white" /></div>
+        <label class="flex items-center gap-1"><input type="checkbox" name="acreditado" id="em-ac" class="checkbox checkbox-xs" /> Acreditado</label>
+      </div>
+      <input type="text" name="observaciones" id="em-obs" placeholder="Observaciones" class="input input-bordered input-xs w-full bg-white" />
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-edit-micro')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm">Actualizar Ensayo</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="modal-edit-descarga" class="modal">
+  <div class="modal-box bg-white">
+    <h3 class="font-bold text-sm mb-3">Editar Descarga VMA</h3>
+    <form id="ed-form" method="post" class="space-y-2 text-xs">
+      <div class="grid grid-cols-2 gap-2">
+        <input type="date" name="fecha" id="ed-fec" required class="input input-bordered input-xs bg-white" />
+        <select name="lote_id" id="ed-lot" class="select select-bordered select-xs bg-white"><option value="">--</option>{% for l in lotes %}<option value="{{ l.id }}">{{ l.codigo }}</option>{% endfor %}</select>
+        <div><label>Volumen m³</label><input type="number" step="0.01" name="volumen_m3" id="ed-vol" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Destino</label><input type="text" name="destino" id="ed-des" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>pH</label><input type="number" step="0.1" name="ph" id="ed-ph" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>Temp. °C</label><input type="number" step="0.1" name="temperatura" id="ed-tem" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>SST</label><input type="number" step="1" name="sst" id="ed-sst" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label>DBO</label><input type="number" step="1" name="dbo" id="ed-dbo" class="input input-bordered input-xs w-full bg-white" /></div>
+      </div>
+      <input type="text" name="observaciones" id="ed-obs" class="input input-bordered input-xs w-full bg-white" />
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-edit-descarga')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm">Actualizar Descarga</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function editarQC(q) {
+  document.getElementById('eqc-form').action = `/calidad/lectura/${q.id}/editar`;
+  document.getElementById('eqc-fec').value = q.fecha || '';
+  document.getElementById('eqc-hor').value = q.hora || '10:00';
+  document.getElementById('eqc-ph').value = q.ph ?? '';
+  document.getElementById('eqc-tds').value = q.tds ?? '';
+  document.getElementById('eqc-con').value = q.conductividad ?? '';
+  document.getElementById('eqc-dur').value = q.dureza ?? '';
+  document.getElementById('eqc-clo').value = q.cloro ?? '';
+  document.getElementById('eqc-ozo').value = q.ozono ?? '';
+  document.getElementById('eqc-tur').value = q.turbiedad ?? '';
+  document.getElementById('eqc-ana').value = q.analista || '';
+  openModal('modal-edit-qc');
+}
+function editarMicro(m) {
+  document.getElementById('em-form').action = `/calidad/micro/${m.id}/editar`;
+  document.getElementById('em-fec').value = m.fecha || '';
+  document.getElementById('em-lot').value = m.lote_id || '';
+  document.getElementById('em-lab').value = m.laboratorio || '';
+  document.getElementById('em-inf').value = m.informe || '';
+  document.getElementById('em-ct').value = m.coliformes_totales ?? '';
+  document.getElementById('em-ctt').value = m.coliformes_termotolerantes ?? '';
+  document.getElementById('em-ec').value = m.e_coli ?? '';
+  document.getElementById('em-ps').value = m.pseudomonas ?? '';
+  document.getElementById('em-he').value = m.heterotrofos ?? '';
+  document.getElementById('em-ac').checked = Boolean(m.acreditado);
+  document.getElementById('em-obs').value = m.observaciones || '';
+  openModal('modal-edit-micro');
+}
+function editarDescarga(d) {
+  document.getElementById('ed-form').action = `/calidad/descarga/${d.id}/editar`;
+  document.getElementById('ed-fec').value = d.fecha || '';
+  document.getElementById('ed-lot').value = d.lote_id || '';
+  document.getElementById('ed-vol').value = d.volumen_m3 ?? '';
+  document.getElementById('ed-des').value = d.destino || '';
+  document.getElementById('ed-ph').value = d.ph ?? '';
+  document.getElementById('ed-tem').value = d.temperatura ?? '';
+  document.getElementById('ed-sst').value = d.sst ?? '';
+  document.getElementById('ed-dbo').value = d.dbo ?? '';
+  document.getElementById('ed-obs').value = d.observaciones || '';
+  openModal('modal-edit-descarga');
+}
+</script>
 {% endblock %}

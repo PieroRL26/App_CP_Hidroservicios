@@ -8,7 +8,7 @@
       <h2 class="text-sm font-bold text-slate-900">1. Créditos, Préstamos e Inversión (Amortización Francesa en Flujo de Caja)</h2>
       <p class="text-xs text-slate-500">Los desembolsos suman en Flujo de Caja y las cuotas pagadas descuentan caja sin alterar IGV ni Renta.</p>
     </div>
-    <span class="badge badge-warning badge-outline text-xs font-bold">Deuda Capital Vigente: S/ {{ "{:,.2f}".format(deuda_total) }}</span>
+    <span class="pill pill-amber">Deuda Capital Vigente: S/ {{ "{:,.2f}".format(deuda_total) }}</span>
   </div>
 
   <form method="post" action="/finanzas/prestamos" class="grid grid-cols-2 md:grid-cols-7 gap-2 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
@@ -30,7 +30,7 @@
     <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
       <span>🏦 {{ p.nombre }} ({{ p.tipo }} · {{ p.entidad }}) · Desembolso: {{ p.fecha_desembolso }} · Capital: S/ {{ "{:,.2f}".format(p.monto) }} · TEA {{ p.tasa_anual }}%</span>
       <span class="space-x-2">
-        <span class="badge badge-xs {{ 'badge-success text-white' if p.estado=='CANCELADO' else 'badge-info text-white' }}">{{ p.estado }}</span>
+        <span class="pill {{ 'pill-green' if p.estado=='CANCELADO' else 'pill-sky' }}">{{ p.estado }}</span>
         <span class="text-amber-700">Saldo: S/ {{ "{:,.2f}".format(p.saldo_capital) }}</span>
       </span>
     </summary>
@@ -97,7 +97,7 @@
           <tr>
             <td>{{ pl.fecha_pago }}</td>
             <td><div class="font-semibold">{{ pl.empleado }}</div><div class="text-[10px] text-slate-400">{{ pl.cargo }} · {{ pl.periodo }}</div></td>
-            <td><span class="badge badge-ghost badge-xs">{{ 'COGS' if pl.centro_costo=='PLANTA_COGS' else 'OPEX' }}</span></td>
+            <td><span class="pill pill-slate">{{ 'COGS' if pl.centro_costo=='PLANTA_COGS' else 'OPEX' }}</span></td>
             <td>S/ {{ "%.2f"|format(pl.monto_base) }} + {{ "%.2f"|format(pl.bonificacion) }}</td>
             <td class="font-bold">S/ {{ "%.2f"|format(pl.neto_pagar) }}</td>
             <td><form method="post" action="/finanzas/personal/{{ pl.id }}/eliminar"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form></td>
@@ -138,7 +138,7 @@
         <tbody>
           {% for d in documentos %}
           <tr>
-            <td>{{ d.fecha }}</td><td><span class="badge badge-ghost badge-xs">{{ d.categoria }}</span></td>
+            <td>{{ d.fecha }}</td><td><span class="pill pill-slate">{{ d.categoria }}</span></td>
             <td class="font-medium">{{ d.titulo }}</td>
             <td class="text-[10px] text-slate-500">{{ d.lote_codigo or d.prov_nombre or 'General' }}</td>
             <td class="whitespace-nowrap space-x-1">

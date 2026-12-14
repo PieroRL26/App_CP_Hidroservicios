@@ -1,6 +1,16 @@
-# ACQUA Nova ERP v2.0 · Planta Embotelladora de Agua de Mesa (300 LPH) · Ancón, Lima Norte (RMT SUNAT)
+# ACQUA Nova ERP v2.1 · Planta Embotelladora de Agua de Mesa (300 LPH) · Ancón, Lima Norte (RMT SUNAT)
 
 Aplicación web ERP integral desarrollada en **Python (FastAPI + SQLite + Jinja2 + Pandas/OpenPyXL)** con **Clean UI (Tailwind CSS + DaisyUI + Chart.js)**, diseñada para gestionar una planta embotelladora de agua de mesa de 300 LPH bajo el **Régimen MYPE Tributario (RMT)** en Perú.
+
+---
+
+## Novedades Versión 2.1
+
+- **Clean UI Mejorada & Menú Lateral Colapsable:** Badges `.pill-*` sin recortes para estados críticos (`CUARENTENA`, `VENCIDO`, `LIBERADO`, `OK`, `REPONER`), paleta azul corporativa y sidebar desplegable/ocultable por secciones (`localStorage`).
+- **Gestor de Productos, Tarifas Escalonadas y Bonificaciones (`/productos`):** CRUD completo de productos, tramos de precios por volumen y bonos automáticos (ej. botellones 10L de regalo), más listas desplegables extensibles (`➕ Agregar nuevo...` via `/api/catalogos`).
+- **Emisor de Boletas, Facturas y Cotizaciones (`/comprobantes`):** Carrito multi-producto con cálculo automático de bonificaciones y editor de plantilla imprimible A4 / Ticket 80mm.
+- **Gestor Dedicado de Base de Datos y Backups (`/backups`):** Respaldo manual/descarga, backup automático configurable por horas, restauración `.db` y reinicios controlados (`DEMO`, `SOLO_PLANTA`, `DATOS_REALES`).
+- **CRM & Edición Integral:** Edición completa de clientes con Google Maps URL y comentario, edición de insumos/envases y edición de calidad/inocuidad (re-evaluando cuarentena sanitaria), además de soporte multi-producto con bonos en Ventas y WhatsApp Booster.
 
 ---
 
@@ -13,11 +23,14 @@ Aplicación web ERP integral desarrollada en **Python (FastAPI + SQLite + Jinja2
 │   ├── dashboard.py        # Módulo 7: Dashboard Ejecutivo de KPIs y Healthcheck
 │   ├── produccion.py       # Módulos 1 y 2: Producción 300 LPH, Inventario y Calidad DIGESA
 │   ├── activos.py          # Módulo 3: Activos Fijos RYO y Mantenimiento Preventivo
-│   ├── ventas.py           # Módulo 4: Ventas Escalonadas, Cobranzas y Envases
+│   ├── ventas.py           # Módulo 4: Ventas Escalonadas, Bonificaciones y Envases
+│   ├── productos.py        # Gestor de Productos, Tarifas Escalonadas, Bonos y Catálogos
+│   ├── comprobantes.py     # Emisor Multi-producto (Boleta, Factura, Cotización) y Plantilla
 │   ├── crm.py              # CRM Clientes, Radar 2.0, Hoja de Ruta y WhatsApp Booster
 │   ├── finanzas.py         # Módulo 5 + Finanzas: Compras, Préstamos, Personal y Archivo Digital
 │   ├── tributario.py       # Módulo 6: F.621, Anual RMT, TXT SUNAT (PLE/SIRE) y Excel
-│   └── admin.py            # Login, Configuración de Empresa, Usuarios/Roles, Auditoría y Backups
+│   ├── backups.py          # Gestor de Base de Datos, Auto-Backup, Restauración y Reinicio
+│   └── admin.py            # Login, Configuración de Empresa, Usuarios/Roles y Auditoría
 ├── database.py             # Esquema SQLite relacional único (erp_acqua.db) y Backups
 ├── security.py             # Hashing PBKDF2, cookies HMAC-SHA256, RBAC y Log de Auditoría
 ├── models.py               # Catálogos, BOM, rangos QC, tipos doc SUNAT y Pydantic
@@ -31,6 +44,16 @@ Aplicación web ERP integral desarrollada en **Python (FastAPI + SQLite + Jinja2
 ├── static/                 # JS, CSS y Media Manager `/static/promos`
 └── deploy/                 # Scripts systemd + Cloudflare Tunnel
 ```
+
+---
+
+## Novedades Versión 2.1
+
+- **Clean UI Mejorada & Menú Lateral Colapsable:** Badges `.pill-*` sin recortes para estados críticos (`CUARENTENA`, `VENCIDO`, `LIBERADO`, `OK`, `REPONER`), paleta azul corporativa y sidebar desplegable/ocultable por secciones (`localStorage`).
+- **Gestor de Productos, Tarifas Escalonadas y Bonificaciones (`/productos`):** CRUD completo de productos, tramos de precios por volumen y bonos automáticos (ej. botellones 10L de regalo), más listas desplegables extensibles (`➕ Agregar nuevo...` via `/api/catalogos`).
+- **Emisor de Boletas, Facturas y Cotizaciones (`/comprobantes`):** Carrito multi-producto con cálculo automático de bonificaciones y editor de plantilla imprimible A4 / Ticket 80mm.
+- **Gestor Dedicado de Base de Datos y Backups (`/backups`):** Respaldo manual/descarga, backup automático configurable por horas, restauración `.db` y reinicios controlados (`DEMO`, `SOLO_PLANTA`, `DATOS_REALES`).
+- **CRM & Edición Integral:** Edición completa de clientes con Google Maps URL y comentario, edición de insumos/envases y edición de calidad/inocuidad (re-evaluando cuarentena sanitaria), además de soporte multi-producto con bonos en Ventas y WhatsApp Booster.
 
 ---
 
@@ -54,6 +77,16 @@ Aplicación web ERP integral desarrollada en **Python (FastAPI + SQLite + Jinja2
    - Descarga y restauración segura del archivo `.db`.
 5. **Módulo Tributario SUNAT (`/tributario`):**
    - Emisión y descarga directa de TXT **PLE 14.1 (RVIE)**, **PLE 8.1 (RCE)**, **PLE 5.3 (Diario PCGE)** y libro **Excel RMT (.xlsx)** de 6 pestañas conectadas.
+
+---
+
+## Novedades Versión 2.1
+
+- **Clean UI Mejorada & Menú Lateral Colapsable:** Badges `.pill-*` sin recortes para estados críticos (`CUARENTENA`, `VENCIDO`, `LIBERADO`, `OK`, `REPONER`), paleta azul corporativa y sidebar desplegable/ocultable por secciones (`localStorage`).
+- **Gestor de Productos, Tarifas Escalonadas y Bonificaciones (`/productos`):** CRUD completo de productos, tramos de precios por volumen y bonos automáticos (ej. botellones 10L de regalo), más listas desplegables extensibles (`➕ Agregar nuevo...` via `/api/catalogos`).
+- **Emisor de Boletas, Facturas y Cotizaciones (`/comprobantes`):** Carrito multi-producto con cálculo automático de bonificaciones y editor de plantilla imprimible A4 / Ticket 80mm.
+- **Gestor Dedicado de Base de Datos y Backups (`/backups`):** Respaldo manual/descarga, backup automático configurable por horas, restauración `.db` y reinicios controlados (`DEMO`, `SOLO_PLANTA`, `DATOS_REALES`).
+- **CRM & Edición Integral:** Edición completa de clientes con Google Maps URL y comentario, edición de insumos/envases y edición de calidad/inocuidad (re-evaluando cuarentena sanitaria), además de soporte multi-producto con bonos en Ventas y WhatsApp Booster.
 
 ---
 

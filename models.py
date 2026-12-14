@@ -51,16 +51,18 @@ PRODUCTOS: Dict[str, Dict] = {
                "cuenta_bidones": False, "requiere_lote": False, "orden": 4},
 }
 
-# Tarifario escalonado (precio unitario CON IGV). max=None => sin límite
-TARIFAS_DEFAULT: List[Tuple[str, int, Optional[int], float]] = [
-    ("AGUA10", 1, None, 3.50),
-    ("BID20C", 1, 4, 24.00),
-    ("BID20C", 5, 9, 21.00),
-    ("BID20C", 10, None, 19.00),
-    ("BID20R", 1, 4, 14.00),
-    ("BID20R", 5, 19, 6.50),
-    ("BID20R", 20, None, 5.50),
-    ("ACC", 1, None, 50.00),
+# Tarifario escalonado (precio unitario CON IGV + bonificación por volumen). max=None => sin límite
+TARIFAS_DEFAULT: List[Tuple[str, int, Optional[int], float, int, str]] = [
+    ("AGUA10", 1, 9, 3.80, 0, ""),
+    ("AGUA10", 10, 19, 3.80, 1, "AGUA10"),
+    ("AGUA10", 20, None, 3.80, 2, "AGUA10"),
+    ("BID20C", 1, 4, 25.00, 0, ""),
+    ("BID20C", 5, 9, 22.00, 0, ""),
+    ("BID20C", 10, None, 20.00, 1, "AGUA10"),
+    ("BID20R", 1, 4, 14.00, 0, ""),
+    ("BID20R", 5, 19, 7.00, 0, ""),
+    ("BID20R", 20, None, 6.00, 1, "AGUA10"),
+    ("ACC", 1, None, 50.00, 0, ""),
 ]
 
 # =============================================================================

@@ -192,13 +192,13 @@ def test_sanitary_quarantine_blocks_sales_until_released(seeded_env):
 
 def test_tiered_pricing_and_igv_breakdown(seeded_env):
     with database.db_session(seeded_env) as conn:
-        assert precio_unitario(conn, "AGUA10", 1)[0] == 3.50
-        assert precio_unitario(conn, "BID20C", 1)[0] == 24.00
-        assert precio_unitario(conn, "BID20C", 5)[0] == 21.00
-        assert precio_unitario(conn, "BID20C", 10)[0] == 19.00
+        assert precio_unitario(conn, "AGUA10", 1)[0] == 3.80
+        assert precio_unitario(conn, "BID20C", 1)[0] == 25.00
+        assert precio_unitario(conn, "BID20C", 5)[0] == 22.00
+        assert precio_unitario(conn, "BID20C", 10)[0] == 20.00
         assert precio_unitario(conn, "BID20R", 1)[0] == 14.00
-        assert precio_unitario(conn, "BID20R", 5)[0] == 6.50
-        assert precio_unitario(conn, "BID20R", 20)[0] == 5.50
+        assert precio_unitario(conn, "BID20R", 5)[0] == 7.00
+        assert precio_unitario(conn, "BID20R", 20)[0] == 6.00
         assert precio_unitario(conn, "ACC", 1)[0] == 50.00
 
         cli = conn.execute("SELECT id FROM clientes WHERE doc_tipo='6' LIMIT 1").fetchone()[0]
@@ -210,9 +210,9 @@ def test_tiered_pricing_and_igv_breakdown(seeded_env):
             fecha="2026-12-13", tipo_doc="01", cliente_id=cli,
             items=[VentaItemIn(producto="BID20R", cantidad=5, lote_linea_id=ll)],
         ))
-        assert cot["total"] == pytest.approx(32.50)
-        assert cot["base"] == pytest.approx(27.54)
-        assert cot["igv"] == pytest.approx(4.96)
+        assert cot["total"] == pytest.approx(35.00)
+        assert cot["base"] == pytest.approx(29.66)
+        assert cot["igv"] == pytest.approx(5.34)
 
 
 def test_purchases_bancarizacion_and_tax_rules(seeded_env):
@@ -441,7 +441,7 @@ def test_v2_crud_edit_lote_venta_compra(seeded_env):
         })
         assert r_put.status_code == 200
         assert r_put.json()["comprobante"] == comp_num
-        assert r_put.json()["total"] == pytest.approx(14.00)
+        assert r_put.json()["total"] == pytest.approx(15.20)
 
 
 def test_v2_crm_logistica_whatsapp_y_finanzas(seeded_env, tmp_path):
@@ -484,7 +484,7 @@ def test_v2_crm_logistica_whatsapp_y_finanzas(seeded_env, tmp_path):
             "template_id": tpl_id, "cliente_id": cid, "producto": "BID20R", "cantidad": 5
         })
         assert r_wa.status_code == 200
-        assert r_wa.json()["precio_unit"] == pytest.approx(6.50)
+        assert r_wa.json()["precio_unit"] == pytest.approx(7.00)
 
         # Subir flyer promo y eliminar
         r_promo = client.post(
@@ -536,4 +536,149 @@ def test_v2_crm_logistica_whatsapp_y_finanzas(seeded_env, tmp_path):
             follow_redirects=False,
         )
         assert r_rest.status_code == 303
+
+
+def test_v21_productos_bonos_y_comprobantes(seeded_env):
+    import app as erp_app
+
+    with TestClient(erp_app.app) as client:
+        assert client.get("/productos").status_code == 200
+        assert client.get("/comprobantes").status_code == 200
+
+        # Crear nuevo producto y tarifa con bonificación
+        rp = client.post("/productos/guardar", data={
+            "codigo": "CAJA20", "nombre": "Caja Bag-in-Box 20L", "litros": "20", "orden": "50",
+        }, follow_redirects=False)
+        assert rp.status_code == 303
+
+        rt = client.post("/productos/tarifa", data={
+            "producto": "CAJA20", "min_qty": "1", "max_qty": "99", "precio": "18.00",
+            "bonificacion_unidades": "2", "bonificacion_producto": "AGUA10",
+        }, follow_redirects=False)
+        assert rt.status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            cli_id = conn.execute("SELECT id FROM clientes LIMIT 1").fetchone()[0]
+            tpl_id = conn.execute("SELECT id FROM whatsapp_templates WHERE categoria='CONCRETAR' LIMIT 1").fetchone()[0]
+            ll_r = conn.execute(
+                "SELECT ll.id FROM lote_lineas ll JOIN lotes l ON l.id=ll.lote_id "
+                "WHERE l.estado='LIBERADO' AND ll.producto='BID20R' AND (ll.cantidad-ll.vendido)>=10 LIMIT 1"
+            ).fetchone()[0]
+
+        # Cotización + Venta multiproducto con bono por volumen
+        payload_multi = {
+            "fecha": "2026-12-13", "tipo_doc": "03", "cliente_id": cli_id,
+            "items": [
+                {"producto": "BID20R", "cantidad": 5, "lote_linea_id": ll_r},
+                {"producto": "CAJA20", "cantidad": 2},
+            ],
+        }
+        rcot = client.post("/api/cotizar", json=payload_multi)
+        assert rcot.status_code == 200
+        assert len(rcot.json()["bonificaciones"]) >= 1
+
+        rv = client.post("/api/ventas", json=payload_multi)
+        assert rv.status_code == 200
+        vdata = rv.json()
+        assert vdata["total"] == pytest.approx(71.00)  # 5*7 + 2*18
+        with database.db_session(seeded_env) as conn:
+            bonos_db = conn.execute(
+                "SELECT SUM(bonificacion_unidades) FROM venta_items WHERE venta_id=?", (vdata["venta_id"],)
+            ).fetchone()[0]
+            assert bonos_db >= 2
+        assert client.get(f"/comprobantes/venta/{vdata['venta_id']}").status_code == 200
+
+        # WhatsApp Booster multiproducto + bonos
+        rwa = client.post("/api/whatsapp/preview", json={
+            "template_id": tpl_id, "cliente_id": cli_id,
+            "items": [{"producto": "BID20R", "cantidad": 5}, {"producto": "CAJA20", "cantidad": 2}],
+        })
+        assert rwa.status_code == 200
+        assert rwa.json()["monto"] == pytest.approx(71.00 - rwa.json()["descuento"])
+        assert len(rwa.json()["bonificaciones"]) >= 1
+
+        # Cotización multiproducto y personalización de plantilla de comprobante
+        r_tpl = client.post("/comprobantes/plantilla", data={
+            "doc_formato": "TICKET80", "doc_color": "#0f766e",
+            "doc_subtitulo": "Planta Ancón", "doc_cuentas_pago": "Yape 999888777",
+            "doc_terminos_cot": "Entrega inmediata", "doc_pie_pagina": "Gracias",
+            "doc_mostrar_lotes": "1", "doc_mostrar_bonos": "1",
+        }, follow_redirects=False)
+        assert r_tpl.status_code == 303
+
+        rc = client.post("/api/cotizaciones?vigencia_dias=10", json={
+            "fecha": "2026-12-13", "tipo_doc": "03", "cliente_id": cli_id,
+            "observaciones": "Entrega Ancón",
+            "items": [{"producto": "CAJA20", "cantidad": 3}],
+        })
+        assert rc.status_code == 200
+        cot_id = rc.json()["cotizacion_id"]
+        html_cot = client.get(f"/comprobantes/cotizacion/{cot_id}")
+        assert html_cot.status_code == 200
+        assert "Yape 999888777" in html_cot.text
+
+
+def test_v21_backups_edicion_y_catalogos(seeded_env):
+    import app as erp_app
+
+    with TestClient(erp_app.app) as client:
+        assert client.get("/backups").status_code == 200
+
+        # Guardar config de backup automático
+        assert client.post("/backups/config-auto", data={"backup_auto_activo": "1", "backup_auto_horas": "12"}, follow_redirects=False).status_code == 303
+        assert client.post("/backups/crear", data={"etiqueta": "v21_test"}, follow_redirects=False).status_code == 303
+        bkps = database.listar_backups(database.BACKUPS_DIR)
+        assert len(bkps) >= 1
+
+        # Catálogo dinámico (agregar zona)
+        rcat = client.post("/api/catalogos", json={"tipo": "ZONA", "valor": "Mi Perú"})
+        assert rcat.status_code == 200
+        assert rcat.json()["ok"] is True
+        assert rcat.json()["valor"] == "Mi Perú"
+
+        # Cliente con Google Maps, comentario y edición
+        with database.db_session(seeded_env) as conn:
+            cid = conn.execute("SELECT id FROM clientes LIMIT 1").fetchone()[0]
+            item_id = conn.execute("SELECT id FROM items LIMIT 1").fetchone()[0]
+            qc_id = conn.execute("SELECT id, lote_id FROM qc_lecturas WHERE punto='PRODUCTO_TERMINADO' LIMIT 1").fetchone()
+
+        rcli = client.post("/clientes/guardar", data={
+            "cliente_id": str(cid), "nombre": "Cliente Editado Maps", "doc_tipo": "6", "doc_num": "20111222333",
+            "telefono": "999111222", "direccion": "Av. Ancón 123", "zona": "Mi Perú",
+            "maps_url": "https://maps.app.goo.gl/ejemplo", "comentario": "Portón azul", "next_url": "/clientes",
+        }, follow_redirects=False)
+        assert rcli.status_code == 303
+
+        rit = client.post("/inventario/item/guardar", data={
+            "item_id": str(item_id), "nombre": "Bidón 20L Editado", "tipo": "ENVASE", "unidad": "und",
+            "stock_minimo": "10", "cuenta_pcge": "2611",
+        }, follow_redirects=False)
+        assert rit.status_code == 303
+
+        # Editar lectura QC fuera de rango manda el lote a CUARENTENA
+        rqc = client.post(f"/calidad/lectura/{qc_id['id']}/editar", data={
+            "fecha": "2026-12-13", "hora": "11:00", "ph": "9.8", "tds": "40",
+            "cloro": "0.0", "turbiedad": "0.1", "analista": "QA Edit",
+        }, follow_redirects=False)
+        assert rqc.status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            cli_row = conn.execute("SELECT maps_url, comentario, zona FROM clientes WHERE id=?", (cid,)).fetchone()
+            assert cli_row["maps_url"] == "https://maps.app.goo.gl/ejemplo"
+            assert cli_row["comentario"] == "Portón azul"
+            assert cli_row["zona"] == "Mi Perú"
+            assert conn.execute("SELECT estado FROM lotes WHERE id=?", (qc_id["lote_id"],)).fetchone()[0] == "CUARENTENA"
+
+        # Reinicio SOLO_PLANTA conserva activos RYO pero borra ventas/compras
+        r_sp = client.post("/backups/reiniciar", data={"modo": "SOLO_PLANTA", "confirmacion": "CONFIRMAR"}, follow_redirects=False)
+        assert r_sp.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM activos").fetchone()[0] >= 9
+            assert conn.execute("SELECT COUNT(*) FROM ventas").fetchone()[0] == 0
+
+        # Reinicio DEMO restaura ejemplos
+        r_demo = client.post("/backups/reiniciar", data={"modo": "DEMO", "confirmacion": "CONFIRMAR"}, follow_redirects=False)
+        assert r_demo.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM ventas").fetchone()[0] > 0
 

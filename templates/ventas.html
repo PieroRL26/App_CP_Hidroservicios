@@ -11,7 +11,8 @@
         <p class="text-xs text-slate-500">Solo permite seleccionar lotes con estado <strong class="text-emerald-700">LIBERADO</strong> en Calidad.</p>
       </div>
       <div class="flex items-center gap-2">
-        <span class="badge badge-info badge-outline text-xs">Flota Bidones disp: {{ flota_bidon.disponible }}/{{ flota_bidon.total }}</span>
+        <span class="pill pill-sky">Flota Bidones disp: {{ flota_bidon.disponible }}/{{ flota_bidon.total }}</span>
+        <a href="/comprobantes" class="btn btn-xs btn-outline border-sky-300 text-sky-700">🧾 Emisor / Cotizaciones</a>
         <button id="v-cancel-edit" type="button" onclick="cancelarEdicionVenta()" class="hidden btn btn-xs btn-ghost">Cancelar edición</button>
       </div>
     </div>
@@ -73,10 +74,11 @@
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
-      <div class="flex gap-5 text-xs">
+      <div class="flex flex-wrap items-center gap-4 text-xs">
         <div>Base: <strong id="v-base" class="text-slate-900 tabular-nums">S/ 0.00</strong></div>
         <div>IGV 18%: <strong id="v-igv" class="text-sky-700 tabular-nums">S/ 0.00</strong></div>
         <div>Total: <strong id="v-total" class="text-lg text-emerald-700 tabular-nums">S/ 0.00</strong></div>
+        <span id="v-bonos-banner" class="hidden pill pill-amber"></span>
       </div>
       <button type="button" id="v-submit-btn" onclick="registrarVentaUI()" class="btn btn-success btn-sm text-white">Registrar Comprobante</button>
     </div>
@@ -110,9 +112,11 @@
         </div>
         <div class="grid grid-cols-2 gap-2">
           <input type="text" name="telefono" placeholder="WhatsApp" class="input input-bordered input-xs bg-white" />
-          <select name="zona" class="select select-bordered select-xs bg-white">{% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select>
+          <select name="zona" data-catalogo="ZONA" class="select select-bordered select-xs bg-white">{% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select>
         </div>
         <input type="text" name="direccion" placeholder="Dirección exacta" class="input input-bordered input-xs w-full bg-white" />
+        <input type="url" name="maps_url" placeholder="Link Google Maps (opc.)" class="input input-bordered input-xs w-full bg-white" />
+        <input type="text" name="comentario" placeholder="Comentario opcional" class="input input-bordered input-xs w-full bg-white" />
         <button type="submit" class="btn btn-primary btn-xs w-full text-white">Guardar Cliente</button>
       </form>
     </section>
@@ -130,14 +134,20 @@
         <td class="font-mono text-sky-700 font-semibold">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
         <td><a href="/clientes/{{ v.cliente_id }}" class="font-semibold hover:text-sky-700">{{ v.cliente }}</a><div class="text-[10px] text-slate-400">{{ v.zona }}</div></td>
         <td class="space-y-0.5">
-          {% for it in v['items'] %}<div>{{ it.cantidad }}x {{ it.producto }} @ S/{{ "%.2f"|format(it.precio_unit) }} {% if it.lote %}<span class="text-emerald-700 font-semibold">[{{ it.lote }}]</span>{% endif %}</div>{% endfor %}
+          {% for it in v['items'] %}
+          <div>
+            {{ it.cantidad }}x {{ it.producto }} @ S/{{ "%.2f"|format(it.precio_unit) }}
+            {% if it.lote %}<span class="text-emerald-700 font-semibold">[{{ it.lote }}]</span>{% endif %}
+            {% if it.bonificacion_unidades %}<span class="pill pill-amber ml-1">+{{ it.bonificacion_unidades }} {{ it.bonificacion_producto }}</span>{% endif %}
+          </div>
+          {% endfor %}
           {% if v.descuento_fidelidad %}<span class="text-[10px] text-amber-700">🎁 Desc. fidelidad -S/ {{ "%.2f"|format(v.descuento_monto) }}</span>{% endif %}
         </td>
         <td class="tabular-nums">S/ {{ "%.2f"|format(v.base) }}</td>
         <td class="tabular-nums">S/ {{ "%.2f"|format(v.igv) }}</td>
         <td class="font-bold tabular-nums">S/ {{ "%.2f"|format(v.total) }}</td>
         <td>
-          <span class="badge badge-xs {{ 'badge-success text-white' if v.estado_pago == 'PAGADO' else 'badge-warning' }}">{{ v.estado_pago }} (S/ {{ "%.2f"|format(v.pagado) }})</span>
+          <span class="pill {{ 'pill-green' if v.estado_pago == 'PAGADO' else 'pill-amber' }}">{{ v.estado_pago }} (S/ {{ "%.2f"|format(v.pagado) }})</span>
           {% if v.estado_pago != 'PAGADO' %}
           <form method="post" action="/ventas/{{ v.id }}/cobro" class="mt-1 flex gap-1">
             <input type="hidden" name="fecha" value="{{ hoy }}" />
@@ -148,6 +158,7 @@
           {% endif %}
         </td>
         <td class="whitespace-nowrap">
+          <a href="/comprobantes/venta/{{ v.id }}" target="_blank" class="btn btn-xs btn-ghost border border-slate-200" title="Imprimir Boleta/Factura">🖨️</a>
           <button type="button" onclick='editarVenta({{ v|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
           <form method="post" action="/ventas/{{ v.id }}/anular" class="inline" onsubmit="return confirm('¿Anular venta y restaurar stock?')">
             <button type="submit" class="btn btn-xs btn-ghost text-red-600">Anular</button>
@@ -199,12 +210,13 @@
 <script>
 const LOTES_DISP = {{ lotes_disp | tojson }};
 const PROD_MAP = {{ PRODUCTOS | tojson }};
+const PROD_ACTIVOS = {{ PRODUCTOS_ACTIVOS | tojson }};
 let EDIT_VENTA_ID = null;
 
 function crearSelectLotes(producto, preLoteId = null, prePrecio = null) {
   const opts = LOTES_DISP.filter(l => l.producto === producto);
-  if (!PROD_MAP[producto].requiere_lote) {
-    return `<input type="number" step="0.01" value="${prePrecio || ''}" placeholder="Precio c/u (def. 50)" class="v-precio input input-bordered input-xs w-full bg-white" onchange="cotizarVentaUI()" />`;
+  if (!PROD_MAP[producto] || !PROD_MAP[producto].requiere_lote) {
+    return `<input type="number" step="0.01" value="${prePrecio || ''}" placeholder="Precio c/u (def. tarifario)" class="v-precio input input-bordered input-xs w-full bg-white" onchange="cotizarVentaUI()" />`;
   }
   if (opts.length === 0) {
     return `<select class="v-lote select select-bordered select-xs w-full bg-red-50 border-red-300 text-red-700"><option value="">Sin lotes LIBERADOS</option></select>`;
@@ -217,13 +229,14 @@ function agregarLineaVenta(prodDef = 'BID20R', qtyDef = 1, preLoteId = null, pre
   const wrap = document.getElementById('venta-lineas');
   const row = document.createElement('div');
   row.className = 'v-row grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded-lg border border-slate-200';
+  const baseMap = Object.keys(PROD_ACTIVOS).includes(prodDef) ? PROD_ACTIVOS : PROD_MAP;
+  const prodOpts = Object.entries(baseMap).map(([cod, info]) =>
+    `<option value="${cod}" ${prodDef===cod?'selected':''}>${info.nombre}</option>`
+  ).join('');
   row.innerHTML = `
     <div class="col-span-4">
       <select class="v-prod select select-bordered select-xs w-full bg-white" onchange="actualizarLoteRow(this)">
-        <option value="BID20R" ${prodDef==='BID20R'?'selected':''}>Bidón 20L Solo Recarga</option>
-        <option value="BID20C" ${prodDef==='BID20C'?'selected':''}>Bidón 20L Completo</option>
-        <option value="AGUA10" ${prodDef==='AGUA10'?'selected':''}>Botella Agua 10L</option>
-        <option value="ACC" ${prodDef==='ACC'?'selected':''}>Accesorios (dispensador/caño)</option>
+        ${prodOpts}
       </select>
     </div>
     <div class="col-span-2"><input type="number" min="1" value="${qtyDef}" class="v-qty input input-bordered input-xs w-full bg-white" onchange="cotizarVentaUI()" /></div>
@@ -297,6 +310,13 @@ async function cotizarVentaUI() {
     document.getElementById('v-base').textContent = fmtSoles(data.base);
     document.getElementById('v-igv').textContent = fmtSoles(data.igv);
     document.getElementById('v-total').textContent = fmtSoles(data.total);
+    const bonosEl = document.getElementById('v-bonos-banner');
+    if (data.bonificaciones && data.bonificaciones.length) {
+      bonosEl.textContent = '🎁 Bonos incluidos: ' + data.bonificaciones.map(b => `+${b.unidades} ${b.nombre_producto}`).join(', ');
+      bonosEl.classList.remove('hidden');
+    } else {
+      bonosEl.classList.add('hidden');
+    }
     actualizarBannerFidelidad(data.fidelizacion);
   }
 }

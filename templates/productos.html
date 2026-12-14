@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- 1. PRODUCTOS / PRESENTACIONES -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+    <h2 class="text-sm font-bold text-slate-900 mb-3">Catálogo de Productos y Presentaciones</h2>
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Código</th><th>Producto / Presentación</th><th>Litros</th><th>Tipo</th><th>Cuenta Bidón</th><th>Req. Lote</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for p in productos_lista %}
+        <tr class="hover">
+          <td class="font-mono font-bold text-sky-700">{{ p.codigo }}</td>
+          <td class="font-semibold">{{ p.nombre }}</td>
+          <td>{{ p.litros }} L</td>
+          <td><span class="pill {{ 'pill-sky' if p.producible else 'pill-slate' }}">{{ 'Planta' if p.producible else 'Mercadería/Otro' }}</span></td>
+          <td>{{ 'Sí' if p.cuenta_bidones else 'No' }}</td>
+          <td>{{ 'Sí' if p.requiere_lote else 'No' }}</td>
+          <td class="whitespace-nowrap space-x-1">
+            <button type="button" onclick='editarProducto({{ p|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+            {% if p.codigo not in ('AGUA10', 'BID20C', 'BID20R') %}
+            <form method="post" action="/productos/{{ p.codigo }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar o desactivar producto?')">
+              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5 h-fit">
+    <div class="flex justify-between items-center">
+      <h3 class="text-sm font-bold text-slate-900" id="prod-form-title">Nuevo / Editar Producto</h3>
+      <button type="button" onclick="resetProdForm()" class="btn btn-ghost btn-xs">Limpiar</button>
+    </div>
+    <form method="post" action="/productos/guardar" class="space-y-2 text-xs">
+      <div class="grid grid-cols-3 gap-2">
+        <div><label class="text-[11px] text-slate-500">Código</label><input type="text" name="codigo" id="pr-cod" placeholder="PACK6" required class="input input-bordered input-xs w-full bg-white uppercase" /></div>
+        <div class="col-span-2"><label class="text-[11px] text-slate-500">Nombre</label><input type="text" name="nombre" id="pr-nom" placeholder="Botellón / Pack / Servicio" required class="input input-bordered input-xs w-full bg-white" /></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-[11px] text-slate-500">Litros</label><input type="number" step="0.5" name="litros" id="pr-lit" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Orden</label><input type="number" name="orden" id="pr-ord" value="50" class="input input-bordered input-xs w-full bg-white" /></div>
+      </div>
+      <div class="flex flex-wrap gap-3 text-slate-700 pt-1">
+        <label class="flex items-center gap-1"><input type="checkbox" name="cuenta_bidones" id="pr-cb" class="checkbox checkbox-xs" /> Cuenta en Radar/Fidelidad</label>
+        <label class="flex items-center gap-1"><input type="checkbox" name="producible" id="pr-prod" class="checkbox checkbox-xs" /> Producible</label>
+        <label class="flex items-center gap-1"><input type="checkbox" name="requiere_lote" id="pr-lote" class="checkbox checkbox-xs" /> Exige lote QC</label>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm w-full">Guardar Producto</button>
+    </form>
+  </section>
+</div>
+
+<!-- 2. TARIFARIO ESCALONADO Y BONIFICACIONES -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+    <h2 class="text-sm font-bold text-slate-900 mb-3">Lista de Precios Escalonada y Bonificaciones por Volumen</h2>
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Producto</th><th>Rango Mínimo</th><th>Rango Máximo</th><th>Precio c/u (S/)</th><th>Bonificación</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for t in tarifas_lista %}
+        <tr class="hover">
+          <td class="font-semibold">{{ PRODUCTOS[t.producto].nombre if t.producto in PRODUCTOS else t.producto }}</td>
+          <td class="tabular-nums">{{ t.min_qty }}</td>
+          <td class="tabular-nums">{{ t.max_qty if t.max_qty else '(sin límite)' }}</td>
+          <td class="font-bold text-emerald-700 tabular-nums">S/ {{ "%.2f"|format(t.precio) }}</td>
+          <td>
+            {% if t.bonificacion_unidades > 0 %}
+            <span class="pill pill-amber">🎁 +{{ t.bonificacion_unidades }} {{ PRODUCTOS[t.bonificacion_producto].nombre[:18] if t.bonificacion_producto in PRODUCTOS else t.bonificacion_producto }}</span>
+            {% else %}<span class="text-slate-400">—</span>{% endif %}
+          </td>
+          <td class="whitespace-nowrap space-x-1">
+            <button type="button" onclick='editarTarifa({{ t|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+            <form method="post" action="/productos/tarifa/{{ t.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar rango de tarifa?')">
+              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5 h-fit">
+    <div class="flex justify-between items-center">
+      <h3 class="text-sm font-bold text-slate-900" id="tar-form-title">Agregar / Editar Tarifa y Bono</h3>
+      <button type="button" onclick="resetTarForm()" class="btn btn-ghost btn-xs">Limpiar</button>
+    </div>
+    <form method="post" action="/productos/tarifa" class="space-y-2 text-xs">
+      <input type="hidden" name="tarifa_id" id="tf-id" value="" />
+      <div>
+        <label class="text-[11px] text-slate-500">Producto</label>
+        <select name="producto" id="tf-prod" class="select select-bordered select-xs w-full bg-white">
+          {% for p in productos_lista %}<option value="{{ p.codigo }}">{{ p.nombre }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div><label class="text-[11px] text-slate-500">Mínimo</label><input type="number" min="1" name="min_qty" id="tf-min" value="1" required class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Máximo (vacío=∞)</label><input type="number" min="1" name="max_qty" id="tf-max" placeholder="∞" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Precio S/</label><input type="number" step="0.01" min="0.01" name="precio" id="tf-pre" required class="input input-bordered input-xs w-full bg-white" /></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 bg-amber-50 border border-amber-200 rounded-xl p-2">
+        <div><label class="text-[11px] text-amber-800">Unid. Bono (0=sin)</label><input type="number" min="0" name="bonificacion_unidades" id="tf-bu" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div>
+          <label class="text-[11px] text-amber-800">Producto Bonificado</label>
+          <select name="bonificacion_producto" id="tf-bp" class="select select-bordered select-xs w-full bg-white">
+            <option value="">Mismo producto</option>
+            {% for p in productos_lista %}<option value="{{ p.codigo }}">{{ p.nombre }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm w-full">Guardar Tarifa</button>
+    </form>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function editarProducto(p) {
+  document.getElementById('prod-form-title').textContent = 'Editando Producto ' + p.codigo;
+  document.getElementById('pr-cod').value = p.codigo;
+  document.getElementById('pr-nom').value = p.nombre;
+  document.getElementById('pr-lit').value = p.litros;
+  document.getElementById('pr-ord').value = p.orden;
+  document.getElementById('pr-cb').checked = Boolean(p.cuenta_bidones);
+  document.getElementById('pr-prod').checked = Boolean(p.producible);
+  document.getElementById('pr-lote').checked = Boolean(p.requiere_lote);
+}
+function resetProdForm() {
+  document.getElementById('prod-form-title').textContent = 'Nuevo / Editar Producto';
+  document.getElementById('pr-cod').value = '';
+  document.getElementById('pr-nom').value = '';
+  document.getElementById('pr-lit').value = 0;
+}
+function editarTarifa(t) {
+  document.getElementById('tar-form-title').textContent = 'Editando Tramo #' + t.id;
+  document.getElementById('tf-id').value = t.id;
+  document.getElementById('tf-prod').value = t.producto;
+  document.getElementById('tf-min').value = t.min_qty;
+  document.getElementById('tf-max').value = t.max_qty || '';
+  document.getElementById('tf-pre').value = t.precio;
+  document.getElementById('tf-bu').value = t.bonificacion_unidades || 0;
+  document.getElementById('tf-bp').value = t.bonificacion_producto || '';
+}
+function resetTarForm() {
+  document.getElementById('tar-form-title').textContent = 'Agregar / Editar Tarifa y Bono';
+  document.getElementById('tf-id').value = '';
+  document.getElementById('tf-min').value = 1;
+  document.getElementById('tf-max').value = '';
+  document.getElementById('tf-pre').value = '';
+  document.getElementById('tf-bu').value = 0;
+}
+</script>
+{% endblock %}

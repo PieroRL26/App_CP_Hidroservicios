@@ -84,13 +84,13 @@
         <td>{{ c.fecha }}</td>
         <td class="font-mono text-sky-700">{{ c.tipo_doc }} · {{ c.serie or '' }}-{{ c.numero or c.constancia or '' }}</td>
         <td>{{ c.prov_nombre }}</td>
-        <td><div>{{ c.categoria[:34] }}</div><span class="badge badge-ghost badge-xs">{{ c.grupo }}</span></td>
+        <td><div>{{ c.categoria[:34] }}</div><span class="pill pill-slate">{{ c.grupo }}</span></td>
         <td class="tabular-nums">S/ {{ "%.2f"|format(c.base) }}</td>
         <td class="tabular-nums text-emerald-700">S/ {{ "%.2f"|format(c.credito_fiscal) }}</td>
         <td class="font-bold tabular-nums">S/ {{ "%.2f"|format(c.total) }}</td>
         <td class="text-[11px]">{% if c.retencion %}Ret 8%: S/ {{ "%.2f"|format(c.retencion) }}{% endif %}{% if c.impuesto_1683 %}1683 5%: S/ {{ "%.2f"|format(c.impuesto_1683) }}{% endif %}</td>
         <td class="text-[11px]">
-          <span class="badge badge-xs {{ 'badge-success text-white' if c.tratamiento_renta=='DEDUCIBLE' else ('badge-warning' if c.tratamiento_renta=='LIMITADO_6PCT' else 'badge-error text-white') }}">{{ c.tratamiento_renta }}</span>
+          <span class="pill {{ 'pill-green' if c.tratamiento_renta=='DEDUCIBLE' else ('pill-amber' if c.tratamiento_renta=='LIMITADO_6PCT' else 'pill-red') }}">{{ c.tratamiento_renta }}</span>
           {% if c.motivo_observacion %}<div class="text-slate-500 max-w-xs">{{ c.motivo_observacion }}</div>{% endif %}
         </td>
         <td class="whitespace-nowrap">

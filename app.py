@@ -16,8 +16,8 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 import seed
-from database import PROMOS_DIR, db_session, get_config, init_db
-from routers import activos, admin, crm, dashboard, finanzas, produccion, tributario, ventas
+from database import PROMOS_DIR, db_session, get_config, init_db, verificar_auto_backup
+from routers import activos, admin, backups, comprobantes, crm, dashboard, finanzas, produccion, productos, tributario, ventas
 from routers.deps import AuthRequiredRedirect, templates
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -28,6 +28,7 @@ async def lifespan(_app: FastAPI):
     init_db()
     if os.environ.get("ERP_AUTO_SEED", "1") == "1":
         seed.seed_data()
+    verificar_auto_backup()
     yield
 
 
@@ -59,10 +60,13 @@ for mod_router in (
     dashboard.router,
     produccion.router,
     activos.router,
+    productos.router,
     ventas.router,
+    comprobantes.router,
     crm.router,
     finanzas.router,
     tributario.router,
+    backups.router,
     admin.router,
 ):
     app.include_router(mod_router)

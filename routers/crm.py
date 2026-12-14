@@ -36,6 +36,7 @@ class WhatsappPreviewIn(BaseModel):
     producto: str = "BID20R"
     cantidad: int = 2
     promo_url: str = ""
+    items: Optional[List[Dict[str, object]]] = None
 
 
 # =============================================================================
@@ -78,6 +79,7 @@ def post_guardar_cliente(
     doc_tipo: str = Form("1"), doc_num: str = Form(""), telefono: str = Form(""),
     direccion: str = Form(""), zona: str = Form("Ancón Centro"),
     frecuencia_estimada_dias: Optional[str] = Form(None), meta_mensual: Optional[str] = Form(None),
+    maps_url: str = Form(""), comentario: str = Form(""),
     next_url: str = Form("/clientes"),
 ):
     try:
@@ -88,6 +90,7 @@ def post_guardar_cliente(
                 "telefono": telefono, "direccion": direccion, "zona": zona,
                 "frecuencia_estimada_dias": to_float(frecuencia_estimada_dias),
                 "meta_mensual": int(meta_mensual) if meta_mensual else None,
+                "maps_url": maps_url, "comentario": comentario,
             }, cliente_id=int(cliente_id) if cliente_id else None)
             accion = "EDITAR" if cliente_id else "CREAR"
             security.log_audit(conn, user, "clientes", accion, "cliente", cid, f"{accion.title()} cliente {nombre} [{zona}]")
@@ -330,7 +333,8 @@ def api_whatsapp_preview(request: Request, payload: WhatsappPreviewIn):
             if promo_full and promo_full.startswith("/"):
                 promo_full = str(request.base_url).rstrip("/") + promo_full
             return render_whatsapp_template(
-                conn, payload.template_id, payload.cliente_id, payload.producto, payload.cantidad, promo_full
+                conn, payload.template_id, payload.cliente_id, payload.producto, payload.cantidad,
+                promo_full, items=payload.items,
             )
     except BusinessError as e:
         raise HTTPException(400, str(e))

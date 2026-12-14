@@ -79,20 +79,136 @@ def horas_entre(hi: str, hf: str) -> float:
 
 
 # =============================================================================
-# TARIFARIO
+# PRODUCTOS, TARIFARIO CON BONIFICACIONES Y CATÁLOGOS DINÁMICOS
 # =============================================================================
+def productos_map(conn, solo_activos: bool = False) -> Dict[str, Dict]:
+    res: Dict[str, Dict] = {}
+    q = "SELECT * FROM productos" + (" WHERE activo=1" if solo_activos else "") + " ORDER BY orden, codigo"
+    for r in conn.execute(q):
+        res[r["codigo"]] = {
+            "codigo": r["codigo"],
+            "nombre": r["nombre"],
+            "litros": float(r["litros"] or 0),
+            "producible": bool(r["producible"]),
+            "cuenta_bidones": bool(r["cuenta_bidones"]),
+            "requiere_lote": bool(r["requiere_lote"]),
+            "activo": bool(r["activo"]),
+            "orden": int(r["orden"] or 99),
+        }
+    return res or dict(PRODUCTOS)
+
+
+def guardar_producto(conn, d: Dict[str, Any]) -> str:
+    cod = "".join(c for c in (d.get("codigo") or "").upper().strip() if c.isalnum() or c in ("_", "-"))[:16]
+    nombre = (d.get("nombre") or "").strip()
+    if not cod or not nombre:
+        raise BusinessError("El código y nombre del producto son obligatorios.")
+    litros = float(d.get("litros") or 0)
+    producible = int(bool(d.get("producible")))
+    cuenta_bidones = int(bool(d.get("cuenta_bidones")))
+    requiere_lote = int(bool(d.get("requiere_lote")))
+    orden = int(d.get("orden") or 50)
+    existe = conn.execute("SELECT codigo FROM productos WHERE codigo=?", (cod,)).fetchone()
+    if existe:
+        conn.execute(
+            "UPDATE productos SET nombre=?, litros=?, producible=?, cuenta_bidones=?, requiere_lote=?, activo=1, orden=? "
+            "WHERE codigo=?",
+            (nombre, litros, producible, cuenta_bidones, requiere_lote, orden, cod),
+        )
+    else:
+        conn.execute(
+            "INSERT INTO productos(codigo, nombre, litros, producible, cuenta_bidones, requiere_lote, activo, orden) "
+            "VALUES (?,?,?,?,?,?,1,?)",
+            (cod, nombre, litros, producible, cuenta_bidones, requiere_lote, orden),
+        )
+    return cod
+
+
+def eliminar_producto(conn, codigo: str) -> str:
+    if codigo in ("AGUA10", "BID20C", "BID20R"):
+        raise BusinessError("No se pueden eliminar los 3 productos base de planta (puedes editar sus tarifas o bonos).")
+    usado = (
+        conn.execute("SELECT COUNT(*) FROM venta_items WHERE producto=?", (codigo,)).fetchone()[0] > 0
+        or conn.execute("SELECT COUNT(*) FROM lote_lineas WHERE producto=?", (codigo,)).fetchone()[0] > 0
+    )
+    if usado:
+        conn.execute("UPDATE productos SET activo=0 WHERE codigo=?", (codigo,))
+        return "desactivado"
+    conn.execute("DELETE FROM tarifas WHERE producto=?", (codigo,))
+    conn.execute("DELETE FROM productos WHERE codigo=?", (codigo,))
+    return "eliminado"
+
+
 def tarifas(conn) -> List[Dict]:
     return rows(conn.execute("SELECT * FROM tarifas ORDER BY producto, min_qty"))
 
 
-def precio_unitario(conn, producto: str, qty: int) -> Tuple[float, str]:
-    if producto not in PRODUCTOS:
+def guardar_tarifa(conn, d: Dict[str, Any], tarifa_id: Optional[int] = None) -> int:
+    prod = (d.get("producto") or "").strip()
+    if prod not in productos_map(conn):
+        raise BusinessError("Seleccione un producto válido.")
+    min_q = int(d.get("min_qty") or 1)
+    max_q = int(d["max_qty"]) if d.get("max_qty") not in (None, "", 0, "0") else None
+    precio = float(d.get("precio") or 0)
+    bono_u = max(0, int(d.get("bonificacion_unidades") or 0))
+    bono_p = (d.get("bonificacion_producto") or "").strip() if bono_u > 0 else ""
+    if min_q <= 0 or precio <= 0:
+        raise BusinessError("El rango mínimo y el precio deben ser mayores a cero.")
+    if max_q is not None and max_q < min_q:
+        raise BusinessError("El rango máximo no puede ser menor al mínimo.")
+    if bono_u > 0 and not bono_p:
+        bono_p = prod
+    if tarifa_id:
+        conn.execute(
+            "UPDATE tarifas SET producto=?, min_qty=?, max_qty=?, precio=?, bonificacion_unidades=?, bonificacion_producto=? WHERE id=?",
+            (prod, min_q, max_q, r2(precio), bono_u, bono_p, tarifa_id),
+        )
+        return tarifa_id
+    return conn.execute(
+        "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
+        "VALUES (?,?,?,?,?,?)",
+        (prod, min_q, max_q, r2(precio), bono_u, bono_p),
+    ).lastrowid
+
+
+def eliminar_tarifa(conn, tarifa_id: int) -> None:
+    conn.execute("DELETE FROM tarifas WHERE id=?", (tarifa_id,))
+
+
+def tarifa_detalle(conn, producto: str, qty: int) -> Dict[str, Any]:
+    prods = productos_map(conn)
+    if producto not in prods:
         raise BusinessError(f"Producto desconocido: {producto}")
     for t in conn.execute("SELECT * FROM tarifas WHERE producto=? ORDER BY min_qty DESC", (producto,)):
         if qty >= t["min_qty"] and (t["max_qty"] is None or qty <= t["max_qty"]):
             tramo = f"{t['min_qty']} a {t['max_qty'] if t['max_qty'] else 'sin límite'}"
-            return float(t["precio"]), tramo
+            bono_u = int(t["bonificacion_unidades"] or 0)
+            bono_p = t["bonificacion_producto"] or (producto if bono_u > 0 else "")
+            return {"precio": float(t["precio"]), "tramo": tramo, "bono_unidades": bono_u, "bono_producto": bono_p}
     raise BusinessError(f"No hay tarifa configurada para {producto} x {qty}.")
+
+
+def precio_unitario(conn, producto: str, qty: int) -> Tuple[float, str]:
+    det = tarifa_detalle(conn, producto, qty)
+    return det["precio"], det["tramo"]
+
+
+def obtener_catalogo(conn, tipo: str, base_list: List[str]) -> List[str]:
+    extras = [r[0] for r in conn.execute("SELECT valor FROM catalogos_extra WHERE tipo=? ORDER BY valor", (tipo,))]
+    out = list(base_list)
+    for v in extras:
+        if v not in out:
+            out.append(v)
+    return out
+
+
+def agregar_catalogo(conn, tipo: str, valor: str) -> str:
+    t = (tipo or "").strip().upper()
+    v = (valor or "").strip()
+    if not t or not v:
+        raise BusinessError("El valor no puede estar vacío.")
+    conn.execute("INSERT OR IGNORE INTO catalogos_extra(tipo, valor) VALUES (?,?)", (t, v))
+    return v
 
 
 def desglose_igv(total: float) -> Dict[str, float]:
@@ -101,8 +217,47 @@ def desglose_igv(total: float) -> Dict[str, float]:
 
 
 # =============================================================================
-# INVENTARIO (costo promedio ponderado)
+# INVENTARIO (costo promedio ponderado) + CRUD INSUMOS
 # =============================================================================
+def crear_item(conn, d: Dict[str, Any]) -> int:
+    cod = "".join(c for c in (d.get("codigo") or "").upper().strip() if c.isalnum() or c in ("_", "-"))[:16]
+    nombre = (d.get("nombre") or "").strip()
+    if not cod or not nombre:
+        raise BusinessError("Código y nombre del insumo son obligatorios.")
+    if conn.execute("SELECT id FROM items WHERE codigo=?", (cod,)).fetchone():
+        raise BusinessError(f"Ya existe un insumo con el código {cod}.")
+    return conn.execute(
+        "INSERT INTO items(codigo, nombre, tipo, unidad, stock, costo_promedio, stock_minimo, cuenta_pcge) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (cod, nombre, d.get("tipo") or "ENVASE", d.get("unidad") or "und",
+         float(d.get("stock") or 0), float(d.get("costo_promedio") or 0),
+         float(d.get("stock_minimo") or 0), d.get("cuenta_pcge") or "2611"),
+    ).lastrowid
+
+
+def actualizar_item(conn, item_id: int, d: Dict[str, Any]) -> None:
+    it = conn.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
+    if not it:
+        raise BusinessError("Insumo no encontrado.")
+    nombre = (d.get("nombre") or "").strip()
+    if not nombre:
+        raise BusinessError("El nombre es obligatorio.")
+    conn.execute(
+        "UPDATE items SET nombre=?, tipo=?, unidad=?, stock_minimo=?, cuenta_pcge=? WHERE id=?",
+        (nombre, d.get("tipo") or it["tipo"], d.get("unidad") or it["unidad"],
+         float(d.get("stock_minimo") or 0), d.get("cuenta_pcge") or it["cuenta_pcge"], item_id),
+    )
+
+
+def eliminar_item(conn, item_id: int) -> None:
+    it = conn.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
+    if not it:
+        raise BusinessError("Insumo no encontrado.")
+    if it["codigo"] in ("BOT10", "BID20N", "TAPA", "PREC", "ETIQ", "DET", "SAN", "AI", "CART2", "DISPV"):
+        raise BusinessError("Insumo base del BOM/sistema: puedes editar su nombre o stock mínimo.")
+    if conn.execute("SELECT COUNT(*) FROM movimientos_inv WHERE item_id=?", (item_id,)).fetchone()[0] > 0:
+        raise BusinessError("El insumo tiene movimientos en kardex y no puede eliminarse.")
+    conn.execute("DELETE FROM items WHERE id=?", (item_id,))
 def item_por_codigo(conn, codigo: str) -> sqlite3.Row:
     it = conn.execute("SELECT * FROM items WHERE codigo=?", (codigo,)).fetchone()
     if not it:
@@ -584,14 +739,26 @@ def guardar_cliente(conn, data: Dict[str, Any], cliente_id: Optional[int] = None
         raise BusinessError("El RUC debe tener 11 dígitos.")
     if doc_tipo == "1" and doc and (len(doc) != 8 or not doc.isdigit()):
         raise BusinessError("El DNI debe tener 8 dígitos.")
-    vals = (nombre, doc_tipo, doc, data.get("telefono"), data.get("direccion"), data.get("zona") or "General",
-            data.get("frecuencia_estimada_dias") or None, data.get("meta_mensual") or None)
+    vals = (
+        nombre, doc_tipo, doc, data.get("telefono"), data.get("direccion"),
+        data.get("zona") or "General",
+        data.get("frecuencia_estimada_dias") or None,
+        data.get("meta_mensual") or None,
+        (data.get("maps_url") or "").strip(),
+        (data.get("comentario") or "").strip(),
+    )
     if cliente_id:
-        conn.execute("UPDATE clientes SET nombre=?,doc_tipo=?,doc_num=?,telefono=?,direccion=?,zona=?,"
-                     "frecuencia_estimada_dias=?,meta_mensual=? WHERE id=?", vals + (cliente_id,))
+        conn.execute(
+            "UPDATE clientes SET nombre=?,doc_tipo=?,doc_num=?,telefono=?,direccion=?,zona=?,"
+            "frecuencia_estimada_dias=?,meta_mensual=?,maps_url=?,comentario=? WHERE id=?",
+            vals + (cliente_id,),
+        )
         return cliente_id
-    return conn.execute("INSERT INTO clientes(nombre,doc_tipo,doc_num,telefono,direccion,zona,"
-                        "frecuencia_estimada_dias,meta_mensual) VALUES (?,?,?,?,?,?,?,?)", vals).lastrowid
+    return conn.execute(
+        "INSERT INTO clientes(nombre,doc_tipo,doc_num,telefono,direccion,zona,"
+        "frecuencia_estimada_dias,meta_mensual,maps_url,comentario) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        vals,
+    ).lastrowid
 
 
 def saldo_envases(conn) -> Dict[int, Dict[str, int]]:
@@ -638,22 +805,38 @@ def movimiento_envase(conn, data: Dict[str, Any]) -> None:
 
 
 def cotizar_venta(conn, v: VentaIn) -> Dict[str, Any]:
-    """Calcula precios (tarifa por volumen total del producto en el comprobante) sin grabar."""
+    """Calcula precios por volumen y bonificaciones multi-producto sin grabar."""
     cfg = get_config(conn)
+    prods = productos_map(conn)
     qty_prod: Dict[str, int] = defaultdict(int)
     for it in v.items:
-        if it.producto not in PRODUCTOS:
+        if it.producto not in prods:
             raise BusinessError(f"Producto desconocido: {it.producto}")
         qty_prod[it.producto] += it.cantidad
+
+    bonos_asignados = set()
+    bonos_resumen: List[Dict[str, Any]] = []
     lineas = []
     for it in v.items:
-        precio_lista, tramo = precio_unitario(conn, it.producto, qty_prod[it.producto])
+        td = tarifa_detalle(conn, it.producto, qty_prod[it.producto])
+        precio_lista, tramo = td["precio"], td["tramo"]
         precio = precio_lista
-        if it.producto == "ACC" and it.precio_manual:
+        if (it.producto == "ACC" or not prods[it.producto]["requiere_lote"]) and it.precio_manual:
             precio = float(it.precio_manual)
-        lineas.append({"producto": it.producto, "cantidad": it.cantidad, "lote_linea_id": it.lote_linea_id,
-                       "precio_lista": precio_lista, "precio_unit": precio, "tramo": tramo,
-                       "subtotal": r2(precio * it.cantidad), "descuento": 0.0})
+        bono_u, bono_p = 0, ""
+        if td["bono_unidades"] > 0 and it.producto not in bonos_asignados:
+            bono_u = td["bono_unidades"]
+            bono_p = td["bono_producto"]
+            bonos_asignados.add(it.producto)
+            bono_nom = prods.get(bono_p, {}).get("nombre", bono_p)
+            bonos_resumen.append({"origen": it.producto, "unidades": bono_u, "producto": bono_p, "nombre": bono_nom})
+        lineas.append({
+            "producto": it.producto, "nombre": prods[it.producto]["nombre"],
+            "cantidad": it.cantidad, "lote_linea_id": it.lote_linea_id,
+            "precio_lista": precio_lista, "precio_unit": precio, "tramo": tramo,
+            "subtotal": r2(precio * it.cantidad), "descuento": 0.0,
+            "bono_unidades": bono_u, "bono_producto": bono_p,
+        })
     descuento = 0.0
     if v.aplicar_descuento:
         fid = prediction_engine.estado_fidelizacion(conn, v.cliente_id, v.fecha)
@@ -666,7 +849,7 @@ def cotizar_venta(conn, v: VentaIn) -> Dict[str, Any]:
         objetivo["descuento"] = r2(descuento)
         objetivo["subtotal"] = r2(objetivo["subtotal"] - descuento)
     total = r2(sum(l["subtotal"] for l in lineas))
-    return {"lineas": lineas, "descuento": r2(descuento), **desglose_igv(total)}
+    return {"lineas": lineas, "bonificaciones": bonos_resumen, "descuento": r2(descuento), **desglose_igv(total)}
 
 
 def _siguiente_numero(conn, serie: str) -> int:
@@ -675,6 +858,7 @@ def _siguiente_numero(conn, serie: str) -> int:
 
 def crear_venta(conn, v: VentaIn) -> int:
     cfg = get_config(conn)
+    prods = productos_map(conn)
     parse_date(v.fecha)
     cli = conn.execute("SELECT * FROM clientes WHERE id=?", (v.cliente_id,)).fetchone()
     if not cli:
@@ -695,9 +879,9 @@ def crear_venta(conn, v: VentaIn) -> int:
     # Validación de lotes (bloqueo sanitario) y stock
     uso_linea: Dict[int, int] = defaultdict(int)
     for ln in cot["lineas"]:
-        if PRODUCTOS[ln["producto"]]["requiere_lote"]:
+        if prods[ln["producto"]]["requiere_lote"]:
             if not ln["lote_linea_id"]:
-                raise BusinessError(f"Seleccione el Código de Lote para {PRODUCTOS[ln['producto']]['nombre']}.")
+                raise BusinessError(f"Seleccione el Código de Lote para {prods[ln['producto']]['nombre']}.")
             row = conn.execute("SELECT ll.*, l.codigo, l.estado, l.fecha_vencimiento, l.motivo_bloqueo "
                                "FROM lote_lineas ll JOIN lotes l ON l.id=ll.lote_id WHERE ll.id=?",
                                (ln["lote_linea_id"],)).fetchone()
@@ -713,11 +897,13 @@ def crear_venta(conn, v: VentaIn) -> int:
             if uso_linea[row["id"]] > disp:
                 raise BusinessError(f"El lote {row['codigo']} solo tiene {disp} unidades disponibles.")
             ln["costo_unit"] = row["costo_unit"]
-        else:
+        elif ln["producto"] in VENTA_DIRECTA_ITEM:
             it = item_por_codigo(conn, VENTA_DIRECTA_ITEM[ln["producto"]])
             if it["stock"] < ln["cantidad"]:
                 raise BusinessError(f"Stock insuficiente de {it['nombre']} ({it['stock']:g}).")
             ln["costo_unit"] = it["costo_promedio"]
+        else:
+            ln["costo_unit"] = 0.0
 
     serie = cfg["serie_factura"] if v.tipo_doc == "01" else cfg["serie_boleta"]
     numero = _siguiente_numero(conn, serie)
@@ -734,11 +920,12 @@ def crear_venta(conn, v: VentaIn) -> int:
         (v.fecha, v.tipo_doc, serie, numero, v.cliente_id, cot["base"], cot["igv"], cot["total"], v.medio_pago,
          pagado, estado, int(cot["descuento"] > 0), cot["descuento"], costo_total, v.observaciones)).lastrowid
     for ln in cot["lineas"]:
-        conn.execute("INSERT INTO venta_items(venta_id,producto,lote_linea_id,cantidad,precio_lista,precio_unit,"
-                     "subtotal,costo_unit) VALUES (?,?,?,?,?,?,?,?)",
-                     (venta_id, ln["producto"], ln["lote_linea_id"], ln["cantidad"], ln["precio_lista"],
-                      ln["precio_unit"], ln["subtotal"], ln["costo_unit"]))
-        if ln["lote_linea_id"] and PRODUCTOS[ln["producto"]]["requiere_lote"]:
+        conn.execute(
+            "INSERT INTO venta_items(venta_id,producto,lote_linea_id,cantidad,precio_lista,precio_unit,"
+            "subtotal,costo_unit,bonificacion_unidades,bonificacion_producto) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (venta_id, ln["producto"], ln["lote_linea_id"], ln["cantidad"], ln["precio_lista"],
+             ln["precio_unit"], ln["subtotal"], ln["costo_unit"], ln["bono_unidades"], ln["bono_producto"]))
+        if ln["lote_linea_id"] and prods[ln["producto"]]["requiere_lote"]:
             conn.execute("UPDATE lote_lineas SET vendido = vendido + ? WHERE id=?", (ln["cantidad"], ln["lote_linea_id"]))
         elif ln["producto"] in VENTA_DIRECTA_ITEM:
             inv_salida(conn, VENTA_DIRECTA_ITEM[ln["producto"]], v.fecha, ln["cantidad"], "VENTA",
@@ -759,8 +946,9 @@ def anular_venta(conn, venta_id: int) -> None:
     v = conn.execute("SELECT * FROM ventas WHERE id=?", (venta_id,)).fetchone()
     if not v:
         raise BusinessError("Venta no encontrada.")
+    prods = productos_map(conn)
     for it in rows(conn.execute("SELECT * FROM venta_items WHERE venta_id=?", (venta_id,))):
-        if it["lote_linea_id"] and PRODUCTOS[it["producto"]]["requiere_lote"]:
+        if it["lote_linea_id"] and prods.get(it["producto"], {}).get("requiere_lote"):
             conn.execute("UPDATE lote_lineas SET vendido = MAX(0, vendido - ?) WHERE id=?",
                          (it["cantidad"], it["lote_linea_id"]))
     for m in rows(conn.execute("SELECT * FROM movimientos_inv WHERE venta_id=?", (venta_id,))):
@@ -1296,8 +1484,9 @@ def compute_kpis(conn, d1: str, d2: str) -> Dict[str, Any]:
     mix = rows(conn.execute(
         "SELECT vi.producto, SUM(vi.cantidad) unidades, SUM(vi.subtotal) monto FROM venta_items vi "
         "JOIN ventas v ON v.id=vi.venta_id WHERE v.fecha BETWEEN ? AND ? GROUP BY vi.producto", (d1, d2)))
+    prods = productos_map(conn)
     for m in mix:
-        m["nombre"] = PRODUCTOS[m["producto"]]["nombre"]
+        m["nombre"] = prods.get(m["producto"], {}).get("nombre", m["producto"])
     serie_ventas = rows(conn.execute("SELECT fecha, SUM(total) total FROM ventas WHERE fecha BETWEEN ? AND ? "
                                      "GROUP BY fecha ORDER BY fecha", (d1, d2)))
     uai = res["ebit"]
@@ -1492,6 +1681,7 @@ def render_whatsapp_template(
     producto: str = "BID20R",
     cantidad: int = 2,
     promo_url: str = "",
+    items: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     from urllib.parse import quote
     tpl = conn.execute("SELECT * FROM whatsapp_templates WHERE id=?", (template_id,)).fetchone()
@@ -1501,18 +1691,57 @@ def render_whatsapp_template(
     if not cli:
         raise BusinessError("Cliente no encontrado.")
     cfg = get_config(conn)
-    cant = max(1, int(cantidad or 1))
-    p_unit, tramo = precio_unitario(conn, producto, cant)
+    prods = productos_map(conn)
+
+    lista_req = items if items else [{"producto": producto, "cantidad": cantidad}]
+    qty_prod: Dict[str, int] = defaultdict(int)
+    for it in lista_req:
+        q = int(it.get("cantidad") or 0)
+        p = it.get("producto") or ""
+        if q > 0 and p in prods:
+            qty_prod[p] += q
+    if not qty_prod:
+        raise BusinessError("Agregue al menos un producto con cantidad mayor a cero.")
+
     fid = prediction_engine.estado_fidelizacion(conn, cliente_id)
     desc = cfg_float(cfg, "descuento_fidelidad_monto") if fid["aplica_descuento_fin_mes"] else 0.0
-    monto = r2(max(0.0, p_unit * cant - desc))
+
+    partes_detalle: List[str] = []
+    partes_bono: List[str] = []
+    total_bruto = 0.0
+    total_cant = 0
+    primer_p_unit = 0.0
+    primer_tramo = ""
+    primer_nombre = ""
+
+    for p, q in qty_prod.items():
+        td = tarifa_detalle(conn, p, q)
+        sub = r2(td["precio"] * q)
+        total_bruto += sub
+        total_cant += q
+        nom = prods[p]["nombre"]
+        if not primer_nombre:
+            primer_nombre, primer_p_unit, primer_tramo = nom, td["precio"], td["tramo"]
+        txt_ln = f"{q}x {nom} (S/ {sub:.2f})"
+        if td["bono_unidades"] > 0:
+            b_nom = prods.get(td["bono_producto"], {}).get("nombre", td["bono_producto"])
+            bono_txt = f"+ {td['bono_unidades']} {b_nom} GRATIS"
+            txt_ln += f" [{bono_txt}]"
+            partes_bono.append(bono_txt)
+        partes_detalle.append(txt_ln)
+
+    monto = r2(max(0.0, total_bruto - desc))
+    detalle_str = " + ".join(partes_detalle)
+    bono_str = ", ".join(partes_bono) if partes_bono else "Sin bonos adicionales"
 
     reemplazos = {
         "{nombre}": cli["nombre"],
         "{zona}": cli["zona"] or "General",
-        "{cantidad}": str(cant),
-        "{producto}": PRODUCTOS[producto]["nombre"],
-        "{precio_unit}": f"{p_unit:.2f}",
+        "{cantidad}": str(total_cant),
+        "{producto}": primer_nombre if len(qty_prod) == 1 else detalle_str,
+        "{detalle_pedido}": detalle_str,
+        "{bonificaciones}": bono_str,
+        "{precio_unit}": f"{primer_p_unit:.2f}",
         "{monto}": f"{monto:.2f}",
         "{descuento}": f"{desc:.2f}",
         "{marca}": cfg.get("nombre_comercial") or "ACQUA Nova",
@@ -1521,13 +1750,198 @@ def render_whatsapp_template(
     mensaje = tpl["cuerpo"]
     for k, v in reemplazos.items():
         mensaje = mensaje.replace(k, v)
+    if len(qty_prod) > 1 and "{detalle_pedido}" not in tpl["cuerpo"] and "{producto}" not in tpl["cuerpo"]:
+        mensaje = f"{mensaje.strip()} | Pedido: {detalle_str}"
+    if partes_bono and "{bonificaciones}" not in tpl["cuerpo"] and "GRATIS" not in mensaje:
+        mensaje = f"{mensaje.strip()} | 🎁 Incluye bono: {bono_str}"
     mensaje = " ".join(mensaje.split()) if "\n" not in mensaje else mensaje.strip()
     tel = prediction_engine.normalize_phone_pe(cli["telefono"])
     url = f"https://wa.me/51{tel}?text={quote(mensaje, safe='')}" if tel else ""
     return {
         "mensaje": mensaje, "whatsapp_url": url, "telefono": tel,
-        "monto": monto, "precio_unit": p_unit, "tramo": tramo, "descuento": desc,
+        "monto": monto, "precio_unit": primer_p_unit, "tramo": primer_tramo,
+        "descuento": desc, "bonificaciones": partes_bono, "detalle": detalle_str,
     }
+
+
+# =============================================================================
+# V2.1: COTIZACIONES, IMPRESIÓN DE COMPROBANTES Y CRUD EDICIÓN CALIDAD
+# =============================================================================
+def crear_cotizacion(conn, v: VentaIn, vigencia_dias: int = 7) -> int:
+    parse_date(v.fecha)
+    cli = conn.execute("SELECT id FROM clientes WHERE id=?", (v.cliente_id,)).fetchone()
+    if not cli:
+        raise BusinessError("Seleccione un cliente válido.")
+    if not v.items:
+        raise BusinessError("Agregue al menos un producto.")
+    cot = cotizar_venta(conn, v)
+    pref = f"COT-{periodo_de(v.fecha)}-"
+    row = conn.execute("SELECT codigo FROM cotizaciones WHERE codigo LIKE ? ORDER BY codigo DESC LIMIT 1",
+                       (pref + "%",)).fetchone()
+    seq = int(row["codigo"].split("-")[-1]) + 1 if row else 1
+    codigo = f"{pref}{seq:03d}"
+    cid = conn.execute(
+        "INSERT INTO cotizaciones(codigo, fecha, vigencia_dias, cliente_id, base, igv, total, descuento_monto, observaciones) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        (codigo, v.fecha, int(vigencia_dias or 7), v.cliente_id, cot["base"], cot["igv"], cot["total"],
+         cot["descuento"], v.observaciones),
+    ).lastrowid
+    for ln in cot["lineas"]:
+        conn.execute(
+            "INSERT INTO cotizacion_items(cotizacion_id, producto, cantidad, precio_lista, precio_unit, subtotal, "
+            "bonificacion_unidades, bonificacion_producto) VALUES (?,?,?,?,?,?,?,?)",
+            (cid, ln["producto"], ln["cantidad"], ln["precio_lista"], ln["precio_unit"], ln["subtotal"],
+             ln["bono_unidades"], ln["bono_producto"]),
+        )
+    return cid
+
+
+def cotizaciones_listado(conn) -> List[Dict[str, Any]]:
+    data = rows(conn.execute(
+        "SELECT q.*, c.nombre AS cliente, c.doc_num, c.zona FROM cotizaciones q "
+        "JOIN clientes c ON c.id=q.cliente_id ORDER BY q.fecha DESC, q.id DESC LIMIT 60"
+    ))
+    prods = productos_map(conn)
+    items = defaultdict(list)
+    for it in rows(conn.execute("SELECT * FROM cotizacion_items")):
+        it["nombre_prod"] = prods.get(it["producto"], {}).get("nombre", it["producto"])
+        items[it["cotizacion_id"]].append(it)
+    for d in data:
+        d["items"] = items.get(d["id"], [])
+    return data
+
+
+def cotizacion_detalle(conn, cot_id: int) -> Dict[str, Any]:
+    q = conn.execute(
+        "SELECT q.*, c.nombre AS cliente, c.doc_tipo, c.doc_num, c.direccion, c.telefono, c.zona "
+        "FROM cotizaciones q JOIN clientes c ON c.id=q.cliente_id WHERE q.id=?", (cot_id,)
+    ).fetchone()
+    if not q:
+        raise BusinessError("Cotización no encontrada.")
+    prods = productos_map(conn)
+    items = rows(conn.execute("SELECT * FROM cotizacion_items WHERE cotizacion_id=?", (cot_id,)))
+    for it in items:
+        it["nombre_prod"] = prods.get(it["producto"], {}).get("nombre", it["producto"])
+        if it["bonificacion_unidades"]:
+            it["bono_nombre"] = prods.get(it["bonificacion_producto"], {}).get("nombre", it["bonificacion_producto"])
+    return {"doc": dict(q), "items": items, "tipo_vista": "COTIZACION"}
+
+
+def eliminar_cotizacion(conn, cot_id: int) -> None:
+    conn.execute("DELETE FROM cotizaciones WHERE id=?", (cot_id,))
+
+
+def venta_detalle_imprimible(conn, venta_id: int) -> Dict[str, Any]:
+    v = conn.execute(
+        "SELECT v.*, c.nombre AS cliente, c.doc_tipo, c.doc_num, c.direccion, c.telefono, c.zona "
+        "FROM ventas v JOIN clientes c ON c.id=v.cliente_id WHERE v.id=?", (venta_id,)
+    ).fetchone()
+    if not v:
+        raise BusinessError("Comprobante no encontrado.")
+    prods = productos_map(conn)
+    items = rows(conn.execute(
+        "SELECT vi.*, l.codigo AS lote_codigo, l.fecha_vencimiento AS lote_venc "
+        "FROM venta_items vi LEFT JOIN lote_lineas ll ON ll.id=vi.lote_linea_id "
+        "LEFT JOIN lotes l ON l.id=ll.lote_id WHERE vi.venta_id=?", (venta_id,)
+    ))
+    for it in items:
+        it["nombre_prod"] = prods.get(it["producto"], {}).get("nombre", it["producto"])
+        if it["bonificacion_unidades"]:
+            it["bono_nombre"] = prods.get(it["bonificacion_producto"], {}).get("nombre", it["bonificacion_producto"])
+    d = dict(v)
+    d["codigo"] = f"{d['serie']}-{int(d['numero']):08d}"
+    return {"doc": d, "items": items, "tipo_vista": "FACTURA" if d["tipo_doc"] == "01" else "BOLETA"}
+
+
+def actualizar_qc_lectura(
+    conn, reading_id: int, fecha: str, hora: str, valores: Dict[str, Optional[float]], analista: str,
+) -> Dict[str, Any]:
+    r = conn.execute("SELECT * FROM qc_lecturas WHERE id=?", (reading_id,)).fetchone()
+    if not r:
+        raise BusinessError("Lectura QC no encontrada.")
+    punto = r["punto"]
+    faltan = [PARAMETROS_QC[p][0] for p in PUNTOS_MUESTREO[punto]["requeridos"] if valores.get(p) is None]
+    if faltan:
+        raise BusinessError(f"Parámetros obligatorios para {PUNTOS_MUESTREO[punto]['nombre']}: {', '.join(faltan)}")
+    ok, desv = evaluar_lectura(punto, valores)
+    conn.execute(
+        "UPDATE qc_lecturas SET fecha=?, hora=?, ph=?, tds=?, conductividad=?, dureza=?, cloro=?, ozono=?, "
+        "turbiedad=?, conforme=?, desviaciones=?, analista=? WHERE id=?",
+        (fecha, hora, valores.get("ph"), valores.get("tds"), valores.get("conductividad"),
+         valores.get("dureza"), valores.get("cloro"), valores.get("ozono"), valores.get("turbiedad"),
+         int(ok), "; ".join(desv), analista, reading_id),
+    )
+    estado = reevaluar_lote(conn, r["lote_id"])
+    return {"conforme": ok, "desviaciones": desv, "estado_lote": estado, "lote_id": r["lote_id"]}
+
+
+def eliminar_qc_lectura(conn, reading_id: int) -> None:
+    r = conn.execute("SELECT lote_id FROM qc_lecturas WHERE id=?", (reading_id,)).fetchone()
+    if not r:
+        raise BusinessError("Lectura QC no encontrada.")
+    conn.execute("DELETE FROM qc_lecturas WHERE id=?", (reading_id,))
+    reevaluar_lote(conn, r["lote_id"])
+
+
+def actualizar_micro(conn, micro_id: int, data: Dict[str, Any]) -> bool:
+    prev = conn.execute("SELECT lote_id FROM micro_analisis WHERE id=?", (micro_id,)).fetchone()
+    if not prev:
+        raise BusinessError("Ensayo microbiológico no encontrado.")
+    desv = []
+    for k, (nombre, unidad, lim) in LIMITES_MICRO.items():
+        v = data.get(k)
+        if v is not None and v > lim:
+            desv.append(f"{nombre} {v:g} {unidad} (límite {lim:g})")
+    ok = not desv
+    obs = data.get("observaciones") or ""
+    if desv:
+        obs = ("; ".join(desv) + (" · " + obs if obs else ""))
+    new_lote_id = data.get("lote_id")
+    conn.execute(
+        "UPDATE micro_analisis SET lote_id=?,fecha=?,laboratorio=?,acreditado=?,informe=?,"
+        "coliformes_totales=?,coliformes_termotolerantes=?,e_coli=?,pseudomonas=?,heterotrofos=?,"
+        "conforme=?,observaciones=? WHERE id=?",
+        (new_lote_id, data["fecha"], data.get("laboratorio"), int(bool(data.get("acreditado", True))),
+         data.get("informe"), data.get("coliformes_totales"), data.get("coliformes_termotolerantes"),
+         data.get("e_coli"), data.get("pseudomonas"), data.get("heterotrofos"), int(ok), obs, micro_id),
+    )
+    for lid in {prev["lote_id"], new_lote_id}:
+        if lid:
+            reevaluar_lote(conn, int(lid))
+    return ok
+
+
+def eliminar_micro(conn, micro_id: int) -> None:
+    prev = conn.execute("SELECT lote_id FROM micro_analisis WHERE id=?", (micro_id,)).fetchone()
+    if not prev:
+        raise BusinessError("Ensayo microbiológico no encontrado.")
+    conn.execute("DELETE FROM micro_analisis WHERE id=?", (micro_id,))
+    if prev["lote_id"]:
+        reevaluar_lote(conn, int(prev["lote_id"]))
+
+
+def actualizar_descarga(conn, log_id: int, data: Dict[str, Any]) -> bool:
+    if not conn.execute("SELECT id FROM descargas WHERE id=?", (log_id,)).fetchone():
+        raise BusinessError("Registro de descarga no encontrado.")
+    ok = True
+    for k, (mn, mx) in LIMITES_VMA.items():
+        v = data.get(k)
+        if v is None:
+            continue
+        if (mn is not None and v < mn) or (mx is not None and v > mx):
+            ok = False
+    conn.execute(
+        "UPDATE descargas SET fecha=?,lote_id=?,volumen_m3=?,destino=?,ph=?,temperatura=?,sst=?,aceites=?,"
+        "dbo=?,conforme=?,observaciones=? WHERE id=?",
+        (data["fecha"], data.get("lote_id"), data.get("volumen_m3"), data.get("destino"), data.get("ph"),
+         data.get("temperatura"), data.get("sst"), data.get("aceites"), data.get("dbo"), int(ok),
+         data.get("observaciones"), log_id),
+    )
+    return ok
+
+
+def eliminar_descarga(conn, log_id: int) -> None:
+    conn.execute("DELETE FROM descargas WHERE id=?", (log_id,))
 
 
 def crear_prestamo(conn, d: Dict[str, Any]) -> int:
