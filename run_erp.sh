@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SETUP_ONLY=0
+if [ "${1:-}" = "--setup-only" ]; then
+  SETUP_ONLY=1
+fi
+
 APP_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 cd "$APP_DIR"
 
@@ -22,28 +27,65 @@ echo "===================================================================="
 echo "  ACQUA Nova ERP v2.2 - Planta Embotelladora 300 LPH (Ancón, RMT)"
 echo "===================================================================="
 
+ensure_pip() {
+  if .venv_erp/bin/python -m pip --version >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "[1.5/4] Instalando pip en .venv_erp (sin ensurepip en el sistema)..."
+  local tmp_get_pip
+  tmp_get_pip="$(mktemp /tmp/get-pip.XXXXXX.py)"
+  if ! .venv_erp/bin/python - "$tmp_get_pip" <<'PY'
+import sys, urllib.request
+urllib.request.urlretrieve("https://bootstrap.pypa.io/get-pip.py", sys.argv[1])
+PY
+  then
+    rm -f "$tmp_get_pip"
+    echo "[ERROR] No se pudo descargar get-pip.py. Verifica tu conexión a internet o instala python3-venv."
+    return 1
+  fi
+  if ! .venv_erp/bin/python "$tmp_get_pip" --quiet; then
+    rm -f "$tmp_get_pip"
+    echo "[ERROR] Falló la instalación de pip en .venv_erp."
+    return 1
+  fi
+  rm -f "$tmp_get_pip"
+}
+
 # Verificar si .venv_erp existe y sigue apuntando a la ruta actual (portable tras mover/renombrar carpeta)
 VENV_OK=0
-if [ -x ".venv_erp/bin/python" ] && [ -f ".venv_erp/bin/activate" ]; then
-  if grep -qF "VIRTUAL_ENV='$APP_DIR/.venv_erp'" .venv_erp/bin/activate || grep -qF "VIRTUAL_ENV=\"$APP_DIR/.venv_erp\"" .venv_erp/bin/activate; then
-    if .venv_erp/bin/python -c "import fastapi, uvicorn, jinja2, openpyxl, pandas" >/dev/null 2>&1; then
-      VENV_OK=1
+if [ -d ".venv_erp" ]; then
+  if [ -x ".venv_erp/bin/python" ] && [ -f ".venv_erp/bin/activate" ]; then
+    if grep -qF "VIRTUAL_ENV='$APP_DIR/.venv_erp'" .venv_erp/bin/activate \
+       || grep -qF "VIRTUAL_ENV=\"$APP_DIR/.venv_erp\"" .venv_erp/bin/activate \
+       || grep -qF "VIRTUAL_ENV=$APP_DIR/.venv_erp" .venv_erp/bin/activate; then
+      if .venv_erp/bin/python -c "import fastapi, uvicorn, jinja2, openpyxl, pandas, httpx" >/dev/null 2>&1; then
+        VENV_OK=1
+      fi
+    else
+      echo "[!] Carpeta movida/renombrada detectada; reconstruyendo entorno virtual .venv_erp..."
+      rm -rf .venv_erp
     fi
   else
-    echo "[!] Carpeta movida/renombrada detectada; reconstruyendo entorno virtual .venv_erp..."
+    echo "[!] Entorno virtual .venv_erp incompleto detectado; reconstruyendo..."
     rm -rf .venv_erp
   fi
 fi
 
 if [ "$VENV_OK" -eq 0 ]; then
-  if [ ! -d ".venv_erp" ] || [ ! -x ".venv_erp/bin/python" ]; then
+  if [ ! -d ".venv_erp" ] || [ ! -x ".venv_erp/bin/python" ] || [ ! -f ".venv_erp/bin/activate" ]; then
     echo "[1/4] Creando entorno virtual .venv_erp en $APP_DIR..."
-    python3 -m venv .venv_erp
+    if python3 -c "import ensurepip" >/dev/null 2>&1; then
+      python3 -m venv .venv_erp
+    else
+      python3 -m venv --without-pip .venv_erp
+    fi
   fi
+  ensure_pip
   echo "[2/4] Instalando/actualizando dependencias..."
   .venv_erp/bin/python -m pip install -q -r requirements.txt
   touch .venv_erp/.deps_ok
 elif [ ! -f ".venv_erp/.deps_ok" ] || [ "requirements.txt" -nt ".venv_erp/.deps_ok" ]; then
+  ensure_pip
   echo "[2/4] Actualizando dependencias..."
   .venv_erp/bin/python -m pip install -q -r requirements.txt
   touch .venv_erp/.deps_ok
@@ -52,6 +94,11 @@ fi
 if [ ! -f "erp_acqua.db" ]; then
   echo "[3/4] Inicializando base de datos con datos semilla..."
   .venv_erp/bin/python seed.py
+fi
+
+if [ "$SETUP_ONLY" -eq 1 ]; then
+  echo "[OK] Entorno virtual y dependencias listos en $APP_DIR/.venv_erp"
+  exit 0
 fi
 
 # Liberar instancia previa de uvicorn de este ERP si quedó colgada en puerto 8000

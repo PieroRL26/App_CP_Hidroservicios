@@ -2,9 +2,16 @@ __pycache__/
 *.py[cod]
 .venv*/
 venv/
+node_modules/
+.env
+.env.*
+!.env.example
 *.db
 *.db-shm
 *.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite*
 .pytest_cache/
 .vscode/
 _legacy_v1/
