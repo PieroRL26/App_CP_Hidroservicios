@@ -5,7 +5,7 @@ from datetime import date
 from typing import Dict, Optional
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 
 import security
 from database import db_session, rows
@@ -27,15 +27,19 @@ from services import (
     actualizar_micro,
     actualizar_qc_lectura,
     ajustar_inventario,
+    bom_listado,
     crear_item,
     crear_lote,
     descartar_lote,
+    eliminar_bom_item,
     eliminar_descarga,
     eliminar_item,
     eliminar_lote,
     eliminar_micro,
     eliminar_qc_lectura,
     flota_disponible,
+    guardar_bom_item,
+    kardex_insumo,
     liberar_tras_reanalisis,
     lotes_listado,
     registrar_descarga,
@@ -210,16 +214,16 @@ def api_crear_lote(request: Request, payload: LoteIn):
 # INVENTARIO
 # =============================================================================
 @router.get("/inventario", response_class=HTMLResponse)
-def inventario_page(request: Request):
+def inventario_page(request: Request, item_id: Optional[str] = None):
+    filtro_id = int(item_id) if (item_id and item_id.isdigit()) else None
     with db_session() as conn:
         user = require_module(request, conn, "inventario")
-        ctx = base_ctx(request, "inventario", "Inventario de Insumos y Envases", conn, user)
+        ctx = base_ctx(request, "inventario", "Inventario, Kardex Valorizado y Receta BOM", conn, user)
         ctx.update({
             "items": rows(conn.execute("SELECT * FROM items ORDER BY tipo, nombre")),
-            "movimientos": rows(conn.execute(
-                "SELECT m.*, i.codigo, i.nombre, i.unidad FROM movimientos_inv m "
-                "JOIN items i ON i.id=m.item_id ORDER BY m.id DESC LIMIT 60"
-            )),
+            "kardex": kardex_insumo(conn, item_id=filtro_id, limit=180),
+            "filtro_item_id": filtro_id,
+            "bom_lista": bom_listado(conn),
             "activos_aux": rows(conn.execute(
                 "SELECT * FROM activos WHERE categoria IN ('PALETS','FLOTA_BIDONES','DISPENSADORES') ORDER BY id"
             )),
@@ -227,6 +231,54 @@ def inventario_page(request: Request):
             "flota_disp": flota_disponible(conn, "DISPENSADOR"),
         })
         return templates.TemplateResponse(request, "inventario.html", ctx)
+
+
+@router.get("/inventario/kardex.csv")
+def exportar_kardex_csv(request: Request, item_id: Optional[str] = None):
+    import csv, io
+    filtro_id = int(item_id) if (item_id and item_id.isdigit()) else None
+    with db_session() as conn:
+        require_module(request, conn, "inventario")
+        data = kardex_insumo(conn, item_id=filtro_id, limit=1000)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Fecha", "Codigo", "Insumo", "Tipo", "Entrada", "Salida", "Saldo Cant.", "Unidad", "Costo Unit. (S/)", "Valor Mov. (S/)", "Saldo Valorizado (S/)", "Referencia"])
+    for r in data:
+        w.writerow([r["fecha"], r["codigo"], r["nombre"], r["tipo"], f"{r['entrada']:.2f}", f"{r['salida']:.2f}",
+                    f"{r['saldo_cant']:.2f}", r["unidad"], f"{r['costo_unit']:.4f}", f"{r['valor_mov']:.2f}",
+                    f"{r['saldo_valor']:.2f}", r["referencia"]])
+    return Response(
+        content=b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="kardex_inventario_acqua.csv"'},
+    )
+
+
+@router.post("/inventario/bom/guardar")
+def post_guardar_bom(
+    request: Request,
+    producto_codigo: str = Form(...),
+    item_codigo: str = Form(...),
+    cantidad: float = Form(1.0),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "inventario")
+            guardar_bom_item(conn, producto_codigo, item_codigo, cantidad)
+            security.log_audit(conn, user, "inventario", "EDITAR", "bom", producto_codigo,
+                               f"BOM {producto_codigo}: {cantidad}x {item_codigo}")
+        return redir("/inventario", msg=f"Receta BOM actualizada: {producto_codigo} → {cantidad:g}x {item_codigo}.")
+    except BusinessError as e:
+        return redir("/inventario", err=str(e))
+
+
+@router.post("/inventario/bom/{bom_id}/eliminar")
+def post_eliminar_bom(request: Request, bom_id: int):
+    with db_session() as conn:
+        user = require_module(request, conn, "inventario")
+        eliminar_bom_item(conn, bom_id)
+        security.log_audit(conn, user, "inventario", "ELIMINAR", "bom", bom_id, f"Eliminó línea BOM #{bom_id}")
+    return redir("/inventario", msg="Insumo quitado de la receta BOM.")
 
 
 @router.post("/inventario/ajustar")

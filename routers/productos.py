@@ -1,10 +1,13 @@
 """routers/productos.py - Gestor independiente de Productos, Tarifas Escalonadas, Bonificaciones y Catálogos."""
 from __future__ import annotations
 
+import csv
+import io
+import json
 from typing import Optional
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 import security
@@ -15,6 +18,7 @@ from services import (
     agregar_catalogo,
     eliminar_producto,
     eliminar_tarifa,
+    exportar_catalogo_web,
     guardar_producto,
     guardar_tarifa,
     productos_map,
@@ -127,3 +131,81 @@ def api_agregar_catalogo(request: Request, payload: CatalogoIn):
             return {"ok": True, "tipo": payload.tipo.upper(), "valor": val}
     except BusinessError as e:
         raise HTTPException(400, str(e))
+
+
+@router.get("/api/public/catalogo.json")
+def api_public_catalogo():
+    """Endpoint JSON público (con CORS) para consumir catálogo y tarifario desde otro proyecto web."""
+    with db_session() as conn:
+        data = exportar_catalogo_web(conn)
+    return JSONResponse(
+        content=data,
+        headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"},
+    )
+
+
+@router.get("/productos/export/json")
+def export_catalogo_json(request: Request):
+    with db_session() as conn:
+        require_module(request, conn, "productos")
+        data = exportar_catalogo_web(conn)
+    return JSONResponse(
+        content=data,
+        headers={"Content-Disposition": 'attachment; filename="catalogo_acqua_nova.json"'},
+    )
+
+
+@router.get("/productos/export/js")
+def export_catalogo_js(request: Request):
+    with db_session() as conn:
+        require_module(request, conn, "productos")
+        data = exportar_catalogo_web(conn)
+    payload_js = json.dumps(data, ensure_ascii=False, indent=2)
+    helper = (
+        "// Catálogo y Tarifario ACQUA Nova ERP — listo para integrar en cualquier página web\n"
+        f"window.ACQUA_CATALOGO = {payload_js};\n"
+        "window.ACQUA_CATALOGO.cotizar = function(codigo, cantidad) {\n"
+        "  const qty = Math.max(1, parseInt(cantidad || 1, 10));\n"
+        "  const prod = (this.productos || []).find(p => p.codigo === codigo);\n"
+        "  if (!prod) return null;\n"
+        "  const tramo = (prod.tarifas || []).slice().reverse().find(t => qty >= t.min_cantidad && (t.max_cantidad === null || qty <= t.max_cantidad)) || prod.tarifas[0];\n"
+        "  if (!tramo) return null;\n"
+        "  return {\n"
+        "    codigo: prod.codigo,\n"
+        "    nombre: prod.nombre,\n"
+        "    cantidad: qty,\n"
+        "    precio_unitario: tramo.precio_unitario,\n"
+        "    subtotal: Number((tramo.precio_unitario * qty).toFixed(2)),\n"
+        "    bonificacion: tramo.bonificacion || null\n"
+        "  };\n"
+        "};\n"
+    )
+    return Response(
+        content=helper,
+        media_type="application/javascript; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="catalogo_acqua_nova.js"'},
+    )
+
+
+@router.get("/productos/export/csv")
+def export_catalogo_csv(request: Request):
+    with db_session() as conn:
+        require_module(request, conn, "productos")
+        data = exportar_catalogo_web(conn)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Codigo", "Producto", "Litros", "MinQty", "MaxQty", "PrecioUnit_IGV", "PrecioSinIGV", "BonoUnidades", "BonoProducto"])
+    for p in data["productos"]:
+        for t in p["tarifas"]:
+            bono = t.get("bonificacion") or {}
+            w.writerow([
+                p["codigo"], p["nombre"], p["litros"], t["min_cantidad"],
+                t["max_cantidad"] if t["max_cantidad"] is not None else "SIN_LIMITE",
+                f"{t['precio_unitario']:.2f}", f"{t['precio_sin_igv']:.2f}",
+                bono.get("unidades", 0), bono.get("producto", ""),
+            ])
+    return Response(
+        content=b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="catalogo_productos_tarifas.csv"'},
+    )

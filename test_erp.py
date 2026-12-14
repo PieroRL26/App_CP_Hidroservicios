@@ -137,10 +137,14 @@ def test_bom_explosion_and_lavado_obligatorio(seeded_env):
 
         inv_desp = {r["codigo"]: r["stock"] for r in conn.execute("SELECT codigo, stock FROM items")}
         assert inv_antes["BOT10"] - inv_desp["BOT10"] == 11
+        assert inv_antes["TAPA10"] - inv_desp["TAPA10"] == 11
+        assert inv_antes["PREC10"] - inv_desp["PREC10"] == 11
+        assert inv_antes["ETIQ10"] - inv_desp["ETIQ10"] == 11
         assert inv_antes["BID20N"] - inv_desp["BID20N"] == 4   # 0 por BID20R
-        assert inv_antes["TAPA"] - inv_desp["TAPA"] == 20
-        assert inv_antes["PREC"] - inv_desp["PREC"] == 20
-        assert inv_antes["ETIQ"] - inv_desp["ETIQ"] == 20
+        assert inv_antes["TAPA20"] - inv_desp["TAPA20"] == 9
+        assert inv_antes["PREC20"] - inv_desp["PREC20"] == 9
+        assert inv_antes["ETIQ20"] - inv_desp["ETIQ20"] == 9
+        assert inv_antes["CANO20"] - inv_desp["CANO20"] == 4
         assert inv_antes["DET"] - inv_desp["DET"] == pytest.approx(0.6)
         assert inv_antes["SAN"] - inv_desp["SAN"] == pytest.approx(0.4)
 
@@ -681,4 +685,114 @@ def test_v21_backups_edicion_y_catalogos(seeded_env):
         assert r_demo.status_code == 303
         with database.db_session(seeded_env) as conn:
             assert conn.execute("SELECT COUNT(*) FROM ventas").fetchone()[0] > 0
+
+
+def test_v22_alertas_ubl_kardex_y_export_web(seeded_env):
+    import app as erp_app
+    from services import alertas_sistema, kardex_insumo
+
+    with database.db_session(seeded_env) as conn:
+        # 1) Alertas enriquecidas con módulo, url y botón de acción
+        als = alertas_sistema(conn)
+        assert len(als) >= 2
+        assert all("modulo" in a and "url" in a and "accion" in a for a in als)
+        mods = {a["modulo"] for a in als}
+        assert "Calidad DIGESA" in mods
+        assert "Equipos y Mant." in mods
+
+        cli_id = conn.execute("SELECT id FROM clientes WHERE doc_tipo='6' LIMIT 1").fetchone()[0]
+        # Preparar lote con stock suficiente de BID20R (20) y AGUA10 (20)
+        lid = crear_lote(conn, LoteIn(
+            fecha="2026-12-13", hora_inicio="07:00", hora_fin="10:00", operador="QA UBL",
+            agua_cruda_l=900, permeado_l=600,
+            lineas=[LineaLote(producto="BID20R", cantidad=20), LineaLote(producto="AGUA10", cantidad=20)],
+            lavado=LavadoIn(recibidos=20, aptos=20, detergente_l=1.0, sanitizante_l=1.0),
+        ))
+        _aprobar_lote(conn, lid)
+        ll_20 = conn.execute("SELECT id FROM lote_lineas WHERE lote_id=? AND producto='BID20R'", (lid,)).fetchone()[0]
+        ll_10 = conn.execute("SELECT id FROM lote_lineas WHERE lote_id=? AND producto='AGUA10'", (lid,)).fetchone()[0]
+
+    with TestClient(erp_app.app) as client:
+        # 2) Bonificaciones consolidadas como ítems propios SUNAT UBL 2.1 (20x BID20R -> +1 + 20x AGUA10 -> +2 = 3 AGUA10)
+        rv = client.post("/api/ventas", json={
+            "fecha": "2026-12-13", "tipo_doc": "01", "cliente_id": cli_id,
+            "items": [
+                {"producto": "BID20R", "cantidad": 20, "lote_linea_id": ll_20},
+                {"producto": "AGUA10", "cantidad": 20, "lote_linea_id": ll_10},
+            ],
+        })
+        assert rv.status_code == 200
+        vid = rv.json()["venta_id"]
+        assert rv.json()["total"] == pytest.approx(196.00)  # 20*6.00 + 20*3.80
+
+        ru = client.get(f"/comprobantes/venta/{vid}/ubl-json")
+        assert ru.status_code == 200
+        ubl = ru.json()
+        assert ubl["ubl_version"] == "2.1"
+        assert ubl["totales"]["total_pagar"] == pytest.approx(196.00)
+        assert ubl["totales"]["op_gratuitas_valor_ref"] == pytest.approx(11.40)  # 3 * 3.80
+        assert len(ubl["lineas_gratuitas_bonificacion"]) == 1
+        bono_ln = ubl["lineas_gratuitas_bonificacion"][0]
+        assert bono_ln["cantidad"] == 3
+        assert bono_ln["codigo_producto"] == "AGUA10"
+        assert bono_ln["tipo_afectacion_igv"] == "15"
+        assert bono_ln["codigo_tributo"] == "9996"
+        assert bono_ln["valor_referencial_unitario"] == pytest.approx(3.80)
+        assert bono_ln["importe_cobrar"] == 0.00
+        assert ubl["leyendas"][0]["codigo"] == "1002"
+
+        r_html = client.get(f"/comprobantes/venta/{vid}")
+        assert r_html.status_code == 200
+        assert "BONIFICACIÓN COMERCIAL" in r_html.text
+        assert "Cód. 15" in r_html.text
+        assert "LEYENDA 1002" in r_html.text
+
+        # 3) Kardex valorizado + CSV + BOM editable
+        with database.db_session(seeded_env) as conn:
+            tapa20_id = conn.execute("SELECT id FROM items WHERE codigo='TAPA20'").fetchone()[0]
+            kdx = kardex_insumo(conn, item_id=tapa20_id)
+            assert len(kdx) >= 2
+            assert kdx[0]["saldo_cant"] == pytest.approx(
+                conn.execute("SELECT stock FROM items WHERE id=?", (tapa20_id,)).fetchone()[0]
+            )
+        assert client.get(f"/inventario?item_id={tapa20_id}").status_code == 200
+        rcsv = client.get(f"/inventario/kardex.csv?item_id={tapa20_id}")
+        assert rcsv.status_code == 200
+        assert "Saldo Cant." in rcsv.text
+
+        rbom = client.post("/inventario/bom/guardar", data={
+            "producto_codigo": "BID20R", "item_codigo": "CANO20", "cantidad": "1",
+        }, follow_redirects=False)
+        assert rbom.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            ant_cano = conn.execute("SELECT stock FROM items WHERE codigo='CANO20'").fetchone()[0]
+            crear_lote(conn, LoteIn(
+                fecha="2026-12-13", hora_inicio="11:00", hora_fin="12:00", operador="QA BOM",
+                agua_cruda_l=100, permeado_l=60,
+                lineas=[LineaLote(producto="BID20R", cantidad=3)],
+                lavado=LavadoIn(recibidos=3, aptos=3, detergente_l=0.2, sanitizante_l=0.2),
+            ))
+            desp_cano = conn.execute("SELECT stock FROM items WHERE codigo='CANO20'").fetchone()[0]
+            assert ant_cano - desp_cano == 3
+
+        # 4) Exportación de catálogo web (JSON público con CORS incluso si auth_requerida=1, JS y CSV)
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '1')")
+        r_pub = client.get("/api/public/catalogo.json")
+        assert r_pub.status_code == 200
+        assert r_pub.headers.get("access-control-allow-origin") == "*"
+        cat = r_pub.json()
+        assert len(cat["productos"]) >= 4
+        assert any(p["codigo"] == "BID20R" and len(p["tarifas"]) == 3 for p in cat["productos"])
+
+        # Volver a desactivar auth_requerida y probar descargas administrativas
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+        assert client.get("/productos/export/json").status_code == 200
+        r_js = client.get("/productos/export/js")
+        assert r_js.status_code == 200
+        assert "window.ACQUA_CATALOGO" in r_js.text
+        r_pcsv = client.get("/productos/export/csv")
+        assert r_pcsv.status_code == 200
+        assert "PrecioUnit_IGV" in r_pcsv.text
 

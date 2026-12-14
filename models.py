@@ -73,10 +73,14 @@ TARIFAS_DEFAULT: List[Tuple[str, int, Optional[int], float, int, str]] = [
 ITEMS_DEFAULT = [
     # codigo, nombre, tipo, unidad, stock_minimo, cuenta PCGE
     ("BOT10", "Botella PET 10L (envase nuevo)", "ENVASE", "und", 100, "2611"),
+    ("TAPA10", "Tapa Botella 10L (Tapa 2)", "ENVASE", "und", 300, "2611"),
+    ("PREC10", "Precinto seguridad Botella 10L (Precinto 2)", "ENVASE", "und", 300, "2611"),
+    ("ETIQ10", "Etiqueta Botella 10L DIGESA (Etiqueta 2)", "ENVASE", "und", 300, "2611"),
     ("BID20N", "Bidón policarbonato 20L nuevo (para venta)", "ENVASE", "und", 30, "2611"),
-    ("TAPA", "Tapa a presión 55mm", "ENVASE", "und", 300, "2611"),
-    ("PREC", "Precinto termocontraíble de seguridad", "ENVASE", "und", 300, "2611"),
-    ("ETIQ", "Etiqueta autoadhesiva (rotulado DIGESA)", "ENVASE", "und", 300, "2611"),
+    ("TAPA20", "Tapa Bidón 20L 55mm (Tapa 1)", "ENVASE", "und", 300, "2611"),
+    ("PREC20", "Precinto seguridad Bidón 20L (Precinto 1)", "ENVASE", "und", 300, "2611"),
+    ("ETIQ20", "Etiqueta Bidón 20L DIGESA (Etiqueta 1)", "ENVASE", "und", 300, "2611"),
+    ("CANO20", "Caño / válvula para Bidón 20L", "ENVASE", "und", 50, "2611"),
     ("DET", "Detergente alcalino grado alimentario", "QUIMICO", "L", 5, "2521"),
     ("SAN", "Sanitizante (ácido peracético / cloro grado alim.)", "QUIMICO", "L", 5, "2521"),
     ("AI", "Anti-incrustante para membrana OI", "QUIMICO", "gal", 1, "2521"),
@@ -84,11 +88,11 @@ ITEMS_DEFAULT = [
     ("DISPV", "Dispensador / caño para venta (mercadería)", "MERCADERIA", "und", 5, "2011"),
 ]
 
-# BOM: unidades de insumo por unidad producida
+# BOM: unidades de insumo por unidad producida (diferenciado 20L vs 10L)
 BOM: Dict[str, List[Tuple[str, float]]] = {
-    "AGUA10": [("BOT10", 1), ("TAPA", 1), ("PREC", 1), ("ETIQ", 1)],
-    "BID20C": [("BID20N", 1), ("TAPA", 1), ("PREC", 1), ("ETIQ", 1)],
-    "BID20R": [("TAPA", 1), ("PREC", 1), ("ETIQ", 1)],   # 0 bidones nuevos + lavado obligatorio
+    "AGUA10": [("BOT10", 1), ("TAPA10", 1), ("PREC10", 1), ("ETIQ10", 1)],
+    "BID20C": [("BID20N", 1), ("TAPA20", 1), ("PREC20", 1), ("ETIQ20", 1), ("CANO20", 1)],
+    "BID20R": [("TAPA20", 1), ("PREC20", 1), ("ETIQ20", 1)],   # 0 bidones nuevos + lavado obligatorio
 }
 VENTA_DIRECTA_ITEM = {"ACC": "DISPV"}   # productos vendidos directamente desde inventario
 

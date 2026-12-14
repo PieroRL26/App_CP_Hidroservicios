@@ -1,6 +1,24 @@
 {% extends "base.html" %}
 {% block content %}
 
+<!-- EXPORTAR CATÁLOGO Y TARIFARIO PARA PÁGINA WEB EXTERNA -->
+<section class="bg-gradient-to-r from-sky-50 via-white to-emerald-50 border border-sky-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+  <div class="space-y-1 text-xs">
+    <h2 class="text-sm font-bold text-sky-900">🌐 Exportar Productos y Tarifario para Página Web</h2>
+    <p class="text-slate-600">Descarga tu catálogo actualizado (precios escalonados, zonas y bonos) o conéctalo en vivo mediante API JSON pública con CORS.</p>
+    <div class="text-[11px] text-slate-500 font-mono">
+      API Pública: <a href="/api/public/catalogo.json" target="_blank" class="text-sky-700 underline">/api/public/catalogo.json</a>
+      · Uso JS: <code>ACQUA_CATALOGO.cotizar('BID20R', 10)</code>
+    </div>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    <a href="/productos/export/json" class="btn btn-primary btn-xs">📥 Exportar JSON</a>
+    <a href="/productos/export/js" class="btn btn-secondary btn-xs">⚡ Exportar Script JS</a>
+    <a href="/productos/export/csv" class="btn btn-outline btn-xs border-emerald-500 text-emerald-700">📊 Exportar CSV</a>
+    <button type="button" onclick="copiarApiCatalogo()" id="btn-copy-cat" class="btn btn-ghost btn-xs border border-slate-300 bg-white">🔗 Copiar URL API</button>
+  </div>
+</section>
+
 <!-- 1. PRODUCTOS / PRESENTACIONES -->
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
   <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
@@ -145,6 +163,14 @@ function editarTarifa(t) {
   document.getElementById('tf-pre').value = t.precio;
   document.getElementById('tf-bu').value = t.bonificacion_unidades || 0;
   document.getElementById('tf-bp').value = t.bonificacion_producto || '';
+}
+function copiarApiCatalogo() {
+  const url = window.location.origin + '/api/public/catalogo.json';
+  navigator.clipboard.writeText(url).then(() => {
+    const b = document.getElementById('btn-copy-cat');
+    b.textContent = '✅ URL Copiada';
+    setTimeout(() => { b.textContent = '🔗 Copiar URL API'; }, 2000);
+  });
 }
 function resetTarForm() {
   document.getElementById('tar-form-title').textContent = 'Agregar / Editar Tarifa y Bono';

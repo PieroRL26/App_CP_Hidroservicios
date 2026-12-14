@@ -227,9 +227,11 @@ async function cotizarEmisor() {
     document.getElementById('em-igv').textContent = fmtSoles(d.igv);
     document.getElementById('em-total').textContent = fmtSoles(d.total);
     const bBox = document.getElementById('em-bonos-box');
-    if (d.bonificaciones && d.bonificaciones.length) {
+    if (d.items_bonificacion && d.items_bonificacion.length) {
       bBox.classList.remove('hidden');
-      document.getElementById('em-bonos-txt').innerHTML = d.bonificaciones.map(b => `• +${b.unidades} ${b.nombre} (por ${b.origen})`).join('<br>');
+      document.getElementById('em-bonos-txt').innerHTML = d.items_bonificacion.map(b =>
+        `• <strong>${b.cantidad}x ${b.nombre_prod}</strong> (${b.detalle_origen}) — Cód. Afectación ${b.tipo_afectacion_igv} · Val. Ref.: S/ ${b.valor_ref_total.toFixed(2)} · <strong>A cobrar: S/ 0.00</strong>`
+      ).join('<br>');
     } else {
       bBox.classList.add('hidden');
     }

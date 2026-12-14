@@ -459,6 +459,14 @@ CREATE TABLE IF NOT EXISTS cotizacion_items (
     bonificacion_producto TEXT DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS producto_bom (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    producto_codigo TEXT NOT NULL,
+    item_codigo TEXT NOT NULL,
+    cantidad REAL NOT NULL DEFAULT 1,
+    UNIQUE(producto_codigo, item_codigo)
+);
+
 CREATE INDEX IF NOT EXISTS ix_ventas_fecha ON ventas(fecha);
 CREATE INDEX IF NOT EXISTS ix_ventas_cliente ON ventas(cliente_id);
 CREATE INDEX IF NOT EXISTS ix_compras_fecha ON compras(fecha);
@@ -537,7 +545,7 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
 
 
 def init_db(db_path: Path | None = None) -> None:
-    from models import ITEMS_DEFAULT, PRODUCTOS, TARIFAS_DEFAULT
+    from models import BOM, ITEMS_DEFAULT, PRODUCTOS, TARIFAS_DEFAULT
     import security
 
     for d in (PROMOS_DIR, DOCS_DIR, BACKUPS_DIR, Path(db_path or DB_PATH).parent):
@@ -566,6 +574,13 @@ def init_db(db_path: Path | None = None) -> None:
             conn.execute(
                 "INSERT OR IGNORE INTO items(codigo, nombre, tipo, unidad, stock_minimo, cuenta_pcge) "
                 "VALUES (?,?,?,?,?,?)", (codigo, nombre, tipo, unidad, minimo, cuenta))
+        if conn.execute("SELECT COUNT(*) FROM producto_bom").fetchone()[0] == 0:
+            for prod_cod, bom_list in BOM.items():
+                for item_cod, qty in bom_list:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO producto_bom(producto_codigo, item_codigo, cantidad) VALUES (?,?,?)",
+                        (prod_cod, item_cod, float(qty)),
+                    )
         security.ensure_default_users(conn)
 
 

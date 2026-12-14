@@ -1,9 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="{{ 'max-w-xs' if cfg.doc_formato == 'TICKET80' else 'max-w-3xl' }} mx-auto space-y-4">
-  <div class="no-print flex justify-between items-center">
+  <div class="no-print flex flex-wrap justify-between items-center gap-2">
     <a href="/comprobantes" class="btn btn-ghost btn-sm text-sky-700">← Volver al Emisor</a>
-    <button onclick="window.print()" class="btn btn-primary btn-sm">🖨️ Imprimir / Guardar PDF</button>
+    <div class="flex gap-2">
+      <a href="{{ '/comprobantes/cotizacion/' ~ doc.id ~ '/ubl-json' if tipo_vista == 'COTIZACION' else '/comprobantes/venta/' ~ doc.id ~ '/ubl-json' }}" class="btn btn-outline btn-sm border-slate-300 text-slate-700">📄 JSON UBL 2.1</a>
+      <button onclick="window.print()" class="btn btn-primary btn-sm">🖨️ Imprimir / Guardar PDF</button>
+    </div>
   </div>
 
   <div class="print-card bg-white text-slate-900 rounded-2xl p-6 border border-slate-300 shadow-lg space-y-4 text-xs">
@@ -30,38 +33,75 @@
       <div><strong>Teléfono:</strong> {{ doc.telefono or '-' }}</div>
     </div>
 
-    <!-- Detalle de Ítems -->
+    <!-- Detalle de Ítems (Gravados + Bonificaciones como ítems independientes UBL 2.1) -->
     <table class="table table-xs w-full">
-      <thead><tr class="text-slate-600 border-b border-slate-300"><th>Cant.</th><th>Descripción</th><th class="text-right">P. Unit</th><th class="text-right">Subtotal</th></tr></thead>
+      <thead>
+        <tr class="text-slate-600 border-b border-slate-300">
+          <th>Cant.</th>
+          <th>Descripción</th>
+          <th>Afectación IGV</th>
+          <th class="text-right">P. Unit / Val. Ref.</th>
+          <th class="text-right">Subtotal</th>
+        </tr>
+      </thead>
       <tbody>
         {% for it in items %}
         <tr>
-          <td class="font-bold">{{ it.cantidad }}</td>
+          <td class="font-bold tabular-nums">{{ it.cantidad }}</td>
           <td>
             <div class="font-semibold">{{ it.nombre_prod }}</div>
             {% if cfg.doc_mostrar_lotes == '1' and it.lote_codigo %}
             <div class="text-[10px] text-slate-500">Lote: {{ it.lote_codigo }} (Venc: {{ it.lote_venc }})</div>
             {% endif %}
-            {% if cfg.doc_mostrar_bonos == '1' and it.bonificacion_unidades > 0 %}
-            <div class="text-[10px] font-bold text-amber-700">🎁 Bonificación: +{{ it.bonificacion_unidades }} {{ it.bono_nombre }} GRATIS</div>
-            {% endif %}
           </td>
+          <td class="text-[10px] text-slate-500">10 · Gravado IGV</td>
           <td class="text-right tabular-nums">S/ {{ "%.2f"|format(it.precio_unit) }}</td>
           <td class="text-right tabular-nums font-semibold">S/ {{ "%.2f"|format(it.subtotal) }}</td>
         </tr>
         {% endfor %}
+
+        {% if cfg.doc_mostrar_bonos == '1' and items_bonificacion %}
+        {% for b in items_bonificacion %}
+        <tr class="bg-amber-50/70 border-t border-amber-200">
+          <td class="font-bold tabular-nums text-amber-800">{{ b.cantidad }}</td>
+          <td>
+            <div class="font-bold text-amber-900">🎁 {{ b.nombre_prod }} — BONIFICACIÓN COMERCIAL</div>
+            <div class="text-[10px] text-amber-800">{{ b.detalle_origen }} · Tributo {{ b.codigo_tributo }} ({{ b.nombre_tributo }})</div>
+          </td>
+          <td class="text-[10px] font-semibold text-amber-800">Cód. {{ b.tipo_afectacion_igv }} · Op. Gratuita</td>
+          <td class="text-right tabular-nums text-[11px] text-amber-900">
+            <div>Ref.: S/ {{ "%.2f"|format(b.valor_ref_unit) }}</div>
+            <div class="text-[10px] text-slate-500">Base: S/ {{ "%.2f"|format(b.valor_ref_base_unit) }}</div>
+          </td>
+          <td class="text-right tabular-nums font-bold text-amber-900">
+            <div>S/ 0.00</div>
+            <div class="text-[10px] font-normal text-slate-500">(Val. Ref. S/ {{ "%.2f"|format(b.valor_ref_total) }})</div>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endif %}
       </tbody>
     </table>
 
     <!-- Totales -->
-    <div class="flex justify-end">
-      <div class="w-56 space-y-1 text-right border-t border-slate-200 pt-2">
+    <div class="flex flex-wrap justify-between items-end gap-4">
+      <div class="flex-1 min-w-[220px]">
+        {% if cfg.doc_mostrar_bonos == '1' and items_bonificacion %}
+        <div class="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] text-amber-900">
+          <strong>LEYENDA 1002 (SUNAT UBL 2.1):</strong> TRANSFERENCIA GRATUITA DE UN BIEN Y/O SERVICIO PRESTADO GRATUITAMENTE — Bonificación comercial detallada conforme al Reglamento de la Ley del IGV (Cód. Afectación 15).
+        </div>
+        {% endif %}
+      </div>
+      <div class="w-64 space-y-1 text-right border-t border-slate-200 pt-2">
         {% if doc.descuento_monto and doc.descuento_monto > 0 %}
         <div class="flex justify-between text-amber-700"><span>Descuento Fidelidad:</span><span>- S/ {{ "%.2f"|format(doc.descuento_monto) }}</span></div>
         {% endif %}
         <div class="flex justify-between"><span>Op. Gravada (Base):</span><span class="tabular-nums">S/ {{ "%.2f"|format(doc.base) }}</span></div>
         <div class="flex justify-between"><span>IGV (18%):</span><span class="tabular-nums">S/ {{ "%.2f"|format(doc.igv) }}</span></div>
-        <div class="flex justify-between text-sm font-black border-t border-slate-300 pt-1"><span>TOTAL:</span><span class="tabular-nums">S/ {{ "%.2f"|format(doc.total) }}</span></div>
+        {% if cfg.doc_mostrar_bonos == '1' and total_op_gratuitas and total_op_gratuitas > 0 %}
+        <div class="flex justify-between text-amber-800"><span>Op. Gratuitas (Val. Ref.):</span><span class="tabular-nums">S/ {{ "%.2f"|format(total_op_gratuitas) }}</span></div>
+        {% endif %}
+        <div class="flex justify-between text-sm font-black border-t border-slate-300 pt-1"><span>TOTAL A PAGAR:</span><span class="tabular-nums">S/ {{ "%.2f"|format(doc.total) }}</span></div>
       </div>
     </div>
 

@@ -26,7 +26,7 @@ from models import (
     LIMITE_BOLETAS_RUS_UIT, LIMITES_MICRO, LIMITES_VMA, MEDIOS_BANCARIZADOS, MEDIOS_PAGO_VENTA,
     PARAMETROS_QC, PRODUCTOS, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
     TIPOS_DOC_COMPRA, UMBRAL_BANCARIZACION_PEN, UMBRAL_BANCARIZACION_USD, UMBRAL_BOLETA_DNI,
-    UMBRAL_RETENCION_4TA, VENTA_DIRECTA_ITEM, LoteIn, VentaIn,
+    UMBRAL_RETENCION_4TA, VENTA_DIRECTA_ITEM, ZONAS, LoteIn, VentaIn,
 )
 
 
@@ -253,11 +253,77 @@ def eliminar_item(conn, item_id: int) -> None:
     it = conn.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
     if not it:
         raise BusinessError("Insumo no encontrado.")
-    if it["codigo"] in ("BOT10", "BID20N", "TAPA", "PREC", "ETIQ", "DET", "SAN", "AI", "CART2", "DISPV"):
+    if it["codigo"] in ("BOT10", "TAPA10", "PREC10", "ETIQ10", "BID20N", "TAPA20", "PREC20", "ETIQ20", "CANO20",
+                       "DET", "SAN", "AI", "CART2", "DISPV"):
         raise BusinessError("Insumo base del BOM/sistema: puedes editar su nombre o stock mínimo.")
     if conn.execute("SELECT COUNT(*) FROM movimientos_inv WHERE item_id=?", (item_id,)).fetchone()[0] > 0:
         raise BusinessError("El insumo tiene movimientos en kardex y no puede eliminarse.")
     conn.execute("DELETE FROM items WHERE id=?", (item_id,))
+
+
+def bom_de_producto(conn, prod_codigo: str) -> List[Tuple[str, float]]:
+    """Retorna la lista (item_codigo, cantidad) configurada en BD o en BOM por defecto."""
+    data = rows(conn.execute("SELECT item_codigo, cantidad FROM producto_bom WHERE producto_codigo=? ORDER BY id",
+                             (prod_codigo,)))
+    if data:
+        return [(r["item_codigo"], float(r["cantidad"])) for r in data]
+    return list(BOM.get(prod_codigo, []))
+
+
+def bom_listado(conn) -> List[Dict[str, Any]]:
+    return rows(conn.execute(
+        "SELECT pb.*, p.nombre AS producto_nombre, i.nombre AS item_nombre, i.unidad AS item_unidad, i.stock "
+        "FROM producto_bom pb "
+        "LEFT JOIN productos p ON p.codigo=pb.producto_codigo "
+        "LEFT JOIN items i ON i.codigo=pb.item_codigo "
+        "ORDER BY pb.producto_codigo, pb.id"
+    ))
+
+
+def guardar_bom_item(conn, producto_codigo: str, item_codigo: str, cantidad: float) -> None:
+    prods = productos_map(conn)
+    if producto_codigo not in prods:
+        raise BusinessError(f"Producto inválido: {producto_codigo}")
+    item_por_codigo(conn, item_codigo)
+    qty = float(cantidad or 0)
+    if qty <= 0:
+        raise BusinessError("La cantidad del insumo en el BOM debe ser mayor a cero.")
+    conn.execute(
+        "INSERT INTO producto_bom(producto_codigo, item_codigo, cantidad) VALUES (?,?,?) "
+        "ON CONFLICT(producto_codigo, item_codigo) DO UPDATE SET cantidad=excluded.cantidad",
+        (producto_codigo, item_codigo, qty),
+    )
+
+
+def eliminar_bom_item(conn, bom_id: int) -> None:
+    conn.execute("DELETE FROM producto_bom WHERE id=?", (bom_id,))
+
+
+def kardex_insumo(conn, item_id: Optional[int] = None, limit: int = 150) -> List[Dict[str, Any]]:
+    """Kardex valorizado con saldo acumulado cronológico por insumo."""
+    sql = (
+        "SELECT m.*, i.codigo, i.nombre, i.unidad, i.costo_promedio AS costo_actual "
+        "FROM movimientos_inv m JOIN items i ON i.id=m.item_id "
+    )
+    params: Tuple[Any, ...] = ()
+    if item_id:
+        sql += "WHERE m.item_id=? "
+        params = (int(item_id),)
+    sql += "ORDER BY m.fecha ASC, m.id ASC"
+    saldos: Dict[int, float] = defaultdict(float)
+    out: List[Dict[str, Any]] = []
+    for r in rows(conn.execute(sql, params)):
+        qty = float(r["cantidad"] or 0)
+        saldos[r["item_id"]] = round(saldos[r["item_id"]] + qty, 4)
+        cu = float(r["costo_unit"] or 0)
+        r["entrada"] = qty if qty > 0 else 0.0
+        r["salida"] = abs(qty) if qty < 0 else 0.0
+        r["saldo_cant"] = saldos[r["item_id"]]
+        r["valor_mov"] = r2(abs(qty) * cu)
+        r["saldo_valor"] = r2(max(0.0, r["saldo_cant"]) * float(r["costo_actual"] or cu))
+        out.append(r)
+    out.reverse()
+    return out[:limit]
 def item_por_codigo(conn, codigo: str) -> sqlite3.Row:
     it = conn.execute("SELECT * FROM items WHERE codigo=?", (codigo,)).fetchone()
     if not it:
@@ -326,16 +392,17 @@ def siguiente_codigo_lote(conn, fecha: str) -> str:
     return f"{pref}{n:03d}"
 
 
-def _validar_lote_datos(cfg: Dict[str, Any], data: LoteIn) -> Tuple[date, float, List[Any], float]:
+def _validar_lote_datos(conn, cfg: Dict[str, Any], data: LoteIn) -> Tuple[date, float, List[Any], float]:
     f = parse_date(data.fecha)
     horas = horas_entre(data.hora_inicio, data.hora_fin)
     lineas = [l for l in data.lineas if (l.cantidad or 0) > 0 or (l.merma or 0) > 0]
     if not lineas:
         raise BusinessError("Ingrese al menos una presentación con cantidad producida.")
+    prods = productos_map(conn)
     for l in lineas:
-        if l.producto not in BOM:
+        if l.producto not in prods or not prods[l.producto]["producible"]:
             raise BusinessError(f"La presentación {l.producto} no es producible.")
-    litros_env = sum(l.cantidad * PRODUCTOS[l.producto]["litros"] for l in lineas)
+    litros_env = sum(l.cantidad * float(prods[l.producto]["litros"] or 0) for l in lineas)
     cap = cfg_float(cfg, "capacidad_lph") or CAPACIDAD_LPH
     cap_turno = cap * horas
     if data.permeado_l > cap_turno * 1.05:
@@ -381,7 +448,7 @@ def _aplicar_lote_bom(conn, lote_id: int, codigo: str, data: LoteIn, horas: floa
     costo_total = 0.0
     for l in lineas:
         costo = 0.0
-        for cod, qty in BOM[l.producto]:
+        for cod, qty in bom_de_producto(conn, l.producto):
             if l.merma:
                 costo += inv_salida(conn, cod, data.fecha, qty * l.merma, "MERMA", f"Merma envasado {codigo}", lote_id)
             costo += inv_salida(conn, cod, data.fecha, qty * l.cantidad, "CONSUMO", f"BOM {codigo}", lote_id)
@@ -397,7 +464,7 @@ def _aplicar_lote_bom(conn, lote_id: int, codigo: str, data: LoteIn, horas: floa
 
 def crear_lote(conn, data: LoteIn) -> int:
     cfg = get_config(conn)
-    f, horas, lineas, litros_env = _validar_lote_datos(cfg, data)
+    f, horas, lineas, litros_env = _validar_lote_datos(conn, cfg, data)
     codigo = siguiente_codigo_lote(conn, data.fecha)
     venc = (f + timedelta(days=int(cfg_float(cfg, "vida_util_dias") or 180))).isoformat()
     merma_total = sum(l.merma for l in lineas)
@@ -427,7 +494,7 @@ def actualizar_lote(conn, lote_id: int, data: LoteIn) -> None:
     conn.execute("DELETE FROM lote_lineas WHERE lote_id=?", (lote_id,))
     conn.execute("DELETE FROM lavados WHERE lote_id=?", (lote_id,))
 
-    f, horas, lineas, litros_env = _validar_lote_datos(cfg, data)
+    f, horas, lineas, litros_env = _validar_lote_datos(conn, cfg, data)
     venc = (f + timedelta(days=int(cfg_float(cfg, "vida_util_dias") or 180))).isoformat()
     merma_total = sum(l.merma for l in lineas)
     conn.execute(
@@ -804,6 +871,73 @@ def movimiento_envase(conn, data: Dict[str, Any]) -> None:
                       int(data["cantidad"]), None, data.get("observaciones"))
 
 
+def _precio_referencial_bono(conn, producto: str) -> float:
+    """Precio normal unitario (inc. IGV) para valorización referencial de bonificaciones gratuitas."""
+    try:
+        return float(tarifa_detalle(conn, producto, 1)["precio"])
+    except BusinessError:
+        row = conn.execute("SELECT precio FROM tarifas WHERE producto=? ORDER BY min_qty ASC LIMIT 1",
+                           (producto,)).fetchone()
+        return float(row["precio"]) if row else 0.0
+
+
+def _consolidar_bonificaciones_ubl(conn, items_raw: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Agrupa todas las bonificaciones comerciales en ítems propios consolidados para SUNAT UBL 2.1:
+      - Cantidad exacta total por producto bonificado (ej. 1+2 = 3 unidades)
+      - Tipo de afectación IGV Catálogo 07: '15' (Gravado - Retiro por bonificación / Op. Gratuita)
+      - Tributo Catálogo 05: '9996' (GRA)
+      - Valor referencial unitario normal (inc. IGV y Base Imponible) con importe a cobrar S/ 0.00
+    """
+    prods = productos_map(conn)
+    acum: Dict[str, Dict[str, Any]] = {}
+    for it in items_raw:
+        bu = int(it.get("bonificacion_unidades") if it.get("bonificacion_unidades") is not None
+                 else it.get("bono_unidades") or 0)
+        if bu <= 0:
+            continue
+        bp = it.get("bonificacion_producto") or it.get("bono_producto") or it.get("producto") or ""
+        if not bp:
+            continue
+        orig = it.get("nombre_prod") or it.get("nombre") or prods.get(it.get("producto", ""), {}).get("nombre", it.get("producto", ""))
+        if bp not in acum:
+            acum[bp] = {"producto": bp, "cantidad": 0, "origenes": []}
+        acum[bp]["cantidad"] += bu
+        acum[bp]["origenes"].append(f"+{bu} por {orig}")
+
+    items_bono: List[Dict[str, Any]] = []
+    tot_ref = 0.0
+    for bp, d in acum.items():
+        cant = int(d["cantidad"])
+        v_unit = _precio_referencial_bono(conn, bp)
+        v_base_unit = r2(v_unit / (1 + IGV_RATE))
+        v_tot = r2(v_unit * cant)
+        v_base_tot = r2(v_tot / (1 + IGV_RATE))
+        tot_ref += v_tot
+        items_bono.append({
+            "producto": bp,
+            "nombre_prod": prods.get(bp, {}).get("nombre", bp),
+            "cantidad": cant,
+            "detalle_origen": ", ".join(d["origenes"]),
+            "tipo_afectacion_igv": "15",
+            "glosa_afectacion": "Bonificación / Op. Gratuita (Art. 5 Reg. IGV)",
+            "codigo_tributo": "9996",
+            "nombre_tributo": "GRA",
+            "tipo_precio_ubl": "02",
+            "valor_ref_unit": r2(v_unit),
+            "valor_ref_base_unit": v_base_unit,
+            "valor_ref_total": v_tot,
+            "valor_ref_base_total": v_base_tot,
+            "igv_referencial": r2(v_tot - v_base_tot),
+            "importe_cobrar": 0.00,
+        })
+    return {
+        "items_bonificacion": items_bono,
+        "total_op_gratuitas": r2(tot_ref),
+        "base_op_gratuitas": r2(tot_ref / (1 + IGV_RATE)) if tot_ref else 0.0,
+    }
+
+
 def cotizar_venta(conn, v: VentaIn) -> Dict[str, Any]:
     """Calcula precios por volumen y bonificaciones multi-producto sin grabar."""
     cfg = get_config(conn)
@@ -829,7 +963,10 @@ def cotizar_venta(conn, v: VentaIn) -> Dict[str, Any]:
             bono_p = td["bono_producto"]
             bonos_asignados.add(it.producto)
             bono_nom = prods.get(bono_p, {}).get("nombre", bono_p)
-            bonos_resumen.append({"origen": it.producto, "unidades": bono_u, "producto": bono_p, "nombre": bono_nom})
+            bonos_resumen.append({
+                "origen": it.producto, "unidades": bono_u, "producto": bono_p,
+                "nombre": bono_nom, "nombre_producto": bono_nom,
+            })
         lineas.append({
             "producto": it.producto, "nombre": prods[it.producto]["nombre"],
             "cantidad": it.cantidad, "lote_linea_id": it.lote_linea_id,
@@ -849,7 +986,11 @@ def cotizar_venta(conn, v: VentaIn) -> Dict[str, Any]:
         objetivo["descuento"] = r2(descuento)
         objetivo["subtotal"] = r2(objetivo["subtotal"] - descuento)
     total = r2(sum(l["subtotal"] for l in lineas))
-    return {"lineas": lineas, "bonificaciones": bonos_resumen, "descuento": r2(descuento), **desglose_igv(total)}
+    ubl_bonos = _consolidar_bonificaciones_ubl(conn, lineas)
+    return {
+        "lineas": lineas, "bonificaciones": bonos_resumen, "descuento": r2(descuento),
+        **ubl_bonos, **desglose_igv(total),
+    }
 
 
 def _siguiente_numero(conn, serie: str) -> int:
@@ -1545,16 +1686,62 @@ def compute_kpis(conn, d1: str, d2: str) -> Dict[str, Any]:
 
 
 def alertas_sistema(conn) -> List[Dict[str, str]]:
-    """Alertas transversales para la barra superior."""
-    al = []
+    """Alertas transversales con módulo, nivel de urgencia y botón de acción directa."""
+    al: List[Dict[str, str]] = []
     for l in conn.execute("SELECT codigo, motivo_bloqueo FROM lotes WHERE estado='CUARENTENA' ORDER BY fecha DESC LIMIT 5"):
-        al.append({"nivel": "rojo", "texto": f"Lote {l['codigo']} en CUARENTENA: {l['motivo_bloqueo']}", "url": "/calidad"})
-    for it in conn.execute("SELECT nombre, stock, stock_minimo, unidad FROM items WHERE stock < stock_minimo"):
-        al.append({"nivel": "ambar", "texto": f"Stock bajo: {it['nombre']} ({it['stock']:g} {it['unidad']})",
-                   "url": "/inventario"})
+        al.append({
+            "nivel": "rojo", "modulo": "Calidad DIGESA", "icono": "🧪",
+            "texto": f"Lote {l['codigo']} en CUARENTENA: {l['motivo_bloqueo']}",
+            "url": "/calidad", "accion": "Ir a Calidad",
+        })
+    pend_qc = conn.execute("SELECT COUNT(*) FROM lotes WHERE estado='EN_ANALISIS'").fetchone()[0]
+    if pend_qc:
+        al.append({
+            "nivel": "ambar", "modulo": "Calidad DIGESA", "icono": "🔬",
+            "texto": f"{pend_qc} lote(s) en análisis fisicoquímico pendientes de liberación.",
+            "url": "/calidad", "accion": "Completar QC",
+        })
     for p in estado_planes(conn):
         if p["estado"] == "VENCIDO":
-            al.append({"nivel": "ambar", "texto": f"Mantenimiento vencido: {p['tarea']} · {p['activo']}", "url": "/activos"})
+            al.append({
+                "nivel": "rojo", "modulo": "Equipos y Mant.", "icono": "⚙️",
+                "texto": f"Mantenimiento vencido: {p['tarea']} · {p['activo']}",
+                "url": "/activos", "accion": "Atender Mant.",
+            })
+        elif p["estado"] == "PRÓXIMO":
+            al.append({
+                "nivel": "ambar", "modulo": "Equipos y Mant.", "icono": "🔧",
+                "texto": f"Mantenimiento próximo: {p['tarea']} · {p['activo']}",
+                "url": "/activos", "accion": "Programar Mant.",
+            })
+    for it in conn.execute("SELECT id, nombre, stock, stock_minimo, unidad FROM items WHERE stock < stock_minimo"):
+        al.append({
+            "nivel": "rojo" if float(it["stock"] or 0) <= 0 else "ambar",
+            "modulo": "Inventario / BOM", "icono": "📦",
+            "texto": f"Stock bajo: {it['nombre']} ({it['stock']:g}/{it['stock_minimo']:g} {it['unidad']})",
+            "url": f"/inventario?item_id={it['id']}", "accion": "Reponer Stock",
+        })
+    try:
+        radar = prediction_engine.radar_reposicion(conn)
+        rojos = radar["resumen"]["clientes_rojo"]
+        if rojos > 0:
+            al.append({
+                "nivel": "rojo", "modulo": "Radar 2.0", "icono": "📡",
+                "texto": f"{rojos} cliente(s) en semáforo ROJO por quedarse sin agua hoy/mañana.",
+                "url": "/radar-reposicion?semaforo=ROJO", "accion": "Atender Radar",
+            })
+    except Exception:
+        pass
+    cxc = conn.execute(
+        "SELECT COUNT(*) c, COALESCE(SUM(total - pagado), 0) saldo FROM ventas WHERE estado_pago != 'PAGADO'"
+    ).fetchone()
+    if cxc and cxc["c"] > 0:
+        al.append({
+            "nivel": "ambar", "modulo": "Ventas y CxC", "icono": "💰",
+            "texto": f"{cxc['c']} comprobante(s) por cobrar (Saldo: S/ {float(cxc['saldo']):,.2f}).",
+            "url": "/ventas", "accion": "Gestionar Cobros",
+        })
+    al.sort(key=lambda x: 0 if x["nivel"] == "rojo" else 1)
     return al
 
 
@@ -1824,7 +2011,8 @@ def cotizacion_detalle(conn, cot_id: int) -> Dict[str, Any]:
         it["nombre_prod"] = prods.get(it["producto"], {}).get("nombre", it["producto"])
         if it["bonificacion_unidades"]:
             it["bono_nombre"] = prods.get(it["bonificacion_producto"], {}).get("nombre", it["bonificacion_producto"])
-    return {"doc": dict(q), "items": items, "tipo_vista": "COTIZACION"}
+    ubl_bonos = _consolidar_bonificaciones_ubl(conn, items)
+    return {"doc": dict(q), "items": items, "tipo_vista": "COTIZACION", **ubl_bonos}
 
 
 def eliminar_cotizacion(conn, cot_id: int) -> None:
@@ -1850,7 +2038,150 @@ def venta_detalle_imprimible(conn, venta_id: int) -> Dict[str, Any]:
             it["bono_nombre"] = prods.get(it["bonificacion_producto"], {}).get("nombre", it["bonificacion_producto"])
     d = dict(v)
     d["codigo"] = f"{d['serie']}-{int(d['numero']):08d}"
-    return {"doc": d, "items": items, "tipo_vista": "FACTURA" if d["tipo_doc"] == "01" else "BOLETA"}
+    ubl_bonos = _consolidar_bonificaciones_ubl(conn, items)
+    return {"doc": d, "items": items, "tipo_vista": "FACTURA" if d["tipo_doc"] == "01" else "BOLETA", **ubl_bonos}
+
+
+def construir_ubl_json(conn, det: Dict[str, Any]) -> Dict[str, Any]:
+    """Estructura JSON UBL 2.1 SUNAT separando líneas gravadas (Cód. 10) y bonificaciones gratuitas (Cód. 15)."""
+    cfg = get_config(conn)
+    doc = det["doc"]
+    lineas_gravadas = []
+    for idx, it in enumerate(det["items"], start=1):
+        sub = float(it.get("subtotal") or 0)
+        base_ln = r2(sub / (1 + IGV_RATE))
+        pu = float(it.get("precio_unit") or 0)
+        lineas_gravadas.append({
+            "item": idx,
+            "codigo_producto": it["producto"],
+            "descripcion": it["nombre_prod"],
+            "unidad_medida": "NIU",
+            "cantidad": int(it["cantidad"]),
+            "tipo_afectacion_igv": "10",
+            "codigo_tributo": "1000",
+            "tipo_precio_ubl": "01",
+            "valor_unitario_sin_igv": r2(pu / (1 + IGV_RATE)),
+            "precio_unitario_con_igv": r2(pu),
+            "valor_venta": base_ln,
+            "igv": r2(sub - base_ln),
+            "importe_total": r2(sub),
+            "lote": it.get("lote_codigo") or "",
+        })
+    lineas_gratuitas = []
+    for idx, b in enumerate(det.get("items_bonificacion", []), start=len(lineas_gravadas) + 1):
+        lineas_gratuitas.append({
+            "item": idx,
+            "codigo_producto": b["producto"],
+            "descripcion": f"{b['nombre_prod']} (BONIFICACIÓN COMERCIAL)",
+            "detalle_origen": b["detalle_origen"],
+            "unidad_medida": "NIU",
+            "cantidad": int(b["cantidad"]),
+            "tipo_afectacion_igv": b["tipo_afectacion_igv"],
+            "codigo_tributo": b["codigo_tributo"],
+            "nombre_tributo": b["nombre_tributo"],
+            "tipo_precio_ubl": b["tipo_precio_ubl"],
+            "valor_referencial_base_unitario": b["valor_ref_base_unit"],
+            "valor_referencial_unitario": b["valor_ref_unit"],
+            "valor_referencial_base_total": b["valor_ref_base_total"],
+            "valor_referencial_total": b["valor_ref_total"],
+            "importe_cobrar": 0.00,
+        })
+    leyendas = []
+    if lineas_gratuitas:
+        leyendas.append({
+            "codigo": "1002",
+            "descripcion": "TRANSFERENCIA GRATUITA DE UN BIEN Y/O SERVICIO PRESTADO GRATUITAMENTE",
+        })
+    return {
+        "ubl_version": "2.1",
+        "emisor": {
+            "ruc": cfg.get("ruc", ""),
+            "razon_social": cfg.get("razon_social", ""),
+            "nombre_comercial": cfg.get("nombre_comercial", ""),
+            "registro_digesa": cfg.get("registro_sanitario", ""),
+        },
+        "comprobante": {
+            "tipo_vista": det["tipo_vista"],
+            "tipo_doc_sunat": doc.get("tipo_doc", "COT"),
+            "codigo": doc["codigo"],
+            "fecha_emision": doc["fecha"],
+            "moneda": "PEN",
+        },
+        "cliente": {
+            "nombre": doc.get("cliente", ""),
+            "doc_tipo": doc.get("doc_tipo", "1"),
+            "doc_num": doc.get("doc_num", ""),
+            "direccion": doc.get("direccion", ""),
+        },
+        "lineas_gravadas": lineas_gravadas,
+        "lineas_gratuitas_bonificacion": lineas_gratuitas,
+        "totales": {
+            "op_gravadas": r2(doc.get("base") or 0),
+            "igv_18": r2(doc.get("igv") or 0),
+            "op_gratuitas_valor_ref": det.get("total_op_gratuitas", 0.0),
+            "total_pagar": r2(doc.get("total") or 0),
+        },
+        "leyendas": leyendas,
+    }
+
+
+def exportar_catalogo_web(conn) -> Dict[str, Any]:
+    """Exporta catálogo de productos, precios escalonados y bonos en formato listo para otra web."""
+    cfg = get_config(conn)
+    prods = productos_map(conn, solo_activos=True)
+    tars = tarifas(conn)
+    tar_por_prod: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    for t in tars:
+        bu = int(t.get("bonificacion_unidades") or 0)
+        bp = t.get("bonificacion_producto") or (t["producto"] if bu > 0 else "")
+        p_unit = r2(float(t["precio"]))
+        bono_obj = None
+        if bu > 0:
+            bono_obj = {
+                "unidades": bu,
+                "producto": bp,
+                "nombre_producto": prods.get(bp, {}).get("nombre", bp),
+                "afectacion_igv_sunat": "15",
+            }
+        tar_por_prod[t["producto"]].append({
+            "id": t["id"],
+            "min_cantidad": int(t["min_qty"]),
+            "max_cantidad": int(t["max_qty"]) if t["max_qty"] else None,
+            "precio_unitario": p_unit,
+            "precio_sin_igv": r2(p_unit / (1 + IGV_RATE)),
+            "bonificacion": bono_obj,
+        })
+
+    productos_out = []
+    for cod, p in prods.items():
+        tramos = sorted(tar_por_prod.get(cod, []), key=lambda x: x["min_cantidad"])
+        precios = [x["precio_unitario"] for x in tramos]
+        productos_out.append({
+            "codigo": cod,
+            "nombre": p["nombre"],
+            "litros": float(p.get("litros") or 0),
+            "producible": bool(p.get("producible")),
+            "precio_base": precios[0] if precios else 0.0,
+            "precio_desde": min(precios) if precios else 0.0,
+            "tarifas": tramos,
+        })
+
+    return {
+        "schema_version": "1.0",
+        "generado_en": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+        "moneda": "PEN",
+        "igv_rate": IGV_RATE,
+        "igv_incluido": True,
+        "empresa": {
+            "nombre_comercial": cfg.get("nombre_comercial", "ACQUA Nova"),
+            "razon_social": cfg.get("razon_social", ""),
+            "ruc": cfg.get("ruc", ""),
+            "direccion": cfg.get("direccion", ""),
+            "registro_sanitario": cfg.get("registro_sanitario", ""),
+        },
+        "zonas_reparto": obtener_catalogo(conn, "ZONA", ZONAS),
+        "productos": productos_out,
+    }
 
 
 def actualizar_qc_lectura(

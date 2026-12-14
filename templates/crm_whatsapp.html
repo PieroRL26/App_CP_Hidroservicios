@@ -152,7 +152,7 @@ async function generarPreviewWB() {
     document.getElementById('wb-meta').textContent = `Productos: ${items.length} · Desc: S/ ${d.descuento.toFixed(2)} · Total: S/ ${d.monto.toFixed(2)}`;
     const bonosEl = document.getElementById('wb-bonos');
     if (d.bonificaciones && d.bonificaciones.length) {
-      bonosEl.textContent = '🎁 Bonos: ' + d.bonificaciones.map(b => `+${b.unidades} ${b.nombre_producto}`).join(', ');
+      bonosEl.textContent = '🎁 Bonos: ' + d.bonificaciones.map(b => (typeof b === 'string' ? b : `+${b.unidades} ${b.nombre || b.nombre_producto}`)).join(', ');
       bonosEl.classList.remove('hidden');
     } else {
       bonosEl.classList.add('hidden');

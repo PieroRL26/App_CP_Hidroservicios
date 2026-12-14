@@ -311,8 +311,11 @@ async function cotizarVentaUI() {
     document.getElementById('v-igv').textContent = fmtSoles(data.igv);
     document.getElementById('v-total').textContent = fmtSoles(data.total);
     const bonosEl = document.getElementById('v-bonos-banner');
-    if (data.bonificaciones && data.bonificaciones.length) {
-      bonosEl.textContent = '🎁 Bonos incluidos: ' + data.bonificaciones.map(b => `+${b.unidades} ${b.nombre_producto}`).join(', ');
+    if (data.items_bonificacion && data.items_bonificacion.length) {
+      bonosEl.textContent = '🎁 Ítem gratuito UBL (Cód. 15): ' + data.items_bonificacion.map(b => `${b.cantidad}x ${b.nombre_prod} (Ref. S/ ${b.valor_ref_total.toFixed(2)}, cobro S/ 0.00)`).join(' · ');
+      bonosEl.classList.remove('hidden');
+    } else if (data.bonificaciones && data.bonificaciones.length) {
+      bonosEl.textContent = '🎁 Bonos incluidos: ' + data.bonificaciones.map(b => `+${b.unidades} ${b.nombre || b.nombre_producto}`).join(', ');
       bonosEl.classList.remove('hidden');
     } else {
       bonosEl.classList.add('hidden');

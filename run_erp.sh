@@ -19,17 +19,33 @@ pause_on_error() {
 trap pause_on_error EXIT
 
 echo "===================================================================="
-echo "  ACQUA Nova ERP v2.0 - Planta Embotelladora 300 LPH (Ancón, RMT)"
+echo "  ACQUA Nova ERP v2.2 - Planta Embotelladora 300 LPH (Ancón, RMT)"
 echo "===================================================================="
 
-if [ ! -d ".venv_erp" ] || [ ! -x ".venv_erp/bin/python" ]; then
-  echo "[1/4] Creando entorno virtual .venv_erp..."
-  python3 -m venv .venv_erp
+# Verificar si .venv_erp existe y sigue apuntando a la ruta actual (portable tras mover/renombrar carpeta)
+VENV_OK=0
+if [ -x ".venv_erp/bin/python" ] && [ -f ".venv_erp/bin/activate" ]; then
+  if grep -qF "VIRTUAL_ENV='$APP_DIR/.venv_erp'" .venv_erp/bin/activate || grep -qF "VIRTUAL_ENV=\"$APP_DIR/.venv_erp\"" .venv_erp/bin/activate; then
+    if .venv_erp/bin/python -c "import fastapi, uvicorn, jinja2, openpyxl, pandas" >/dev/null 2>&1; then
+      VENV_OK=1
+    fi
+  else
+    echo "[!] Carpeta movida/renombrada detectada; reconstruyendo entorno virtual .venv_erp..."
+    rm -rf .venv_erp
+  fi
 fi
 
-if [ ! -x ".venv_erp/bin/uvicorn" ] || [ ! -f ".venv_erp/.deps_ok" ] || [ "requirements.txt" -nt ".venv_erp/.deps_ok" ]; then
+if [ "$VENV_OK" -eq 0 ]; then
+  if [ ! -d ".venv_erp" ] || [ ! -x ".venv_erp/bin/python" ]; then
+    echo "[1/4] Creando entorno virtual .venv_erp en $APP_DIR..."
+    python3 -m venv .venv_erp
+  fi
   echo "[2/4] Instalando/actualizando dependencias..."
-  .venv_erp/bin/pip install -q -r requirements.txt
+  .venv_erp/bin/python -m pip install -q -r requirements.txt
+  touch .venv_erp/.deps_ok
+elif [ ! -f ".venv_erp/.deps_ok" ] || [ "requirements.txt" -nt ".venv_erp/.deps_ok" ]; then
+  echo "[2/4] Actualizando dependencias..."
+  .venv_erp/bin/python -m pip install -q -r requirements.txt
   touch .venv_erp/.deps_ok
 fi
 
@@ -94,4 +110,4 @@ PY
   done
 ) &
 
-exec .venv_erp/bin/uvicorn app:app --host 0.0.0.0 --port "$PORT"
+exec .venv_erp/bin/python -m uvicorn app:app --host 0.0.0.0 --port "$PORT"

@@ -224,15 +224,19 @@ def seed_data(db_path=None, reset: bool = False, ref_date: Optional[date] = None
         items_map = {r["codigo"]: r["id"] for r in conn.execute("SELECT id, codigo FROM items")}
         compras_inv = [
             ("BOT10", 600, 1.35 * 1.18, "Envases PET 10L (600 und)", f_m2_05, "F005-00003115"),
-            ("BID20N", 120, 12.00 * 1.18, "Bidones policarbonato 20L nuevos p/ venta (120 und)", f_m2_05, "F005-00003116"),
-            ("TAPA", 1200, 0.22 * 1.18, "Tapas a presión 55mm grado alimentario (1,200 und)", f_m2_05, "F005-00003117"),
-            ("PREC", 1200, 0.08 * 1.18, "Precintos termocontraíbles ACQUA Nova (1,200 und)", f_m2_05, "F005-00003118"),
-            ("ETIQ", 1200, 0.16 * 1.18, "Etiquetas rotulado DIGESA (1,200 und)", f_m2_05, "F005-00003119"),
+            ("TAPA10", 600, 0.18 * 1.18, "Tapas Botella 10L - Tapa 2 (600 und)", f_m2_05, "F005-00003116"),
+            ("PREC10", 600, 0.06 * 1.18, "Precintos Botella 10L - Precinto 2 (600 und)", f_m2_05, "F005-00003117"),
+            ("ETIQ10", 600, 0.12 * 1.18, "Etiquetas Botella 10L DIGESA - Etiqueta 2 (600 und)", f_m2_05, "F005-00003118"),
+            ("BID20N", 120, 12.00 * 1.18, "Bidones policarbonato 20L nuevos p/ venta (120 und)", f_m2_05, "F005-00003119"),
+            ("TAPA20", 800, 0.24 * 1.18, "Tapas Bidón 20L 55mm - Tapa 1 (800 und)", f_m2_05, "F005-00003120"),
+            ("PREC20", 800, 0.09 * 1.18, "Precintos Bidón 20L - Precinto 1 (800 und)", f_m2_05, "F005-00003121"),
+            ("ETIQ20", 800, 0.18 * 1.18, "Etiquetas Bidón 20L DIGESA - Etiqueta 1 (800 und)", f_m2_05, "F005-00003122"),
+            ("CANO20", 150, 1.80 * 1.18, "Caños / válvulas para Bidón 20L (150 und)", f_m2_05, "F005-00003123"),
             ("DET", 25, 16.00 * 1.18, "Detergente alcalino grado alimentario (25 L)", f_m2_05, "F001-00007721"),
             ("SAN", 25, 22.00 * 1.18, "Ácido peracético sanitizante (25 L)", f_m2_05, "F001-00007722"),
             ("AI", 4, 95.00 * 1.18, "Anti-incrustante membrana OI (4 gal)", f_m2_05, "F001-00007723"),
             ("CART2", 10, 28.00 * 1.18, "Cartuchos pulidores 2 micras 2.5x20 (10 und)", f_m2_05, "F001-00007724"),
-            ("DISPV", 20, 26.00 * 1.18, "Dispensadores / caños para venta directa (20 und)", f_m2_05, "F005-00003120"),
+            ("DISPV", 20, 26.00 * 1.18, "Dispensadores / caños para venta directa (20 und)", f_m2_05, "F005-00003124"),
         ]
         for cod, qty, unit_inc_igv, desc, f_comp, comp_num in compras_inv:
             ser, num = comp_num.split("-")

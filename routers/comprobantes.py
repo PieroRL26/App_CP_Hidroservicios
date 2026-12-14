@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 import prediction_engine
 import security
@@ -14,6 +14,7 @@ from routers.deps import base_ctx, redir, require_module, templates
 from services import (
     BusinessError,
     clientes_listado,
+    construir_ubl_json,
     cotizacion_detalle,
     cotizaciones_listado,
     crear_cotizacion,
@@ -124,3 +125,33 @@ def post_guardar_plantilla_doc(
         security.log_audit(conn, user, "comprobantes", "EDITAR", "plantilla_doc", "config",
                            f"Actualizó plantilla ({updates['doc_formato']}, color {updates['doc_color']})")
     return redir("/comprobantes", msg="Formato y aspecto de plantilla guardados.")
+
+
+@router.get("/comprobantes/venta/{venta_id}/ubl-json")
+def export_venta_ubl_json(request: Request, venta_id: int):
+    with db_session() as conn:
+        require_module(request, conn, "comprobantes")
+        try:
+            det = venta_detalle_imprimible(conn, venta_id)
+        except BusinessError as e:
+            raise HTTPException(404, str(e))
+        ubl = construir_ubl_json(conn, det)
+    return JSONResponse(
+        content=ubl,
+        headers={"Content-Disposition": f'attachment; filename="UBL21_{det["doc"]["codigo"]}.json"'},
+    )
+
+
+@router.get("/comprobantes/cotizacion/{cot_id}/ubl-json")
+def export_cotizacion_ubl_json(request: Request, cot_id: int):
+    with db_session() as conn:
+        require_module(request, conn, "comprobantes")
+        try:
+            det = cotizacion_detalle(conn, cot_id)
+        except BusinessError as e:
+            raise HTTPException(404, str(e))
+        ubl = construir_ubl_json(conn, det)
+    return JSONResponse(
+        content=ubl,
+        headers={"Content-Disposition": f'attachment; filename="UBL21_{det["doc"]["codigo"]}.json"'},
+    )

@@ -1,16 +1,17 @@
-# ACQUA Nova ERP v2.1 · Planta Embotelladora de Agua de Mesa (300 LPH) · Ancón, Lima Norte (RMT SUNAT)
+# ACQUA Nova ERP v2.2 · Planta Embotelladora de Agua de Mesa (300 LPH) · Ancón, Lima Norte (RMT SUNAT)
 
 Aplicación web ERP integral desarrollada en **Python (FastAPI + SQLite + Jinja2 + Pandas/OpenPyXL)** con **Clean UI (Tailwind CSS + DaisyUI + Chart.js)**, diseñada para gestionar una planta embotelladora de agua de mesa de 300 LPH bajo el **Régimen MYPE Tributario (RMT)** en Perú.
 
 ---
 
-## Novedades Versión 2.1
+## Novedades Versión 2.2
 
-- **Clean UI Mejorada & Menú Lateral Colapsable:** Badges `.pill-*` sin recortes para estados críticos (`CUARENTENA`, `VENCIDO`, `LIBERADO`, `OK`, `REPONER`), paleta azul corporativa y sidebar desplegable/ocultable por secciones (`localStorage`).
-- **Gestor de Productos, Tarifas Escalonadas y Bonificaciones (`/productos`):** CRUD completo de productos, tramos de precios por volumen y bonos automáticos (ej. botellones 10L de regalo), más listas desplegables extensibles (`➕ Agregar nuevo...` via `/api/catalogos`).
-- **Emisor de Boletas, Facturas y Cotizaciones (`/comprobantes`):** Carrito multi-producto con cálculo automático de bonificaciones y editor de plantilla imprimible A4 / Ticket 80mm.
-- **Gestor Dedicado de Base de Datos y Backups (`/backups`):** Respaldo manual/descarga, backup automático configurable por horas, restauración `.db` y reinicios controlados (`DEMO`, `SOLO_PLANTA`, `DATOS_REALES`).
-- **CRM & Edición Integral:** Edición completa de clientes con Google Maps URL y comentario, edición de insumos/envases y edición de calidad/inocuidad (re-evaluando cuarentena sanitaria), además de soporte multi-producto con bonos en Ventas y WhatsApp Booster.
+- **Centro de Alertas con Acción Directa:** Tarjetas organizadas por criticidad y módulo (`Calidad DIGESA`, `Equipos y Mant.`, `Inventario / BOM`, `Radar 2.0`, `Ventas y CxC`) con botón directo para atender cada alerta.
+- **Lanzadores Portables (`.desktop` y `run_erp.sh`):** Uso de ruta relativa (`%k`) y detección automática de carpeta movida/renombrada (reconstruye `.venv_erp` si cambia de ubicación y ejecuta `python -m uvicorn`).
+- **Bonificaciones como Ítems Independientes (SUNAT Ley IGV + UBL 2.1):** Consolidación exacta por producto bonificado en su propia fila (`Afectación IGV Cód. 15`, `Tributo 9996 GRA`, `Valor Ref. Unit.`, importe a cobrar `S/ 0.00`, `Leyenda 1002`) y exportación `📄 JSON UBL 2.1` en `/comprobantes`.
+- **Kardex Valorizado y BOM Diferenciado 20L vs 10L (`/inventario`):** Insumos separados para Bidón 20L (`TAPA20`, `PREC20`, `ETIQ20`, `CANO20`) y Botella 10L (`TAPA10`, `PREC10`, `ETIQ10`), receta BOM editable por producto y exportación `Kardex CSV`.
+- **Exportación de Catálogo Web (`/productos` & `/api/public/catalogo.json`):** Descarga en JSON, Script JS (`ACQUA_CATALOGO.cotizar`) y CSV, además de endpoint público con CORS para otro proyecto web.
+- **Cloudflare Workers (`deploy/cloudflare-worker/`):** Proxy preconfigurado para desplegar en `pierorondan123.workers.dev`.
 
 ---
 
@@ -77,16 +78,6 @@ Aplicación web ERP integral desarrollada en **Python (FastAPI + SQLite + Jinja2
    - Descarga y restauración segura del archivo `.db`.
 5. **Módulo Tributario SUNAT (`/tributario`):**
    - Emisión y descarga directa de TXT **PLE 14.1 (RVIE)**, **PLE 8.1 (RCE)**, **PLE 5.3 (Diario PCGE)** y libro **Excel RMT (.xlsx)** de 6 pestañas conectadas.
-
----
-
-## Novedades Versión 2.1
-
-- **Clean UI Mejorada & Menú Lateral Colapsable:** Badges `.pill-*` sin recortes para estados críticos (`CUARENTENA`, `VENCIDO`, `LIBERADO`, `OK`, `REPONER`), paleta azul corporativa y sidebar desplegable/ocultable por secciones (`localStorage`).
-- **Gestor de Productos, Tarifas Escalonadas y Bonificaciones (`/productos`):** CRUD completo de productos, tramos de precios por volumen y bonos automáticos (ej. botellones 10L de regalo), más listas desplegables extensibles (`➕ Agregar nuevo...` via `/api/catalogos`).
-- **Emisor de Boletas, Facturas y Cotizaciones (`/comprobantes`):** Carrito multi-producto con cálculo automático de bonificaciones y editor de plantilla imprimible A4 / Ticket 80mm.
-- **Gestor Dedicado de Base de Datos y Backups (`/backups`):** Respaldo manual/descarga, backup automático configurable por horas, restauración `.db` y reinicios controlados (`DEMO`, `SOLO_PLANTA`, `DATOS_REALES`).
-- **CRM & Edición Integral:** Edición completa de clientes con Google Maps URL y comentario, edición de insumos/envases y edición de calidad/inocuidad (re-evaluando cuarentena sanitaria), además de soporte multi-producto con bonos en Ventas y WhatsApp Booster.
 
 ---
 

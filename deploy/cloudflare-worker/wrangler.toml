@@ -1,0 +1,8 @@
+name = "acqua-erp"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+account_id = "372e8ed1c8c23536f1ff0f8bb03817cc"
+workers_dev = true
+
+# URL esperada en producción: https://acqua-erp.pierorondan123.workers.dev
+# Define el secreto ORIGIN_URL con: npx wrangler secret put ORIGIN_URL
