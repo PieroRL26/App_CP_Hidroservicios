@@ -8,8 +8,9 @@ services:
     env_file:
       - .env
     environment:
+      - ERP_ENV=${ERP_ENV:-production}
       - ERP_DB_PATH=${ERP_DB_PATH:-/app/data/erp_acqua.db}
-      - ERP_AUTO_SEED=${ERP_AUTO_SEED:-1}
+      - ERP_AUTO_SEED=${ERP_AUTO_SEED:-0}
       - TZ=${TZ:-America/Lima}
     volumes:
       - ./data:/app/data

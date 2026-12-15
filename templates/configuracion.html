@@ -71,14 +71,28 @@
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="text-sm font-bold text-slate-900">3. Log de Auditoría (Trazabilidad de Usuarios)</h3>
-    <form method="get" action="/configuracion" class="flex gap-2 text-xs">
-      <select name="modulo_filtro" onchange="this.form.submit()" class="select select-bordered select-xs bg-white">
-        <option value="TODOS" {{ 'selected' if modulo_filtro=='TODOS' }}>Todos los módulos</option>
-        {% for m in ['produccion','calidad','productos','ventas','comprobantes','clientes','logistica','whatsapp','compras','finanzas','tributario','backups','configuracion'] %}
-        <option value="{{ m }}" {{ 'selected' if modulo_filtro==m }}>{{ m }}</option>
-        {% endfor %}
-      </select>
-    </form>
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <form method="get" action="/configuracion" class="flex gap-2">
+        <select name="modulo_filtro" onchange="this.form.submit()" class="select select-bordered select-xs bg-white">
+          <option value="TODOS" {{ 'selected' if modulo_filtro=='TODOS' }}>Todos los módulos</option>
+          {% for m in ['produccion','calidad','productos','ventas','comprobantes','clientes','logistica','whatsapp','compras','finanzas','tributario','backups','configuracion'] %}
+          <option value="{{ m }}" {{ 'selected' if modulo_filtro==m }}>{{ m }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      <details class="dropdown dropdown-end">
+        <summary class="btn btn-xs btn-outline border-slate-300 text-slate-600">🧹 Limpiar logs</summary>
+        <form method="post" action="/configuracion/auditoria/limpiar" onsubmit="return confirm('¿Eliminar registros antiguos de auditoría?')" class="dropdown-content z-30 mt-1 p-3 shadow-lg bg-white border border-slate-200 rounded-xl w-64 space-y-2 text-xs">
+          <div class="font-semibold text-slate-700">Depurar logs pasados</div>
+          <div>
+            <label class="text-[10px] text-slate-500">Anteriores a (vacío = todos):</label>
+            <input type="date" name="antes_de" class="input input-bordered input-xs w-full bg-white" />
+          </div>
+          <input type="text" name="confirmacion" placeholder="Escribe LIMPIAR" required class="input input-bordered input-xs w-full bg-white" />
+          <button type="submit" class="btn btn-warning btn-xs w-full">Limpiar Historial</button>
+        </form>
+      </details>
+    </div>
   </div>
   <table class="table table-xs w-full">
     <thead><tr class="text-slate-500"><th>Fecha y Hora</th><th>Usuario / Rol</th><th>Módulo</th><th>Acción</th><th>Entidad</th><th>Resumen</th></tr></thead>

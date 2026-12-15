@@ -14,7 +14,7 @@ from fastapi.templating import Jinja2Templates
 
 import security
 from database import get_config
-from models import TURNOS, ZONAS
+from models import APP_VERSION, TURNOS, ZONAS
 from services import alertas_sistema, obtener_catalogo, productos_map
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -85,6 +85,7 @@ def base_ctx(request: Request, nav: str, title: str, conn, user: Optional[Dict[s
         "request": request,
         "nav": nav,
         "title": title,
+        "APP_VERSION": APP_VERSION,
         "cfg": cfg,
         "hoy": date.today().isoformat(),
         "alertas": alertas,

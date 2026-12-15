@@ -730,11 +730,14 @@ def depreciacion_periodo(conn, periodo: str) -> float:
 
 
 def depreciacion_rango(conn, d1: str, d2: str) -> float:
+    activos_all = rows(conn.execute("SELECT * FROM activos WHERE depreciable=1 AND tasa_depr > 0"))
+    if not activos_all:
+        return 0.0
     depr = 0.0
     p = periodo_de(d1)
     p_fin = periodo_de(d2)
     while p <= p_fin:
-        depr += depreciacion_periodo(conn, p)
+        depr += sum(depreciacion_activo_periodo(a, p) for a in activos_all)
         y, m = int(p[:4]), int(p[4:])
         p = f"{y + (m == 12)}{m % 12 + 1:02d}"
     return r2(depr)
@@ -1114,10 +1117,12 @@ def actualizar_venta(conn, venta_id: int, v: VentaIn) -> int:
     actual = conn.execute("SELECT * FROM ventas WHERE id=?", (venta_id,)).fetchone()
     if not actual:
         raise BusinessError("Venta no encontrada.")
+    mismo_tipo = actual["tipo_doc"] == v.tipo_doc
     serie, numero = actual["serie"], actual["numero"]
     anular_venta(conn, venta_id)
     nuevo_id = crear_venta(conn, v)
-    conn.execute("UPDATE ventas SET serie=?, numero=? WHERE id=?", (serie, numero, nuevo_id))
+    if mismo_tipo:
+        conn.execute("UPDATE ventas SET serie=?, numero=? WHERE id=?", (serie, numero, nuevo_id))
     return nuevo_id
 
 
@@ -2715,9 +2720,9 @@ def _calcular_rentabilidad_rango(conn, d1: str, d2: str) -> Dict[str, Any]:
     }
 
 
-def sincronizar_historial_costos(conn) -> int:
+def sincronizar_historial_costos(conn, periodos_subset: Optional[List[str]] = None) -> int:
     """Recalcula y actualiza mes a mes la tabla `producto_costos_historial` con los costos reales/estimados."""
-    periodos = periodos_activos(conn)
+    periodos = periodos_subset if periodos_subset is not None else periodos_activos(conn)
     act = 0
     for p in periodos:
         d1, d2 = rango_periodo(p)
@@ -2761,10 +2766,17 @@ def sincronizar_historial_costos(conn) -> int:
 def analisis_rentabilidad_productos(
     conn, anio: Optional[int] = None, periodo: str = "ANUAL", producto_sel: Optional[str] = None,
 ) -> Dict[str, Any]:
-    sincronizar_historial_costos(conn)
     anios = anios_disponibles(conn)
     anio = anio if anio in anios else anio_predeterminado(conn)
     periodos = periodos_activos(conn)
+    tiene_hist = conn.execute("SELECT COUNT(*) FROM producto_costos_historial").fetchone()[0] > 0
+    if tiene_hist:
+        subset = [p for p in periodos if p.startswith(str(anio))]
+        if periodos and periodos[-1] not in subset:
+            subset.append(periodos[-1])
+        sincronizar_historial_costos(conn, periodos_subset=subset)
+    else:
+        sincronizar_historial_costos(conn, periodos_subset=periodos)
 
     if periodo and periodo != "ANUAL" and periodo in periodos:
         d1, d2 = rango_periodo(periodo)

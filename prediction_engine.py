@@ -45,6 +45,7 @@ def build_whatsapp_url(
     zona: str,
     cantidad: int,
     aplica_descuento: bool,
+    marca: str = "ACQUA Nova",
 ) -> str:
     """Construye enlace wa.me/51{telefono} con mensaje estándar o promocional de fidelización."""
     phone = normalize_phone_pe(telefono)
@@ -52,24 +53,34 @@ def build_whatsapp_url(
         return ""
     nombre_limpio = (nombre or "cliente").strip()
     zona_limpia = (zona or "General").strip()
+    marca_limpia = (marca or "ACQUA Nova").strip()
     cant = max(1, int(cantidad or 1))
     if aplica_descuento:
         msg = (
-            f"Hola {nombre_limpio}, soy de ACQUA Nova 💧. Tu agua está por terminarse y por ser "
+            f"Hola {nombre_limpio}, soy de {marca_limpia} 💧. Tu agua está por terminarse y por ser "
             f"cliente frecuente este mes, ¡tu siguiente bidón va con precio especial de descuento! 🎉 "
             f"Estaremos por {zona_limpia}, ¿te lo separamos hoy?"
         )
     else:
         msg = (
-            f"Hola {nombre_limpio}, soy de ACQUA Nova 💧. Calculamos que tu agua está por terminarse "
+            f"Hola {nombre_limpio}, soy de {marca_limpia} 💧. Calculamos que tu agua está por terminarse "
             f"pronto. Estaremos pasando por {zona_limpia}, ¿te separamos tus {cant} bidones para "
             f"llevártelos hoy sin costo de envío?"
         )
     return f"https://wa.me/51{phone}?text={quote(msg, safe='')}"
 
 
+def _productos_bidon_codigos(conn: sqlite3.Connection) -> tuple[str, ...]:
+    cods = tuple(
+        r[0] for r in conn.execute("SELECT codigo FROM productos WHERE cuenta_bidones = 1 AND activo = 1")
+    )
+    if cods:
+        return cods
+    return tuple(k for k, v in PRODUCTOS.items() if v.get("cuenta_bidones"))
+
+
 def _bidones_por_mes_cliente(conn: sqlite3.Connection, cliente_id: int) -> Dict[str, int]:
-    productos_bidon = tuple(k for k, v in PRODUCTOS.items() if v.get("cuenta_bidones"))
+    productos_bidon = _productos_bidon_codigos(conn)
     placeholders = ",".join("?" for _ in productos_bidon)
     res: Dict[str, int] = defaultdict(int)
     cur = conn.execute(
@@ -148,7 +159,7 @@ def estado_fidelizacion(
 
 def _pedidos_por_cliente(conn: sqlite3.Connection) -> Dict[int, List[Dict[str, Any]]]:
     """Agrupa ventas por cliente considerando únicamente productos de agua (bidones/botellas)."""
-    productos_bidon = tuple(k for k, v in PRODUCTOS.items() if v.get("cuenta_bidones"))
+    productos_bidon = _productos_bidon_codigos(conn)
     placeholders = ",".join("?" for _ in productos_bidon)
     cur = conn.execute(
         f"SELECT v.cliente_id, v.id AS venta_id, v.fecha, SUM(vi.cantidad) AS cantidad "
@@ -183,6 +194,7 @@ def calcular_radar(
     de agua (o frecuencia estimada) y aplica filtros opcionales de UI.
     """
     fecha_actual = _parse_date(fecha_ref)
+    marca = get_config(conn).get("nombre_comercial") or "ACQUA Nova"
     clientes = rows(conn.execute("SELECT * FROM clientes WHERE activo = 1 ORDER BY nombre"))
     pedidos_map = _pedidos_por_cliente(conn)
 
@@ -249,6 +261,7 @@ def calcular_radar(
             zona=zona_cli,
             cantidad=ultimo_cant,
             aplica_descuento=fid["aplica_descuento_fin_mes"],
+            marca=marca,
         )
 
         todos.append(

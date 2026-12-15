@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 import seed
 from database import PROMOS_DIR, db_session, get_config, init_db, verificar_auto_backup
+from models import APP_VERSION
 from routers import activos, admin, backups, comprobantes, crm, dashboard, finanzas, produccion, productos, tributario, ventas
 from routers.deps import AuthRequiredRedirect, templates
 
@@ -26,13 +27,16 @@ BASE_DIR = Path(__file__).resolve().parent
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    if os.environ.get("ERP_AUTO_SEED", "1") == "1":
+    erp_env = os.environ.get("ERP_ENV", "development").strip().lower()
+    auto_seed_raw = os.environ.get("ERP_AUTO_SEED")
+    should_seed = (auto_seed_raw == "1") if auto_seed_raw is not None else (erp_env != "production")
+    if should_seed:
         seed.seed_data()
     verificar_auto_backup()
     yield
 
 
-app = FastAPI(title="ACQUA Nova ERP v2.0 · Planta Agua 300 LPH", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title=f"ACQUA Nova ERP v{APP_VERSION} · Planta Agua 300 LPH", version=APP_VERSION, lifespan=lifespan)
 PROMOS_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 

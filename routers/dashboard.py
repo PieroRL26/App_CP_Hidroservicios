@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse
 
 import prediction_engine
 from database import DB_PATH, db_session
+from models import APP_VERSION
 from routers.deps import base_ctx, require_module, templates
 from services import compute_kpis, periodos_activos, rango_periodo
 
@@ -17,7 +18,7 @@ router = APIRouter()
 
 @router.get("/health")
 def health() -> Dict[str, str]:
-    return {"status": "ok", "db": str(DB_PATH.name), "version": "2.3.0"}
+    return {"status": "ok", "db": str(DB_PATH.name), "version": APP_VERSION}
 
 
 @router.get("/", response_class=HTMLResponse)

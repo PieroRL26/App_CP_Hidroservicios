@@ -34,13 +34,14 @@ def ventas_page(request: Request):
         clientes = clientes_listado(conn)
         fidelizacion = {c["id"]: prediction_engine.estado_fidelizacion(conn, c["id"]) for c in clientes}
         ctx = base_ctx(request, "ventas", "Ventas, Tarifario y Envases", conn, user)
+        row_disp = conn.execute("SELECT stock FROM items WHERE codigo='DISPV'").fetchone()
         ctx.update({
             "clientes": clientes,
             "fidelizacion": fidelizacion,
             "ventas": ventas_listado(conn),
             "tarifas": tarifas(conn),
             "lotes_disp": lineas_disponibles(conn),
-            "stock_disp_acc": conn.execute("SELECT stock FROM items WHERE codigo='DISPV'").fetchone()[0],
+            "stock_disp_acc": row_disp[0] if row_disp else 0,
             "flota_bidon": flota_disponible(conn, "BIDON20"),
             "flota_disp": flota_disponible(conn, "DISPENSADOR"),
             "envases_mov": rows(conn.execute(

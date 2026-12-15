@@ -256,11 +256,16 @@ def generar_asientos_pcge(conn: sqlite3.Connection, period: str) -> List[Dict[st
         numero: str = "",
         doc_tercero: str = "",
         libro: str = "",
+        doc_tipo_tercero: str = "",
     ) -> None:
         nonlocal seq
         d_val, h_val = r2(debe), r2(haber)
         if d_val == 0 and h_val == 0:
             return
+        doc_num = (doc_tercero or "").strip()
+        tipo_ter = doc_tipo_tercero or (
+            "6" if len(doc_num) == 11 else ("1" if len(doc_num) == 8 else ("0" if doc_num else ""))
+        )
         entries.append(
             {
                 "periodo_ple": f"{yyyymm}00",
@@ -274,7 +279,8 @@ def generar_asientos_pcge(conn: sqlite3.Connection, period: str) -> List[Dict[st
                 "tipo_doc": tipo_doc,
                 "serie": _clean_pipe(serie)[:20],
                 "numero": _clean_pipe(numero)[:20],
-                "doc_tercero": doc_tercero,
+                "doc_tipo_tercero": tipo_ter,
+                "doc_tercero": doc_num,
                 "libro": libro,
             }
         )
@@ -287,10 +293,10 @@ def generar_asientos_pcge(conn: sqlite3.Connection, period: str) -> List[Dict[st
         add_entry(cuo, k["fecha"], glosa, "1041", k["monto"], 0, "00", "CAP", str(k["id"]))
         add_entry(cuo, k["fecha"], glosa, "5011", 0, k["monto"], "00", "CAP", str(k["id"]))
 
-    # 2. Ventas + costo de ventas + cobro
+    # 2. Ventas + costo de ventas + cobranzas reales por fecha de cobro
     ventas = rows(
         conn.execute(
-            "SELECT v.*, c.doc_num AS cli_doc FROM ventas v JOIN clientes c ON c.id=v.cliente_id "
+            "SELECT v.*, c.doc_tipo AS cli_doc_tipo, c.doc_num AS cli_doc FROM ventas v JOIN clientes c ON c.id=v.cliente_id "
             "WHERE substr(v.fecha,1,7)=? ORDER BY v.fecha, v.id",
             (period_iso,),
         )
@@ -299,9 +305,10 @@ def generar_asientos_pcge(conn: sqlite3.Connection, period: str) -> List[Dict[st
         cuo = f"V{yyyymm}{v['id']:06d}"
         num_str = f"{int(v['numero']):08d}"
         glosa = f"Venta {v['serie']}-{num_str}"
-        add_entry(cuo, v["fecha"], glosa, "1212", v["total"], 0, v["tipo_doc"], v["serie"], num_str, v["cli_doc"] or "", "140100")
-        add_entry(cuo, v["fecha"], glosa, "40111", 0, v["igv"], v["tipo_doc"], v["serie"], num_str, v["cli_doc"] or "", "140100")
-        add_entry(cuo, v["fecha"], glosa, "7022", 0, v["base"], v["tipo_doc"], v["serie"], num_str, v["cli_doc"] or "", "140100")
+        cli_doc_t = v["cli_doc_tipo"] or ""
+        add_entry(cuo, v["fecha"], glosa, "1212", v["total"], 0, v["tipo_doc"], v["serie"], num_str, v["cli_doc"] or "", "140100", cli_doc_t)
+        add_entry(cuo, v["fecha"], glosa, "40111", 0, v["igv"], v["tipo_doc"], v["serie"], num_str, v["cli_doc"] or "", "140100", cli_doc_t)
+        add_entry(cuo, v["fecha"], glosa, "7022", 0, v["base"], v["tipo_doc"], v["serie"], num_str, v["cli_doc"] or "", "140100", cli_doc_t)
 
         if (v["costo_total"] or 0) > 0:
             cuo_cv = f"CV{yyyymm}{v['id']:05d}"
@@ -309,12 +316,21 @@ def generar_asientos_pcge(conn: sqlite3.Connection, period: str) -> List[Dict[st
             add_entry(cuo_cv, v["fecha"], glosa_cv, "6922", v["costo_total"], 0, v["tipo_doc"], v["serie"], num_str)
             add_entry(cuo_cv, v["fecha"], glosa_cv, "2111", 0, v["costo_total"], v["tipo_doc"], v["serie"], num_str)
 
-        if (v["pagado"] or 0) > 0:
-            cuo_cb = f"CB{yyyymm}{v['id']:05d}"
-            cta_caja = "1011" if v["medio_pago"] == "EFECTIVO" else "1041"
-            glosa_cb = f"Cobranza {v['serie']}-{num_str} ({v['medio_pago']})"
-            add_entry(cuo_cb, v["fecha"], glosa_cb, cta_caja, v["pagado"], 0, v["tipo_doc"], v["serie"], num_str)
-            add_entry(cuo_cb, v["fecha"], glosa_cb, "1212", 0, v["pagado"], v["tipo_doc"], v["serie"], num_str)
+    cobros_mes = rows(
+        conn.execute(
+            "SELECT cb.*, v.tipo_doc, v.serie, v.numero FROM cobros cb "
+            "JOIN ventas v ON v.id=cb.venta_id "
+            "WHERE substr(cb.fecha,1,7)=? ORDER BY cb.fecha, cb.id",
+            (period_iso,),
+        )
+    )
+    for cb in cobros_mes:
+        cuo_cb = f"CB{yyyymm}{cb['id']:05d}"
+        num_str = f"{int(cb['numero']):08d}"
+        cta_caja = "1011" if cb["medio"] == "EFECTIVO" else "1041"
+        glosa_cb = f"Cobranza {cb['serie']}-{num_str} ({cb['medio']})"
+        add_entry(cuo_cb, cb["fecha"], glosa_cb, cta_caja, cb["monto"], 0, cb["tipo_doc"], cb["serie"], num_str)
+        add_entry(cuo_cb, cb["fecha"], glosa_cb, "1212", 0, cb["monto"], cb["tipo_doc"], cb["serie"], num_str)
 
     # 3. Compras / gastos / activos
     compras = rows(conn.execute("SELECT * FROM compras WHERE substr(fecha,1,7)=? ORDER BY fecha, id", (period_iso,)))
@@ -327,14 +343,15 @@ def generar_asientos_pcge(conn: sqlite3.Connection, period: str) -> List[Dict[st
         cta_pasivo = "424" if c["tipo_doc"] == "02" else ("4111" if c["tipo_doc"] == "PLA" else "4212")
         libro = "080100" if c["tipo_doc"] in ("01", "03", "14", "1683") else ""
         tcomp_ple = "00" if c["tipo_doc"] in ("1683", "PLA", "TAS") else c["tipo_doc"]
+        prov_doc_t = c["prov_doc_tipo"] or ""
 
-        add_entry(cuo, c["fecha"], glosa, cta_gasto, c["costo_contable"], 0, tcomp_ple, serie, numero, c["prov_doc_num"] or "", libro)
+        add_entry(cuo, c["fecha"], glosa, cta_gasto, c["costo_contable"], 0, tcomp_ple, serie, numero, c["prov_doc_num"] or "", libro, prov_doc_t)
         if (c["credito_fiscal"] or 0) > 0:
-            add_entry(cuo, c["fecha"], glosa, "40111", c["credito_fiscal"], 0, tcomp_ple, serie, numero, c["prov_doc_num"] or "", libro)
+            add_entry(cuo, c["fecha"], glosa, "40111", c["credito_fiscal"], 0, tcomp_ple, serie, numero, c["prov_doc_num"] or "", libro, prov_doc_t)
         if (c["retencion"] or 0) > 0:
-            add_entry(cuo, c["fecha"], glosa, "40172", 0, c["retencion"], tcomp_ple, serie, numero, c["prov_doc_num"] or "")
+            add_entry(cuo, c["fecha"], glosa, "40172", 0, c["retencion"], tcomp_ple, serie, numero, c["prov_doc_num"] or "", "", prov_doc_t)
         neto_pagar = r2(c["total"] - (c["retencion"] or 0))
-        add_entry(cuo, c["fecha"], glosa, cta_pasivo, 0, neto_pagar, tcomp_ple, serie, numero, c["prov_doc_num"] or "", libro)
+        add_entry(cuo, c["fecha"], glosa, cta_pasivo, 0, neto_pagar, tcomp_ple, serie, numero, c["prov_doc_num"] or "", libro, prov_doc_t)
 
         # Pago de la operación
         cuo_pg = f"PG{yyyymm}{c['id']:05d}"
@@ -372,7 +389,7 @@ def generar_diario_ple5_3(conn: sqlite3.Connection, period: str) -> Tuple[str, s
             "",                     # 5. Unidad de operación
             "",                     # 6. Centro de costo
             "PEN",                  # 7. Moneda
-            "6" if e["doc_tercero"] else "",  # 8. Tipo doc tercero
+            e.get("doc_tipo_tercero", ""),    # 8. Tipo doc tercero
             e["doc_tercero"],       # 9. Nro doc tercero
             e["tipo_doc"] or "00",  # 10. Tipo comprobante
             e["serie"],             # 11. Serie

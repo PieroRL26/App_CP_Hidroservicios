@@ -19,7 +19,7 @@ from datetime import date, timedelta
 from typing import Optional
 
 from database import DB_PATH, db_session, init_db
-from models import LavadoIn, LineaLote, LoteIn, VentaIn, VentaItemIn
+from models import APP_VERSION, LavadoIn, LineaLote, LoteIn, VentaIn, VentaItemIn
 import security
 from services import (
     crear_compra,
@@ -517,7 +517,7 @@ def seed_data(db_path=None, reset: bool = False, ref_date: Optional[date] = None
         })
 
         security.log_audit(conn, {"usuario": "admin", "rol": "ADMIN"}, "configuracion", "CREAR",
-                           "sistema", "2.0", "Inicialización de datos demo ACQUA Nova ERP v2.0")
+                           "sistema", APP_VERSION, f"Inicialización de datos demo ACQUA Nova ERP v{APP_VERSION}")
         conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('erp_inicializado', '1')")
 
     return True

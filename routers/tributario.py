@@ -12,7 +12,7 @@ import security
 import sunat_exporter
 from database import db_session
 from routers.deps import base_ctx, require_module, templates
-from services import liquidacion_621, periodos_activos, r2, regularizacion_anual
+from services import anio_predeterminado, liquidacion_621, periodos_activos, r2, regularizacion_anual
 
 router = APIRouter()
 
@@ -83,9 +83,9 @@ def download_diario(request: Request, periodo: str):
 
 @router.get("/export/excel")
 def download_excel(request: Request, anio: Optional[int] = None):
-    anio = anio or date.today().year
     with db_session() as conn:
         user = require_module(request, conn, "tributario")
+        anio = anio or anio_predeterminado(conn)
         xlsx_bytes = excel_exporter.export_erp_workbook(conn, anio=anio)
         security.log_audit(conn, user, "tributario", "EXPORTAR", "excel_rmt", str(anio),
                            f"Descargó libro Excel RMT {anio}")

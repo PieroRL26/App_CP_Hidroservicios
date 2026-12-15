@@ -880,3 +880,110 @@ def test_v23_datos_reales_y_rentabilidad(seeded_env):
             assert real_rows >= 3
 
 
+def test_v24_version_sunat_y_auditoria(seeded_env):
+    import app as erp_app
+    import prediction_engine
+    import sunat_exporter
+    from models import APP_VERSION
+    from services import actualizar_venta, crear_venta, registrar_cobro
+
+    assert erp_app.app.version == APP_VERSION
+
+    with TestClient(erp_app.app) as client:
+        rh = client.get("/health")
+        assert rh.status_code == 200
+        assert rh.json()["version"] == APP_VERSION
+
+        # 1) Validación estricta de estructura SUNAT (35, 42 y 21 campos) + cobro en mes posterior + DNI tipo 1
+        with database.db_session(seeded_env) as conn:
+            hoy = date.today()
+            per_venta = f"{hoy.year}{hoy.month:02d}"
+            sig_m = hoy.month % 12 + 1
+            sig_y = hoy.year + (hoy.month == 12)
+            per_cobro = f"{sig_y}{sig_m:02d}"
+            f_cobro = f"{sig_y:04d}-{sig_m:02d}-05"
+
+            cli_dni = conn.execute("SELECT id FROM clientes WHERE doc_tipo='1' LIMIT 1").fetchone()[0]
+            cli_ruc = conn.execute("SELECT id FROM clientes WHERE doc_tipo='6' LIMIT 1").fetchone()[0]
+            ll_id = conn.execute(
+                "SELECT ll.id FROM lote_lineas ll JOIN lotes l ON l.id=ll.lote_id "
+                "WHERE ll.producto='BID20R' AND l.estado='LIBERADO' AND (ll.cantidad - ll.vendido) >= 4 LIMIT 1"
+            ).fetchone()[0]
+
+            vid_cred = crear_venta(conn, VentaIn(
+                fecha=hoy.isoformat(), tipo_doc="03", cliente_id=cli_dni, medio_pago="CREDITO",
+                monto_pagado=0.0,
+                items=[VentaItemIn(producto="BID20R", cantidad=2, lote_linea_id=ll_id)],
+            ))
+            registrar_cobro(conn, vid_cred, f_cobro, 28.0, "TRANSFERENCIA", "OP-SIG-MES")
+
+            # Cambiar tipo de comprobante de Boleta (03) a Factura (01) asigna serie de Factura
+            vid_nuevo = actualizar_venta(conn, vid_cred, VentaIn(
+                fecha=hoy.isoformat(), tipo_doc="01", cliente_id=cli_ruc, medio_pago="EFECTIVO",
+                items=[VentaItemIn(producto="BID20R", cantidad=2, lote_linea_id=ll_id)],
+            ))
+            v_act = conn.execute("SELECT tipo_doc, serie FROM ventas WHERE id=?", (vid_nuevo,)).fetchone()
+            assert v_act["tipo_doc"] == "01" and v_act["serie"] == "F001"
+
+            # Validar longitud exacta de campos PLE
+            _, txt_rvie, _ = sunat_exporter.generar_rvie_ple14_1(conn, per_venta)
+            for line in txt_rvie.strip().splitlines():
+                assert len(line.split("|")) == 36  # 35 campos + pipe final
+
+            _, txt_rce, _ = sunat_exporter.generar_rce_ple8_1(conn, per_venta)
+            for line in txt_rce.strip().splitlines():
+                assert len(line.split("|")) == 43  # 42 campos + pipe final
+
+            _, txt_dia, ent_dia = sunat_exporter.generar_diario_ple5_3(conn, per_venta)
+            for line in txt_dia.strip().splitlines():
+                assert len(line.split("|")) == 22  # 21 campos + pipe final
+            assert round(sum(e["debe"] for e in ent_dia), 2) == round(sum(e["haber"] for e in ent_dia), 2)
+
+            # Verificar que un cliente DNI de 8 dígitos emita tipo doc '1' en PLE 5.3
+            crear_venta(conn, VentaIn(
+                fecha=hoy.isoformat(), tipo_doc="03", cliente_id=cli_dni, medio_pago="CREDITO",
+                monto_pagado=0.0,
+                items=[VentaItemIn(producto="BID20R", cantidad=1, lote_linea_id=ll_id)],
+            ))
+            registrar_cobro(conn, conn.execute("SELECT MAX(id) FROM ventas").fetchone()[0], f_cobro, 14.0, "YAPE_PLIN", "YP-99")
+            _, txt_dia2, ent_dia2 = sunat_exporter.generar_diario_ple5_3(conn, per_venta)
+            assert any(e["doc_tipo_tercero"] == "1" for e in ent_dia2)
+            _, txt_cob_sig, ent_cob_sig = sunat_exporter.generar_diario_ple5_3(conn, per_cobro)
+            assert any(e["cuo"].startswith(f"CB{per_cobro}") for e in ent_cob_sig)
+            assert round(sum(e["debe"] for e in ent_cob_sig), 2) == round(sum(e["haber"] for e in ent_cob_sig), 2)
+
+            # 2) Producto nuevo con cuenta_bidones=1 entra en Radar 2.0 y WhatsApp usa marca configurada
+            from services import guardar_cliente
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('nombre_comercial', 'ACQUA TEST')")
+            conn.execute(
+                "INSERT OR REPLACE INTO productos(codigo,nombre,litros,producible,cuenta_bidones,requiere_lote,activo,orden) "
+                "VALUES ('BID12','Bidón 12L',12.0,1,1,0,1,10)"
+            )
+            conn.execute(
+                "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
+                "VALUES ('BID12', 1, NULL, 10.0, 0, '')"
+            )
+            cli_b12 = guardar_cliente(conn, {
+                "nombre": "Cliente Nuevo BID12", "doc_tipo": "1", "doc_num": "70001122",
+                "telefono": "987000111", "zona": "Ancón Centro", "frecuencia_estimada_dias": 5,
+            })
+            vid_b12 = crear_venta(conn, VentaIn(
+                fecha=(hoy - timedelta(days=5)).isoformat(), tipo_doc="03", cliente_id=cli_b12,
+                medio_pago="EFECTIVO",
+                items=[VentaItemIn(producto="BID12", cantidad=1)],
+            ))
+            assert vid_b12 > 0
+            rad = prediction_engine.calcular_radar(conn, fecha_ref=hoy.isoformat())
+            cli_rad = next((c for c in rad["clientes"] if c["cliente_id"] == cli_b12), None)
+            assert cli_rad is not None
+            assert "ACQUA%20TEST" in cli_rad["whatsapp_url"]
+
+        # 3) Limpieza de log de auditoría desde /configuracion/auditoria/limpiar
+        r_cl = client.post("/configuracion/auditoria/limpiar", data={"confirmacion": "LIMPIAR"}, follow_redirects=False)
+        assert r_cl.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            logs = conn.execute("SELECT accion, resumen FROM audit_log").fetchall()
+            assert len(logs) == 1 and logs[0]["accion"] == "LIMPIAR"
+
+
+

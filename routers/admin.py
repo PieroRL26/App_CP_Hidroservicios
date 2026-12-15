@@ -216,3 +216,27 @@ async def post_restaurar_backup(
         return redir("/configuracion", msg=f"Base de datos restaurada desde {origen}. Respaldo previo: {pre.name}")
     except Exception as e:
         return redir("/configuracion", err=f"Error al restaurar respaldo: {e}")
+
+
+@router.post("/configuracion/auditoria/limpiar")
+def post_limpiar_auditoria(
+    request: Request,
+    confirmacion: str = Form(""),
+    antes_de: str = Form(""),
+):
+    if confirmacion.strip().upper() != "LIMPIAR":
+        return redir("/configuracion", err="Escribe LIMPIAR en mayúsculas para depurar el log de auditoría.")
+    antes_de = (antes_de or "").strip()
+    with db_session() as conn:
+        user = require_module(request, conn, "configuracion")
+        if antes_de:
+            borrados = conn.execute(
+                "DELETE FROM audit_log WHERE substr(fecha_hora, 1, 10) < ?",
+                (antes_de[:10],),
+            ).rowcount
+            detalle = f"Depuró {borrados} log(s) anteriores a {antes_de[:10]}"
+        else:
+            borrados = conn.execute("DELETE FROM audit_log").rowcount
+            detalle = f"Limpió historial completo de auditoría ({borrados} registros previos)"
+        security.log_audit(conn, user, "configuracion", "LIMPIAR", "audit_log", str(borrados), detalle)
+    return redir("/configuracion", msg=f"{detalle}.")

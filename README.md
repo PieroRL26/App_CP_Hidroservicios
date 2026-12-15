@@ -1,6 +1,14 @@
-# ACQUA Nova ERP v2.2 · Planta Embotelladora de Agua de Mesa (300 LPH) · Ancón, Lima Norte (RMT SUNAT)
+# ACQUA Nova ERP v2.4 · Planta Embotelladora de Agua de Mesa (300 LPH) · Ancón, Lima Norte (RMT SUNAT)
 
 Aplicación web ERP integral desarrollada en **Python (FastAPI + SQLite + Jinja2 + Pandas/OpenPyXL)** con **Clean UI (Tailwind CSS + DaisyUI + Chart.js)**, diseñada para gestionar una planta embotelladora de agua de mesa de 300 LPH bajo el **Régimen MYPE Tributario (RMT)** en Perú.
+
+---
+
+## Novedades Versiones 2.3 – 2.4
+
+- **Versión Centralizada (`APP_VERSION`) y Aislamiento de Producción:** Definición única de versión en `models.py` y protección de arranque mediante `ERP_ENV=production` / `ERP_AUTO_SEED=0`.
+- **Módulo de Rentabilidad y Costo Unitario Evolutivo (`/rentabilidad`):** Cálculo por producto (BOM Kardex, lotes, CIF/depreciación, OPEX y reparto), historial mensual evolutivo, punto de equilibrio y precio sugerido con IGV.
+- **Reinicio `DATOS_REALES` Limpio en Cero + Correcciones SUNAT/Negocio:** Limpieza integral de compras/activos demo y flujo de caja, asiento de cobranza por fecha real de cobro en Libro Diario PLE 5.3, tipo de documento de tercero dinámico y Radar 2.0 dinámico para productos nuevos.
 
 ---
 
