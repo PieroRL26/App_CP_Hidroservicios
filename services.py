@@ -14,6 +14,7 @@ Reglas clave implementadas:
 """
 from __future__ import annotations
 
+import math
 import sqlite3
 from collections import defaultdict
 from datetime import date, datetime, timedelta
@@ -728,6 +729,17 @@ def depreciacion_periodo(conn, periodo: str) -> float:
     return r2(sum(depreciacion_activo_periodo(a, periodo) for a in rows(conn.execute("SELECT * FROM activos"))))
 
 
+def depreciacion_rango(conn, d1: str, d2: str) -> float:
+    depr = 0.0
+    p = periodo_de(d1)
+    p_fin = periodo_de(d2)
+    while p <= p_fin:
+        depr += depreciacion_periodo(conn, p)
+        y, m = int(p[:4]), int(p[4:])
+        p = f"{y + (m == 12)}{m % 12 + 1:02d}"
+    return r2(depr)
+
+
 def activos_listado(conn, ref: Optional[date] = None) -> List[Dict]:
     ref = ref or date.today()
     per = f"{ref.year}{ref.month:02d}"
@@ -1370,18 +1382,67 @@ def compras_listado(conn, d1: Optional[str] = None, d2: Optional[str] = None) ->
 def periodos_activos(conn) -> List[str]:
     fechas = [r[0] for r in conn.execute(
         "SELECT MIN(fecha) FROM (SELECT fecha FROM ventas UNION ALL SELECT fecha FROM compras "
-        "UNION ALL SELECT fecha FROM capital UNION ALL SELECT fecha FROM lotes)") if r[0]]
+        "UNION ALL SELECT fecha FROM capital UNION ALL SELECT fecha FROM lotes "
+        "UNION ALL SELECT fecha_adquisicion AS fecha FROM activos)") if r[0]]
     hoy = date.today()
     if not fechas:
+        cfg = get_config(conn)
+        ini = (cfg.get("fecha_inicio_operaciones") or "").strip()
+        if ini:
+            try:
+                d_ini = parse_date(ini).replace(day=1)
+                return [f"{d_ini.year}{d_ini.month:02d}"]
+            except BusinessError:
+                pass
         return [f"{hoy.year}{hoy.month:02d}"]
     d = parse_date(fechas[0]).replace(day=1)
-    ultimo = conn.execute("SELECT MAX(fecha) FROM (SELECT fecha FROM ventas UNION ALL SELECT fecha FROM compras)").fetchone()[0]
+    ultimo = conn.execute(
+        "SELECT MAX(fecha) FROM (SELECT fecha FROM ventas UNION ALL SELECT fecha FROM compras "
+        "UNION ALL SELECT fecha FROM capital UNION ALL SELECT fecha FROM lotes)"
+    ).fetchone()[0]
     fin = max(hoy, parse_date(ultimo) if ultimo else hoy).replace(day=1)
     res = []
     while d <= fin:
         res.append(f"{d.year}{d.month:02d}")
         d = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
     return res
+
+
+def anios_disponibles(conn) -> List[int]:
+    years = {date.today().year}
+    cfg = get_config(conn)
+    for key in ("fecha_inicio_operaciones", "fecha_instalacion"):
+        val = (cfg.get(key) or "").strip()
+        if len(val) >= 4 and val[:4].isdigit():
+            years.add(int(val[:4]))
+    for row in conn.execute(
+        "SELECT DISTINCT substr(fecha,1,4) y FROM ("
+        "SELECT fecha FROM ventas UNION ALL SELECT fecha FROM compras "
+        "UNION ALL SELECT fecha FROM capital UNION ALL SELECT fecha FROM lotes "
+        "UNION ALL SELECT fecha_adquisicion AS fecha FROM activos)"
+    ):
+        if row[0] and str(row[0]).isdigit():
+            years.add(int(row[0]))
+    return sorted(years)
+
+
+def anio_predeterminado(conn) -> int:
+    hoy_y = date.today().year
+    tiene_en_hoy = conn.execute(
+        "SELECT COUNT(*) FROM ("
+        "SELECT fecha FROM ventas UNION ALL SELECT fecha FROM compras "
+        "UNION ALL SELECT fecha FROM capital UNION ALL SELECT fecha FROM lotes "
+        "UNION ALL SELECT fecha_adquisicion AS fecha FROM activos"
+        ") WHERE substr(fecha,1,4)=?",
+        (str(hoy_y),),
+    ).fetchone()[0]
+    if tiene_en_hoy > 0:
+        return hoy_y
+    cfg = get_config(conn)
+    ini = (cfg.get("fecha_inicio_operaciones") or "").strip()
+    if len(ini) >= 4 and ini[:4].isdigit():
+        return int(ini[:4])
+    return hoy_y
 
 
 def impuesto_rmt_anual(renta_neta: float, uit: float) -> float:
@@ -1446,12 +1507,7 @@ def resultados_rango(conn, d1: str, d2: str) -> Dict[str, float]:
     ventas = conn.execute("SELECT COALESCE(SUM(base),0), COALESCE(SUM(costo_total),0), COALESCE(SUM(total),0) "
                           "FROM ventas WHERE fecha BETWEEN ? AND ?", (d1, d2)).fetchone()
     g = gastos_por_periodo(conn, d1, d2)
-    depr = 0.0
-    p = periodo_de(d1)
-    while p <= periodo_de(d2):
-        depr += depreciacion_periodo(conn, p)
-        y, m = int(p[:4]), int(p[4:])
-        p = f"{y + (m == 12)}{m % 12 + 1:02d}"
+    depr = depreciacion_rango(conn, d1, d2)
     ingresos, cmv = ventas[0], ventas[1]
     cogs = g["COGS"]
     bruta = ingresos - cmv - cogs
@@ -2398,4 +2454,394 @@ def eliminar_pago_personal(conn, pago_id: int) -> None:
     conn.execute("DELETE FROM planilla_pagos WHERE id=?", (pago_id,))
     if row["compra_id"]:
         eliminar_compra(conn, row["compra_id"])
+
+
+# =============================================================================
+# RENTABILIDAD Y COSTO UNITARIO EVOLUTIVO POR PRODUCTO
+# =============================================================================
+def guardar_config_costo_producto(conn, producto_codigo: str, d: Dict[str, Any]) -> None:
+    prods = productos_map(conn)
+    cod = (producto_codigo or "").strip().upper()
+    if cod not in prods:
+        raise BusinessError(f"Producto inválido: {producto_codigo}")
+    est = float(d.get("costo_prod_estimado") or 0)
+    extra = float(d.get("costo_venta_extra") or 0)
+    margen_obj = float(d.get("margen_objetivo_pct") if d.get("margen_objetivo_pct") not in (None, "") else 35.0)
+    if est < 0 or extra < 0:
+        raise BusinessError("Los costos configurados no pueden ser negativos.")
+    if margen_obj < 0 or margen_obj > 95:
+        raise BusinessError("El margen objetivo debe estar entre 0% y 95%.")
+    notas = (d.get("notas") or "").strip()[:300]
+    conn.execute(
+        "INSERT INTO producto_costos_config(producto_codigo, costo_prod_estimado, costo_venta_extra, "
+        "margen_objetivo_pct, notas, actualizado_en) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) "
+        "ON CONFLICT(producto_codigo) DO UPDATE SET "
+        "costo_prod_estimado=excluded.costo_prod_estimado, "
+        "costo_venta_extra=excluded.costo_venta_extra, "
+        "margen_objetivo_pct=excluded.margen_objetivo_pct, "
+        "notas=excluded.notas, "
+        "actualizado_en=CURRENT_TIMESTAMP",
+        (cod, round(est, 4), round(extra, 4), r2(margen_obj), notas),
+    )
+
+
+def _calcular_rentabilidad_rango(conn, d1: str, d2: str) -> Dict[str, Any]:
+    """
+    Calcula costo unitario (producción + venta), valor venta neto, márgenes y punto de equilibrio
+    por cada producto activo en el rango [d1, d2], combinando automáticamente datos reales de
+    Kardex/Lotes/Compras/Ventas con parámetros base configurados cuando aún no hay historial real.
+    """
+    prods = productos_map(conn, solo_activos=True)
+    items_by_code = {r["codigo"]: dict(r) for r in conn.execute("SELECT * FROM items")}
+    cfgs = {r["producto_codigo"]: dict(r) for r in conn.execute("SELECT * FROM producto_costos_config")}
+
+    prod_real = {
+        r["producto"]: dict(r)
+        for r in conn.execute(
+            "SELECT ll.producto, COALESCE(SUM(ll.cantidad),0) AS unidades_prod, "
+            "COALESCE(SUM(ll.merma),0) AS merma_prod, "
+            "COALESCE(SUM(ll.cantidad * ll.costo_unit),0) AS costo_lote_total "
+            "FROM lote_lineas ll JOIN lotes l ON l.id=ll.lote_id "
+            "WHERE l.fecha BETWEEN ? AND ? GROUP BY ll.producto",
+            (d1, d2),
+        )
+    }
+    vent_real = {
+        r["producto"]: dict(r)
+        for r in conn.execute(
+            "SELECT vi.producto, COALESCE(SUM(vi.cantidad),0) AS unidades_vendidas, "
+            "COALESCE(SUM(vi.bonificacion_unidades),0) AS bono_unidades, "
+            "COALESCE(SUM(vi.subtotal),0) AS ingresos_brutos, "
+            "COALESCE(SUM(vi.cantidad * vi.costo_unit),0) AS costo_venta_kardex "
+            "FROM venta_items vi JOIN ventas v ON v.id=vi.venta_id "
+            "WHERE v.fecha BETWEEN ? AND ? GROUP BY vi.producto",
+            (d1, d2),
+        )
+    }
+
+    g = gastos_por_periodo(conn, d1, d2)
+    depr = depreciacion_rango(conn, d1, d2)
+    total_cif = r2(g["COGS"] + depr)
+    total_opex = r2(g["OPEX"] + g["NO_DEDUCIBLE"])
+
+    # Pesos de prorrateo CIF (por litros producidos en productos producibles, fallback a litros vendidos)
+    litros_prod_map: Dict[str, float] = {}
+    litros_vent_prod_map: Dict[str, float] = {}
+    for cod, p in prods.items():
+        if p.get("producible"):
+            lit = max(float(p.get("litros") or 0), 1.0)
+            u_p = float(prod_real.get(cod, {}).get("unidades_prod") or 0)
+            u_v = float(vent_real.get(cod, {}).get("unidades_vendidas") or 0)
+            litros_prod_map[cod] = u_p * lit
+            litros_vent_prod_map[cod] = u_v * lit
+    tot_lit_prod = sum(litros_prod_map.values())
+    tot_lit_vent_prod = sum(litros_vent_prod_map.values())
+
+    # Pesos de prorrateo OPEX (participación en ingresos netos reales)
+    ing_neto_map: Dict[str, float] = {}
+    for cod in prods:
+        ing_b = float(vent_real.get(cod, {}).get("ingresos_brutos") or 0)
+        ing_neto_map[cod] = ing_b / (1 + IGV_RATE)
+    tot_ing_neto = sum(ing_neto_map.values())
+
+    filas: List[Dict[str, Any]] = []
+    for cod, p in prods.items():
+        c_cfg = cfgs.get(cod, {})
+        est_prod = float(c_cfg.get("costo_prod_estimado") or 0.0)
+        extra_venta = float(c_cfg.get("costo_venta_extra") or 0.0)
+        margen_obj = float(c_cfg.get("margen_objetivo_pct") if c_cfg.get("margen_objetivo_pct") is not None else 35.0)
+        notas = c_cfg.get("notas") or ""
+
+        # Desglose BOM / Kardex actual
+        bom_detalle: List[Dict[str, Any]] = []
+        costo_bom_actual = 0.0
+        if cod in VENTA_DIRECTA_ITEM:
+            it = items_by_code.get(VENTA_DIRECTA_ITEM[cod])
+            if it:
+                cu = float(it.get("costo_promedio") or 0.0)
+                costo_bom_actual = cu
+                bom_detalle.append({
+                    "item_codigo": it["codigo"], "item_nombre": it["nombre"],
+                    "unidad": it["unidad"], "cantidad": 1.0,
+                    "costo_unit": round(cu, 4), "subtotal": round(cu, 4),
+                })
+        else:
+            for item_cod, qty in bom_de_producto(conn, cod):
+                it = items_by_code.get(item_cod)
+                cu = float(it.get("costo_promedio") or 0.0) if it else 0.0
+                sub = round(qty * cu, 4)
+                costo_bom_actual += sub
+                bom_detalle.append({
+                    "item_codigo": item_cod,
+                    "item_nombre": it["nombre"] if it else item_cod,
+                    "unidad": it["unidad"] if it else "und",
+                    "cantidad": qty, "costo_unit": round(cu, 4), "subtotal": sub,
+                })
+
+        pr = prod_real.get(cod, {})
+        vr = vent_real.get(cod, {})
+        u_prod = int(pr.get("unidades_prod") or 0)
+        merma_prod = int(pr.get("merma_prod") or 0)
+        u_vend = int(vr.get("unidades_vendidas") or 0)
+        u_bono = int(vr.get("bono_unidades") or 0)
+
+        costo_lote_unit = (float(pr.get("costo_lote_total") or 0.0) / u_prod) if u_prod > 0 else 0.0
+        costo_kardex_venta_unit = (float(vr.get("costo_venta_kardex") or 0.0) / u_vend) if u_vend > 0 else 0.0
+
+        # Prioridad de costo directo: 1) Lotes reales del periodo, 2) Costo venta registrado, 3) Kardex BOM actual, 4) Estimado manual
+        if u_prod > 0 and costo_lote_unit > 0:
+            costo_mat_unit = costo_lote_unit
+            fuente_mat = "REAL_LOTE"
+        elif u_vend > 0 and costo_kardex_venta_unit > 0:
+            costo_mat_unit = costo_kardex_venta_unit
+            fuente_mat = "REAL_KARDEX"
+        elif costo_bom_actual > 0:
+            costo_mat_unit = costo_bom_actual
+            fuente_mat = "REAL_KARDEX"
+        elif est_prod > 0:
+            costo_mat_unit = est_prod
+            fuente_mat = "ESTIMADO"
+        else:
+            costo_mat_unit = 0.0
+            fuente_mat = "SIN_DATOS"
+
+        # Prorrateo de Costos Indirectos de Planta (COGS + Depreciación)
+        cif_asignado = 0.0
+        if p.get("producible") and total_cif > 0:
+            if tot_lit_prod > 0:
+                cif_asignado = total_cif * (litros_prod_map[cod] / tot_lit_prod)
+            elif tot_lit_vent_prod > 0:
+                cif_asignado = total_cif * (litros_vent_prod_map[cod] / tot_lit_vent_prod)
+        base_und_cif = u_prod if u_prod > 0 else u_vend
+        costo_cif_unit = (cif_asignado / base_und_cif) if base_und_cif > 0 else 0.0
+
+        costo_prod_unit = costo_mat_unit + costo_cif_unit
+
+        # Prorrateo de OPEX (gastos administrativos/comerciales) + costo extra de reparto por unidad
+        ingresos_brutos = float(vr.get("ingresos_brutos") or 0.0)
+        ingresos_netos = ing_neto_map[cod]
+        opex_asignado = (total_opex * (ingresos_netos / tot_ing_neto)) if (tot_ing_neto > 0 and u_vend > 0) else 0.0
+        opex_unit = (opex_asignado / u_vend) if u_vend > 0 else 0.0
+        costo_venta_unit = opex_unit + extra_venta
+
+        costo_total_unit = costo_prod_unit + costo_venta_unit
+
+        if u_vend > 0:
+            precio_bruto_unit = ingresos_brutos / u_vend
+            precio_neto_unit = ingresos_netos / u_vend
+            precio_fuente = "REAL_VENTAS"
+        else:
+            tar_precio, _ = precio_unitario(conn, cod, 1)
+            precio_bruto_unit = float(tar_precio or 0.0)
+            precio_neto_unit = precio_bruto_unit / (1 + IGV_RATE)
+            precio_fuente = "TARIFARIO"
+
+        margen_bruto_unit = precio_neto_unit - costo_prod_unit
+        margen_bruto_pct = ((margen_bruto_unit / precio_neto_unit) * 100.0) if precio_neto_unit > 0 else 0.0
+        margen_neto_unit = precio_neto_unit - costo_total_unit
+        margen_neto_pct = ((margen_neto_unit / precio_neto_unit) * 100.0) if precio_neto_unit > 0 else 0.0
+        utilidad_total = margen_neto_unit * u_vend
+
+        precio_sugerido_igv = 0.0
+        if costo_total_unit > 0 and margen_obj < 95:
+            precio_sugerido_igv = r2((costo_total_unit / (1.0 - margen_obj / 100.0)) * (1 + IGV_RATE))
+
+        costos_fijos_asig = cif_asignado + opex_asignado
+        punto_equilibrio_und = math.ceil(costos_fijos_asig / margen_bruto_unit) if (costos_fijos_asig > 0 and margen_bruto_unit > 0) else 0
+
+        if fuente_mat == "SIN_DATOS" and costo_total_unit == 0:
+            fuente = "SIN_DATOS"
+        elif fuente_mat == "ESTIMADO" and costo_cif_unit == 0 and opex_unit == 0:
+            fuente = "ESTIMADO"
+        elif fuente_mat.startswith("REAL") and extra_venta == 0:
+            fuente = "REAL"
+        else:
+            fuente = "MIXTO"
+
+        if costo_total_unit == 0:
+            estado = "SIN_COSTO"
+        elif margen_neto_pct >= margen_obj:
+            estado = "OPTIMO"
+        elif margen_neto_pct > 0:
+            estado = "AJUSTADO"
+        else:
+            estado = "PERDIDA"
+
+        filas.append({
+            "codigo": cod,
+            "nombre": p["nombre"],
+            "litros": float(p.get("litros") or 0.0),
+            "producible": bool(p.get("producible")),
+            "unidades_producidas": u_prod,
+            "merma_producida": merma_prod,
+            "unidades_vendidas": u_vend,
+            "bono_unidades": u_bono,
+            "ingresos_brutos": r2(ingresos_brutos),
+            "ingresos_netos": r2(ingresos_netos),
+            "costo_materiales_unit": round(costo_mat_unit, 4),
+            "costo_bom_actual": round(costo_bom_actual, 4),
+            "costo_cif_unit": round(costo_cif_unit, 4),
+            "costo_prod_unit": round(costo_prod_unit, 4),
+            "costo_opex_unit": round(opex_unit, 4),
+            "costo_venta_extra": round(extra_venta, 4),
+            "costo_venta_unit": round(costo_venta_unit, 4),
+            "costo_total_unit": round(costo_total_unit, 4),
+            "costo_prod_estimado": round(est_prod, 4),
+            "margen_objetivo_pct": r2(margen_obj),
+            "notas": notas,
+            "precio_bruto_unit": r2(precio_bruto_unit),
+            "precio_neto_unit": r2(precio_neto_unit),
+            "precio_fuente": precio_fuente,
+            "margen_bruto_unit": r2(margen_bruto_unit),
+            "margen_bruto_pct": r2(margen_bruto_pct),
+            "margen_neto_unit": r2(margen_neto_unit),
+            "margen_neto_pct": r2(margen_neto_pct),
+            "utilidad_total": r2(utilidad_total),
+            "precio_sugerido_igv": precio_sugerido_igv,
+            "punto_equilibrio_und": punto_equilibrio_und,
+            "cif_asignado": r2(cif_asignado),
+            "opex_asignado": r2(opex_asignado),
+            "fuente_mat": fuente_mat,
+            "fuente": fuente,
+            "estado": estado,
+            "bom_detalle": bom_detalle,
+        })
+
+    return {
+        "d1": d1, "d2": d2,
+        "total_cif": total_cif, "total_opex": total_opex,
+        "cogs_compras": r2(g["COGS"]), "depreciacion": r2(depr),
+        "filas": filas,
+    }
+
+
+def sincronizar_historial_costos(conn) -> int:
+    """Recalcula y actualiza mes a mes la tabla `producto_costos_historial` con los costos reales/estimados."""
+    periodos = periodos_activos(conn)
+    act = 0
+    for p in periodos:
+        d1, d2 = rango_periodo(p)
+        calc = _calcular_rentabilidad_rango(conn, d1, d2)
+        for f in calc["filas"]:
+            conn.execute(
+                "INSERT INTO producto_costos_historial("
+                "periodo, producto_codigo, unidades_producidas, unidades_vendidas, "
+                "costo_materiales_unit, costo_cif_unit, costo_prod_unit, costo_venta_unit, "
+                "costo_total_unit, precio_neto_unit, precio_bruto_unit, margen_bruto_unit, "
+                "margen_neto_unit, margen_neto_pct, utilidad_total, fuente, actualizado_en"
+                ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) "
+                "ON CONFLICT(periodo, producto_codigo) DO UPDATE SET "
+                "unidades_producidas=excluded.unidades_producidas, "
+                "unidades_vendidas=excluded.unidades_vendidas, "
+                "costo_materiales_unit=excluded.costo_materiales_unit, "
+                "costo_cif_unit=excluded.costo_cif_unit, "
+                "costo_prod_unit=excluded.costo_prod_unit, "
+                "costo_venta_unit=excluded.costo_venta_unit, "
+                "costo_total_unit=excluded.costo_total_unit, "
+                "precio_neto_unit=excluded.precio_neto_unit, "
+                "precio_bruto_unit=excluded.precio_bruto_unit, "
+                "margen_bruto_unit=excluded.margen_bruto_unit, "
+                "margen_neto_unit=excluded.margen_neto_unit, "
+                "margen_neto_pct=excluded.margen_neto_pct, "
+                "utilidad_total=excluded.utilidad_total, "
+                "fuente=excluded.fuente, "
+                "actualizado_en=CURRENT_TIMESTAMP",
+                (
+                    p, f["codigo"], f["unidades_producidas"], f["unidades_vendidas"],
+                    f["costo_materiales_unit"], f["costo_cif_unit"], f["costo_prod_unit"],
+                    f["costo_venta_unit"], f["costo_total_unit"], f["precio_neto_unit"],
+                    f["precio_bruto_unit"], f["margen_bruto_unit"], f["margen_neto_unit"],
+                    f["margen_neto_pct"], f["utilidad_total"], f["fuente"],
+                ),
+            )
+            act += 1
+    return act
+
+
+def analisis_rentabilidad_productos(
+    conn, anio: Optional[int] = None, periodo: str = "ANUAL", producto_sel: Optional[str] = None,
+) -> Dict[str, Any]:
+    sincronizar_historial_costos(conn)
+    anios = anios_disponibles(conn)
+    anio = anio if anio in anios else anio_predeterminado(conn)
+    periodos = periodos_activos(conn)
+
+    if periodo and periodo != "ANUAL" and periodo in periodos:
+        d1, d2 = rango_periodo(periodo)
+        sel_periodo = periodo
+    else:
+        d1, d2 = f"{anio}-01-01", f"{anio}-12-31"
+        sel_periodo = "ANUAL"
+
+    calc = _calcular_rentabilidad_rango(conn, d1, d2)
+    hist_all = rows(conn.execute(
+        "SELECT h.*, COALESCE(p.nombre, h.producto_codigo) AS producto_nombre "
+        "FROM producto_costos_historial h "
+        "LEFT JOIN productos p ON p.codigo=h.producto_codigo "
+        "ORDER BY h.periodo ASC, h.producto_codigo ASC"
+    ))
+
+    # Calcular tendencia de costo unitario por producto (último mes con costo vs mes anterior con costo)
+    por_prod: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    for h in hist_all:
+        por_prod[h["producto_codigo"]].append(h)
+
+    for f in calc["filas"]:
+        serie = [x for x in por_prod.get(f["codigo"], []) if (x["costo_total_unit"] or 0) > 0]
+        if len(serie) >= 2:
+            prev, ult = serie[-2], serie[-1]
+            delta_pct = ((ult["costo_total_unit"] - prev["costo_total_unit"]) / prev["costo_total_unit"]) * 100.0
+            f["delta_costo_pct"] = r2(delta_pct)
+            f["delta_margen_pts"] = r2(ult["margen_neto_pct"] - prev["margen_neto_pct"])
+        else:
+            f["delta_costo_pct"] = None
+            f["delta_margen_pts"] = None
+
+    codigos = [f["codigo"] for f in calc["filas"]]
+    sel_prod = producto_sel if producto_sel in codigos else (codigos[0] if codigos else "")
+    serie_sel = por_prod.get(sel_prod, [])
+
+    chart_evolucion = {
+        "labels": [f"{x['periodo'][:4]}-{x['periodo'][4:]}" for x in serie_sel],
+        "costo_prod": [round(float(x["costo_prod_unit"] or 0), 4) for x in serie_sel],
+        "costo_venta": [round(float(x["costo_venta_unit"] or 0), 4) for x in serie_sel],
+        "costo_total": [round(float(x["costo_total_unit"] or 0), 4) for x in serie_sel],
+        "precio_neto": [round(float(x["precio_neto_unit"] or 0), 2) for x in serie_sel],
+        "margen_pct": [round(float(x["margen_neto_pct"] or 0), 2) for x in serie_sel],
+    }
+
+    ing_neto_tot = r2(sum(f["ingresos_netos"] for f in calc["filas"]))
+    util_tot = r2(sum(f["utilidad_total"] for f in calc["filas"]))
+    costo_asig_tot = r2(ing_neto_tot - util_tot) if ing_neto_tot > 0 else 0.0
+    margen_global = r2((util_tot / ing_neto_tot) * 100.0) if ing_neto_tot > 0 else 0.0
+
+    con_ventas = [f for f in calc["filas"] if f["unidades_vendidas"] > 0]
+    con_costo = [f for f in calc["filas"] if f["costo_total_unit"] > 0]
+    pool_top = con_ventas or con_costo
+    top_prod = max(pool_top, key=lambda x: (x["utilidad_total"], x["margen_neto_pct"]), default=None)
+    low_prod = min(con_costo, key=lambda x: x["margen_neto_pct"], default=None)
+
+    return {
+        "anio": anio,
+        "anios": anios,
+        "periodos": periodos,
+        "sel_periodo": sel_periodo,
+        "sel_producto": sel_prod,
+        "filas": calc["filas"],
+        "historial": list(reversed(hist_all)),
+        "chart_evolucion": chart_evolucion,
+        "resumen": {
+            "ingresos_netos": ing_neto_tot,
+            "costo_total": costo_asig_tot,
+            "utilidad_total": util_tot,
+            "margen_global_pct": margen_global,
+            "total_cif": calc["total_cif"],
+            "total_opex": calc["total_opex"],
+            "cogs_compras": calc["cogs_compras"],
+            "depreciacion": calc["depreciacion"],
+            "top_prod": top_prod,
+            "low_prod": low_prod,
+            "productos_con_costo": len(con_costo),
+        },
+    }
 

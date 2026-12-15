@@ -60,7 +60,8 @@ def seed_data(db_path=None, reset: bool = False, ref_date: Optional[date] = None
     init_db(path)
 
     with db_session(path) as conn:
-        if not reset and conn.execute("SELECT COUNT(*) FROM activos").fetchone()[0] > 0:
+        init_row = conn.execute("SELECT valor FROM config WHERE clave='erp_inicializado'").fetchone()
+        if not reset and ((init_row and init_row[0] == "1") or conn.execute("SELECT COUNT(*) FROM activos").fetchone()[0] > 0):
             return False
 
         hoy = ref_date or date.today()
@@ -517,6 +518,7 @@ def seed_data(db_path=None, reset: bool = False, ref_date: Optional[date] = None
 
         security.log_audit(conn, {"usuario": "admin", "rol": "ADMIN"}, "configuracion", "CREAR",
                            "sistema", "2.0", "Inicialización de datos demo ACQUA Nova ERP v2.0")
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('erp_inicializado', '1')")
 
     return True
 

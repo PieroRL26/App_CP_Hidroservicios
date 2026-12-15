@@ -15,6 +15,9 @@ from routers.deps import base_ctx, redir, require_module, sanitize_filename, tem
 from services import (
     BusinessError,
     actualizar_compra,
+    analisis_rentabilidad_productos,
+    anio_predeterminado,
+    anios_disponibles,
     compras_listado,
     crear_compra,
     crear_prestamo,
@@ -22,10 +25,12 @@ from services import (
     eliminar_pago_personal,
     eliminar_prestamo,
     estado_resultados_y_flujo,
+    guardar_config_costo_producto,
     listar_prestamos,
     pagar_cuota_prestamo,
     r2,
     registrar_pago_personal,
+    sincronizar_historial_costos,
 )
 
 router = APIRouter()
@@ -34,13 +39,14 @@ ALLOWED_DOC_EXT = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
 
 @router.get("/compras", response_class=HTMLResponse)
 def compras_page(request: Request, anio: Optional[int] = None):
-    anio = anio or date.today().year
     with db_session() as conn:
         user = require_module(request, conn, "compras")
+        anio = anio or anio_predeterminado(conn)
         ctx = base_ctx(request, "compras", "Compras, Gastos y Capital", conn, user)
         fin = estado_resultados_y_flujo(conn, anio)
         ctx.update({
             "anio": anio,
+            "anios": anios_disponibles(conn),
             "compras": compras_listado(conn),
             "capitales": rows(conn.execute("SELECT * FROM capital ORDER BY fecha DESC")),
             "total_capital": conn.execute("SELECT COALESCE(SUM(monto),0) FROM capital").fetchone()[0],
@@ -326,3 +332,59 @@ def post_eliminar_documento(request: Request, doc_id: int):
             security.log_audit(conn, user, "finanzas", "ELIMINAR", "documento_digital", doc_id,
                                f"Eliminó documento {doc['titulo']}")
     return redir("/finanzas", msg="Documento eliminado.")
+
+
+# =============================================================================
+# RENTABILIDAD Y COSTO UNITARIO EVOLUTIVO POR PRODUCTO
+# =============================================================================
+@router.get("/rentabilidad", response_class=HTMLResponse)
+def rentabilidad_page(
+    request: Request,
+    anio: Optional[int] = None,
+    periodo: str = "ANUAL",
+    producto: Optional[str] = None,
+):
+    with db_session() as conn:
+        user = require_module(request, conn, "finanzas")
+        data = analisis_rentabilidad_productos(conn, anio=anio, periodo=periodo, producto_sel=producto)
+        ctx = base_ctx(request, "rentabilidad", "Rentabilidad y Costo Unitario por Producto", conn, user)
+        ctx.update(data)
+        return templates.TemplateResponse(request, "rentabilidad.html", ctx)
+
+
+@router.post("/rentabilidad/config")
+def post_rentabilidad_config(
+    request: Request,
+    producto_codigo: str = Form(...),
+    costo_prod_estimado: float = Form(0.0),
+    costo_venta_extra: float = Form(0.0),
+    margen_objetivo_pct: float = Form(35.0),
+    notas: str = Form(""),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "finanzas")
+            guardar_config_costo_producto(conn, producto_codigo, {
+                "costo_prod_estimado": costo_prod_estimado,
+                "costo_venta_extra": costo_venta_extra,
+                "margen_objetivo_pct": margen_objetivo_pct,
+                "notas": notas,
+            })
+            sincronizar_historial_costos(conn)
+            security.log_audit(
+                conn, user, "finanzas", "EDITAR", "producto_costo", producto_codigo,
+                f"Configuró costo base/margen para {producto_codigo} (Est. S/ {costo_prod_estimado:.2f}, Reparto S/ {costo_venta_extra:.2f}, Obj. {margen_objetivo_pct:.1f}%)",
+            )
+        return redir("/rentabilidad", msg=f"Parámetros de costo y margen guardados para {producto_codigo}.")
+    except BusinessError as e:
+        return redir("/rentabilidad", err=str(e))
+
+
+@router.post("/rentabilidad/recalcular")
+def post_rentabilidad_recalcular(request: Request):
+    with db_session() as conn:
+        user = require_module(request, conn, "finanzas")
+        n = sincronizar_historial_costos(conn)
+        security.log_audit(conn, user, "finanzas", "RECALCULAR", "costos_productos", str(n),
+                           f"Recalculó histórico evolutivo de costos ({n} registros)")
+    return redir("/rentabilidad", msg=f"Histórico de costos unitarios actualizado ({n} registros).")

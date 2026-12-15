@@ -132,7 +132,7 @@ def post_reiniciar_bd(request: Request, modo: str = Form(...), confirmacion: str
         msgs = {
             "DEMO": "Datos de ejemplo restaurados correctamente.",
             "SOLO_PLANTA": "Datos operativos borrados; planta, activos, productos y tarifas conservados.",
-            "DATOS_REALES": "Base limpia para iniciar operación real (planta, productos y tarifas conservados).",
+            "DATOS_REALES": "Base limpia en S/ 0.00 (compras, activos demo, flujo de caja, FV 621, clientes y capital limpiados; empresa, RUC, DIGESA, usuarios, productos, tarifas y BOM conservados).",
         }
         return redir("/backups", msg=f"{msgs.get(modo, 'OK')} (Backup previo: {pre.name})")
     except Exception as e:

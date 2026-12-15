@@ -796,3 +796,87 @@ def test_v22_alertas_ubl_kardex_y_export_web(seeded_env):
         assert r_pcsv.status_code == 200
         assert "PrecioUnit_IGV" in r_pcsv.text
 
+
+def test_v23_datos_reales_y_rentabilidad(seeded_env):
+    import app as erp_app
+    from services import estado_resultados_y_flujo, liquidacion_621
+
+    with TestClient(erp_app.app) as client:
+        # 1) Configurar empresa real con inicio en 2027-01-01 y ejecutar reinicio DATOS_REALES
+        rcfg = client.post("/configuracion/empresa", data={
+            "nombre_comercial": "ACQUA NOVA",
+            "razon_social": "C&P HIDROSERVICIOS S.A.C.",
+            "ruc": "20612345678",
+            "ruc_fecha_obtencion": "2026-12-22",
+            "direccion": "AA. HH. 21 de Marzo Mz. C Lt. 20, Ancón",
+            "registro_sanitario": "DIGESA P1234526N-NAAQUA",
+            "fecha_instalacion": "2026-12-30",
+            "fecha_inicio_operaciones": "2027-01-01",
+            "capacidad_lph": "300",
+            "vida_util_dias": "180",
+            "uit": "5500",
+        }, follow_redirects=False)
+        assert rcfg.status_code == 303
+
+        r_real = client.post("/backups/reiniciar", data={"modo": "DATOS_REALES", "confirmacion": "CONFIRMAR"}, follow_redirects=False)
+        assert r_real.status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            for tbl in ("compras", "activos", "mant_planes", "clientes", "capital", "ventas", "lotes", "producto_costos_historial"):
+                assert conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0] == 0, f"Tabla {tbl} debía quedar en 0"
+            assert conn.execute("SELECT COUNT(*) FROM productos").fetchone()[0] >= 4
+            assert conn.execute("SELECT COUNT(*) FROM tarifas").fetchone()[0] >= 10
+            assert conn.execute("SELECT COUNT(*) FROM producto_bom").fetchone()[0] >= 12
+            assert conn.execute("SELECT valor FROM config WHERE clave='nombre_comercial'").fetchone()[0] == "ACQUA NOVA"
+            assert conn.execute("SELECT valor FROM config WHERE clave='erp_inicializado'").fetchone()[0] == "1"
+
+            fin_26 = estado_resultados_y_flujo(conn, 2026)
+            fin_27 = estado_resultados_y_flujo(conn, 2027)
+            assert fin_26["pnl_total"]["depreciacion"] == 0.0
+            assert fin_26["flujo_total"]["saldo"] == 0.0
+            assert fin_27["flujo_total"]["saldo"] == 0.0
+            liq = liquidacion_621(conn)
+            assert len(liq) == 1 and liq[0]["periodo"] == "202701"
+            assert liq[0]["igv_compras"] == 0.0
+
+        # No debe re-sembrar demo automáticamente tras DATOS_REALES
+        assert seed.seed_data(db_path=seeded_env, reset=False) is False
+
+        # 2) Módulo /rentabilidad en limpio + configuración de costo base estimado
+        r_ren0 = client.get("/rentabilidad")
+        assert r_ren0.status_code == 200
+        assert "Rentabilidad y Costo Unitario Evolutivo" in r_ren0.text
+
+        r_c = client.post("/rentabilidad/config", data={
+            "producto_codigo": "BID20R",
+            "costo_prod_estimado": "1.20",
+            "costo_venta_extra": "0.50",
+            "margen_objetivo_pct": "40.0",
+            "notas": "Flete local Ancón",
+        }, follow_redirects=False)
+        assert r_c.status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            row_h = conn.execute(
+                "SELECT costo_prod_unit, costo_venta_unit, costo_total_unit FROM producto_costos_historial "
+                "WHERE producto_codigo='BID20R' ORDER BY periodo DESC LIMIT 1"
+            ).fetchone()
+            assert row_h is not None
+            assert row_h["costo_prod_unit"] == pytest.approx(1.20)
+            assert row_h["costo_venta_unit"] == pytest.approx(0.50)
+            assert row_h["costo_total_unit"] == pytest.approx(1.70)
+
+        # 3) Restaurar DEMO y validar actualización evolutiva con costos reales de lotes, Kardex, CIF y OPEX
+        assert client.post("/backups/reiniciar", data={"modo": "DEMO", "confirmacion": "CONFIRMAR"}, follow_redirects=False).status_code == 303
+        r_ren1 = client.get("/rentabilidad")
+        assert r_ren1.status_code == 200
+        assert "BID20R" in r_ren1.text
+        assert client.post("/rentabilidad/recalcular", follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            real_rows = conn.execute(
+                "SELECT COUNT(*) FROM producto_costos_historial WHERE costo_total_unit > 0 AND fuente IN ('REAL', 'MIXTO')"
+            ).fetchone()[0]
+            assert real_rows >= 3
+
+

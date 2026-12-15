@@ -467,12 +467,44 @@ CREATE TABLE IF NOT EXISTS producto_bom (
     UNIQUE(producto_codigo, item_codigo)
 );
 
+CREATE TABLE IF NOT EXISTS producto_costos_config (
+    producto_codigo TEXT PRIMARY KEY,
+    costo_prod_estimado REAL DEFAULT 0,
+    costo_venta_extra REAL DEFAULT 0,
+    margen_objetivo_pct REAL DEFAULT 35.0,
+    notas TEXT DEFAULT '',
+    actualizado_en TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS producto_costos_historial (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    periodo TEXT NOT NULL,
+    producto_codigo TEXT NOT NULL,
+    unidades_producidas INTEGER DEFAULT 0,
+    unidades_vendidas INTEGER DEFAULT 0,
+    costo_materiales_unit REAL DEFAULT 0,
+    costo_cif_unit REAL DEFAULT 0,
+    costo_prod_unit REAL DEFAULT 0,
+    costo_venta_unit REAL DEFAULT 0,
+    costo_total_unit REAL DEFAULT 0,
+    precio_neto_unit REAL DEFAULT 0,
+    precio_bruto_unit REAL DEFAULT 0,
+    margen_bruto_unit REAL DEFAULT 0,
+    margen_neto_unit REAL DEFAULT 0,
+    margen_neto_pct REAL DEFAULT 0,
+    utilidad_total REAL DEFAULT 0,
+    fuente TEXT DEFAULT 'ESTIMADO',
+    actualizado_en TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(periodo, producto_codigo)
+);
+
 CREATE INDEX IF NOT EXISTS ix_ventas_fecha ON ventas(fecha);
 CREATE INDEX IF NOT EXISTS ix_ventas_cliente ON ventas(cliente_id);
 CREATE INDEX IF NOT EXISTS ix_compras_fecha ON compras(fecha);
 CREATE INDEX IF NOT EXISTS ix_lotes_fecha ON lotes(fecha);
 CREATE INDEX IF NOT EXISTS ix_qc_lote ON qc_lecturas(lote_id);
 CREATE INDEX IF NOT EXISTS ix_audit_fecha ON audit_log(fecha_hora);
+CREATE INDEX IF NOT EXISTS ix_costos_hist_periodo ON producto_costos_historial(periodo);
 """
 
 CONFIG_DEFAULT: Dict[str, str] = {
@@ -505,6 +537,7 @@ CONFIG_DEFAULT: Dict[str, str] = {
     "doc_terminos_cot": "Validez: 7 días calendario. Precios incluyen IGV (18%).",
     "doc_mostrar_lotes": "1",
     "doc_mostrar_bonos": "1",
+    "erp_inicializado": "0",
 }
 
 
@@ -542,6 +575,14 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("tarifas", "bonificacion_producto", "TEXT DEFAULT ''")
     add_col("venta_items", "bonificacion_unidades", "INTEGER DEFAULT 0")
     add_col("venta_items", "bonificacion_producto", "TEXT DEFAULT ''")
+    init_row = conn.execute("SELECT valor FROM config WHERE clave='erp_inicializado'").fetchone()
+    if not init_row or init_row["valor"] != "1":
+        ya_usado = any(
+            conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0] > 0
+            for tbl in ("activos", "ventas", "compras", "audit_log")
+        )
+        if ya_usado:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('erp_inicializado', '1')")
 
 
 def init_db(db_path: Path | None = None) -> None:
@@ -621,7 +662,7 @@ def reiniciar_datos_operativos(modo: str, db_path: Path | None = None, backups_d
     Modos:
       * DEMO        : restablece la BD con los datos de ejemplo de seed.py
       * SOLO_PLANTA : borra operaciones y gastos corrientes, conservando planta/activos, config, usuarios, productos y tarifas
-      * DATOS_REALES: igual que SOLO_PLANTA pero también limpia clientes y capital demo para iniciar operación real
+      * DATOS_REALES: limpia toda operación, compras, activos demo, clientes y capital para iniciar en S/ 0.00 reales
     """
     import seed
     target = Path(db_path or DB_PATH)
@@ -640,15 +681,20 @@ def reiniciar_datos_operativos(modo: str, db_path: Path | None = None, backups_d
             "movimientos_inv", "lote_lineas", "lotes",
             "prestamo_cuotas", "prestamos",
             "planilla_pagos", "documentos_digitales",
-            "mant_registros",
+            "mant_registros", "producto_costos_historial",
         ):
             conn.execute(f"DELETE FROM {tbl}")
-        conn.execute("DELETE FROM compras WHERE grupo != 'ACTIVO'")
         conn.execute("UPDATE items SET stock=0, costo_promedio=0")
         conn.execute("UPDATE activos SET horas_operacion=0")
-        if modo == "DATOS_REALES":
+        if modo == "SOLO_PLANTA":
+            conn.execute("DELETE FROM compras WHERE grupo != 'ACTIVO'")
+        else:
+            conn.execute("DELETE FROM compras")
+            conn.execute("DELETE FROM mant_planes")
+            conn.execute("DELETE FROM activos")
             conn.execute("DELETE FROM clientes")
             conn.execute("DELETE FROM capital")
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('erp_inicializado', '1')")
     return pre
 
 
