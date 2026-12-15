@@ -194,6 +194,20 @@ def precio_unitario(conn, producto: str, qty: int) -> Tuple[float, str]:
     return det["precio"], det["tramo"]
 
 
+def precio_referencia_producto(conn, producto: str, qty: int = 1) -> Tuple[float, str]:
+    """Obtiene el precio de tarifa para `qty`, o el menor tramo disponible, o 0.0 si no tiene tarifa."""
+    try:
+        return precio_unitario(conn, producto, qty)[0], "TARIFARIO"
+    except BusinessError:
+        row = conn.execute(
+            "SELECT precio FROM tarifas WHERE producto=? ORDER BY min_qty ASC LIMIT 1",
+            (producto,),
+        ).fetchone()
+        if row:
+            return float(row["precio"]), "TARIFARIO"
+        return 0.0, "SIN_TARIFA"
+
+
 def obtener_catalogo(conn, tipo: str, base_list: List[str]) -> List[str]:
     extras = [r[0] for r in conn.execute("SELECT valor FROM catalogos_extra WHERE tipo=? ORDER BY valor", (tipo,))]
     out = list(base_list)
@@ -967,21 +981,30 @@ def cotizar_venta(conn, v: VentaIn) -> Dict[str, Any]:
     bonos_resumen: List[Dict[str, Any]] = []
     lineas = []
     for it in v.items:
-        td = tarifa_detalle(conn, it.producto, qty_prod[it.producto])
-        precio_lista, tramo = td["precio"], td["tramo"]
-        precio = precio_lista
-        if (it.producto == "ACC" or not prods[it.producto]["requiere_lote"]) and it.precio_manual:
-            precio = float(it.precio_manual)
-        bono_u, bono_p = 0, ""
-        if td["bono_unidades"] > 0 and it.producto not in bonos_asignados:
-            bono_u = td["bono_unidades"]
-            bono_p = td["bono_producto"]
-            bonos_asignados.add(it.producto)
-            bono_nom = prods.get(bono_p, {}).get("nombre", bono_p)
-            bonos_resumen.append({
-                "origen": it.producto, "unidades": bono_u, "producto": bono_p,
-                "nombre": bono_nom, "nombre_producto": bono_nom,
-            })
+        try:
+            td = tarifa_detalle(conn, it.producto, qty_prod[it.producto])
+            precio_lista, tramo = td["precio"], td["tramo"]
+            precio = precio_lista
+            if (it.producto == "ACC" or not prods[it.producto]["requiere_lote"]) and it.precio_manual:
+                precio = float(it.precio_manual)
+            bono_u, bono_p = 0, ""
+            if td["bono_unidades"] > 0 and it.producto not in bonos_asignados:
+                bono_u = td["bono_unidades"]
+                bono_p = td["bono_producto"]
+                bonos_asignados.add(it.producto)
+                bono_nom = prods.get(bono_p, {}).get("nombre", bono_p)
+                bonos_resumen.append({
+                    "origen": it.producto, "unidades": bono_u, "producto": bono_p,
+                    "nombre": bono_nom, "nombre_producto": bono_nom,
+                })
+        except BusinessError:
+            if not prods[it.producto]["requiere_lote"] and it.precio_manual and float(it.precio_manual) > 0:
+                precio_lista = float(it.precio_manual)
+                precio = precio_lista
+                tramo = "Precio manual"
+                bono_u, bono_p = 0, ""
+            else:
+                raise
         lineas.append({
             "producto": it.producto, "nombre": prods[it.producto]["nombre"],
             "cantidad": it.cantidad, "lote_linea_id": it.lote_linea_id,
@@ -1856,7 +1879,7 @@ def crear_hoja_ruta(
         monto = 0.0
         for prod, q in (("BID20R", b20r), ("BID20C", b20c), ("AGUA10", a10), ("ACC", acc)):
             if q > 0:
-                p_u, _ = precio_unitario(conn, prod, q)
+                p_u, _ = precio_referencia_producto(conn, prod, q)
                 monto += p_u * q
         enriched.append((cid, b20r, b20c, a10, acc, r2(monto), idx))
 
@@ -2000,6 +2023,8 @@ def render_whatsapp_template(
         mensaje = mensaje.replace(k, v)
     if len(qty_prod) > 1 and "{detalle_pedido}" not in tpl["cuerpo"] and "{producto}" not in tpl["cuerpo"]:
         mensaje = f"{mensaje.strip()} | Pedido: {detalle_str}"
+    if promo_url and "{promo_url}" not in tpl["cuerpo"]:
+        mensaje = f"{mensaje.strip()} | Flyer: {promo_url}"
     if partes_bono and "{bonificaciones}" not in tpl["cuerpo"] and "GRATIS" not in mensaje:
         mensaje = f"{mensaje.strip()} | 🎁 Incluye bono: {bono_str}"
     mensaje = " ".join(mensaje.split()) if "\n" not in mensaje else mensaje.strip()
@@ -2636,10 +2661,9 @@ def _calcular_rentabilidad_rango(conn, d1: str, d2: str) -> Dict[str, Any]:
             precio_neto_unit = ingresos_netos / u_vend
             precio_fuente = "REAL_VENTAS"
         else:
-            tar_precio, _ = precio_unitario(conn, cod, 1)
+            tar_precio, precio_fuente = precio_referencia_producto(conn, cod, 1)
             precio_bruto_unit = float(tar_precio or 0.0)
             precio_neto_unit = precio_bruto_unit / (1 + IGV_RATE)
-            precio_fuente = "TARIFARIO"
 
         margen_bruto_unit = precio_neto_unit - costo_prod_unit
         margen_bruto_pct = ((margen_bruto_unit / precio_neto_unit) * 100.0) if precio_neto_unit > 0 else 0.0

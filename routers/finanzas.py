@@ -280,18 +280,19 @@ async def post_subir_documento(
     lote_id: Optional[str] = Form(None), notas: str = Form(""),
     archivo: UploadFile = File(...),
 ):
+    with db_session() as conn:
+        user = require_module(request, conn, "documentos")
     ext = Path(archivo.filename or "").suffix.lower()
     if ext not in ALLOWED_DOC_EXT:
         return redir("/finanzas", err="Formato no soportado. Suba PDF, PNG, JPG o WEBP.")
-    DOCS_DIR.mkdir(parents=True, exist_ok=True)
     data = await archivo.read()
     if len(data) > 15 * 1024 * 1024:
         return redir("/finanzas", err="El archivo supera 15 MB.")
+    DOCS_DIR.mkdir(parents=True, exist_ok=True)
     safe_name = sanitize_filename(archivo.filename or f"doc{ext}")
     (DOCS_DIR / safe_name).write_bytes(data)
 
     with db_session() as conn:
-        user = require_module(request, conn, "documentos")
         did = conn.execute(
             "INSERT INTO documentos_digitales(fecha, categoria, titulo, filename, nombre_original, mime_type, "
             "tamano_bytes, compra_id, lote_id, notas, subido_por) VALUES (?,?,?,?,?,?,?,?,?,?,?)",

@@ -110,7 +110,12 @@
           <div class="font-bold text-slate-900">{{ f.codigo }} · {{ f.nombre }}</div>
           <div class="flex flex-wrap items-center gap-1 mt-0.5">
             <span class="pill {{ 'pill-green' if f.fuente == 'REAL' else ('pill-amber' if f.fuente == 'MIXTO' else ('pill-sky' if f.fuente == 'ESTIMADO' else 'pill-slate')) }}">{{ f.fuente }}</span>
+            {% if f.precio_fuente == 'SIN_TARIFA' %}
+            <span class="pill pill-amber">SIN TARIFA</span>
+            <a href="/productos" class="text-[10px] text-amber-700 underline">Asignar precio</a>
+            {% else %}
             <span class="text-[10px] text-slate-400">{{ f.precio_fuente }}</span>
+            {% endif %}
             {% if f.punto_equilibrio_und > 0 %}
             <span class="text-[10px] text-slate-500">· PE: {{ f.punto_equilibrio_und }} und</span>
             {% endif %}

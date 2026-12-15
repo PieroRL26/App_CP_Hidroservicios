@@ -986,4 +986,81 @@ def test_v24_version_sunat_y_auditoria(seeded_env):
             assert len(logs) == 1 and logs[0]["accion"] == "LIMPIAR"
 
 
+def test_v241_rentabilidad_sin_tarifa_y_media_servidor(seeded_env):
+    import app as erp_app
+    import routers.crm as r_crm
+    from services import cotizar_venta
+
+    with TestClient(erp_app.app) as client:
+        # 1) Producto personalizado sin tarifa (ej. ICE15KG) y ACC eliminado no debe romper /rentabilidad
+        assert client.post("/backups/reiniciar", data={"modo": "DATOS_REALES", "confirmacion": "CONFIRMAR"}, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            conn.execute("DELETE FROM tarifas WHERE producto='ACC'")
+            conn.execute("DELETE FROM productos WHERE codigo='ACC'")
+            conn.execute(
+                "INSERT INTO productos(codigo,nombre,litros,producible,cuenta_bidones,requiere_lote,activo,orden) "
+                "VALUES ('ICE15KG','Hielo bolsa 1.5 kg',0.0,0,1,0,1,50)"
+            )
+            cot = cotizar_venta(conn, VentaIn(
+                fecha="2027-01-05", tipo_doc="03", cliente_id=1, medio_pago="EFECTIVO",
+                items=[VentaItemIn(producto="ICE15KG", cantidad=3, precio_manual=6.0)],
+            ))
+            assert cot["total"] == pytest.approx(18.0)
+
+        r_rent = client.get("/rentabilidad")
+        assert r_rent.status_code == 200
+        assert "ICE15KG" in r_rent.text
+        assert "SIN TARIFA" in r_rent.text
+
+        # 2) Subida de promo exige autenticación antes de escribir archivo en disco
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '1')")
+        r_unauth = client.post(
+            "/crm-whatsapp/promo",
+            data={"titulo": "Flyer Bloqueado"},
+            files={"archivo": ("blocked.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+            follow_redirects=False,
+        )
+        assert r_unauth.status_code == 303 and "/login" in r_unauth.headers["location"]
+        assert list(r_crm.PROMOS_DIR.glob("*blocked*")) == []
+
+        # 3) Subida en servidor, URL HTTPS tras proxy Tailscale Funnel y eliminación física
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+        r_up = client.post(
+            "/crm-whatsapp/promo",
+            data={"titulo": "Promo Verano", "descripcion": "2x1"},
+            files={"archivo": ("verano.png", b"\x89PNG\r\n\x1a\nfakeimg", "image/png")},
+            follow_redirects=False,
+        )
+        assert r_up.status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            promo = conn.execute("SELECT id, filename FROM media_promos ORDER BY id DESC LIMIT 1").fetchone()
+            assert promo is not None
+            assert (r_crm.PROMOS_DIR / promo["filename"]).exists()
+            tpl_id = conn.execute("SELECT id FROM whatsapp_templates LIMIT 1").fetchone()[0]
+            from services import guardar_cliente
+            cli_id = guardar_cliente(conn, {
+                "nombre": "Cliente Promo", "doc_tipo": "1", "doc_num": "71234567",
+                "telefono": "999888777", "zona": "Ancón Centro",
+            })
+
+        r_prev = client.post(
+            "/api/whatsapp/preview",
+            json={
+                "template_id": tpl_id, "cliente_id": cli_id, "producto": "BID20R", "cantidad": 2,
+                "promo_url": f"/static/promos/{promo['filename']}",
+            },
+            headers={"x-forwarded-proto": "https", "x-forwarded-host": "pieco-server.tail382be7.ts.net"},
+        )
+        assert r_prev.status_code == 200
+        assert f"https://pieco-server.tail382be7.ts.net/static/promos/{promo['filename']}" in r_prev.json()["mensaje"]
+
+        r_del = client.post(f"/crm-whatsapp/promo/{promo['id']}/eliminar", follow_redirects=False)
+        assert r_del.status_code == 303
+        assert not (r_crm.PROMOS_DIR / promo["filename"]).exists()
+
+
+
 

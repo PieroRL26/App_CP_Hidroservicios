@@ -248,6 +248,14 @@ def post_toggle_entrega_item(request: Request, item_id: int):
 # =============================================================================
 # WHATSAPP BOOSTER & MEDIA MANAGER (/static/promos)
 # =============================================================================
+def _public_base_url(request: Request) -> str:
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    if host:
+        return f"{proto.split(',')[0].strip()}://{host.split(',')[0].strip()}".rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
 @router.get("/crm-whatsapp", response_class=HTMLResponse)
 def crm_whatsapp_page(request: Request):
     with db_session() as conn:
@@ -257,6 +265,7 @@ def crm_whatsapp_page(request: Request):
             "plantillas": rows(conn.execute("SELECT * FROM whatsapp_templates ORDER BY categoria, id DESC")),
             "promos": rows(conn.execute("SELECT * FROM media_promos ORDER BY id DESC")),
             "clientes": clientes_listado(conn),
+            "public_base_url": _public_base_url(request),
         })
         return templates.TemplateResponse(request, "crm_whatsapp.html", ctx)
 
@@ -291,23 +300,24 @@ def post_eliminar_plantilla(request: Request, tpl_id: int):
 async def post_subir_promo(
     request: Request, titulo: str = Form(...), descripcion: str = Form(""), archivo: UploadFile = File(...),
 ):
+    with db_session() as conn:
+        user = require_module(request, conn, "whatsapp")
     ext = Path(archivo.filename or "").suffix.lower()
     if ext not in ALLOWED_PROMO_EXT:
         return redir("/crm-whatsapp", err="Formato no permitido. Use PNG, JPG, WEBP, GIF o PDF.")
-    PROMOS_DIR.mkdir(parents=True, exist_ok=True)
-    safe_name = sanitize_filename(archivo.filename or "promo" + ext)
     data = await archivo.read()
     if len(data) > 10 * 1024 * 1024:
         return redir("/crm-whatsapp", err="El archivo supera el límite de 10 MB.")
+    PROMOS_DIR.mkdir(parents=True, exist_ok=True)
+    safe_name = sanitize_filename(archivo.filename or "promo" + ext)
     (PROMOS_DIR / safe_name).write_bytes(data)
     with db_session() as conn:
-        user = require_module(request, conn, "whatsapp")
         mid = conn.execute(
             "INSERT INTO media_promos(titulo, descripcion, filename, mime_type, tamano_bytes) VALUES (?,?,?,?,?)",
             (titulo.strip(), descripcion.strip(), safe_name, archivo.content_type or "", len(data)),
         ).lastrowid
         security.log_audit(conn, user, "whatsapp", "CREAR", "media_promo", mid, f"Subió flyer {titulo} ({safe_name})")
-    return redir("/crm-whatsapp", msg="Flyer promocional subido a /static/promos.")
+    return redir("/crm-whatsapp", msg="Flyer promocional guardado en el servidor (/static/promos).")
 
 
 @router.post("/crm-whatsapp/promo/{promo_id}/eliminar")
@@ -331,7 +341,7 @@ def api_whatsapp_preview(request: Request, payload: WhatsappPreviewIn):
             require_module(request, conn, "whatsapp")
             promo_full = payload.promo_url
             if promo_full and promo_full.startswith("/"):
-                promo_full = str(request.base_url).rstrip("/") + promo_full
+                promo_full = _public_base_url(request) + promo_full
             return render_whatsapp_template(
                 conn, payload.template_id, payload.cliente_id, payload.producto, payload.cantidad,
                 promo_full, items=payload.items,

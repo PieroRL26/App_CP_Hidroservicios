@@ -73,7 +73,10 @@
 
   <!-- Media Manager /static/promos -->
   <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <h3 class="text-sm font-bold text-slate-900">Media Manager Promociones (<code>/static/promos</code>)</h3>
+    <div>
+      <h3 class="text-sm font-bold text-slate-900">Media Manager Promociones (<code>/static/promos</code>)</h3>
+      <p class="text-[11px] text-slate-500">Los flyers e imágenes se guardan en el volumen persistente del servidor Ubuntu (y se respaldan en Google Drive), con URL HTTPS pública lista para WhatsApp.</p>
+    </div>
     <form method="post" action="/crm-whatsapp/promo" enctype="multipart/form-data" class="space-y-2 text-xs">
       <div class="grid grid-cols-2 gap-2">
         <input type="text" name="titulo" placeholder="Título del flyer" required class="input input-bordered input-xs bg-white" />
@@ -81,7 +84,7 @@
       </div>
       <div class="flex gap-2">
         <input type="file" name="archivo" accept=".png,.jpg,.jpeg,.webp,.gif,.pdf" required class="file-input file-input-bordered file-input-xs flex-1 bg-white" />
-        <button type="submit" class="btn btn-success btn-xs text-white">Subir Flyer</button>
+        <button type="submit" class="btn btn-success btn-xs text-white">Subir al Servidor</button>
       </div>
     </form>
 
@@ -93,16 +96,18 @@
         {% else %}
         <img src="/static/promos/{{ p.filename }}" alt="{{ p.titulo }}" class="h-24 w-full object-cover rounded-lg border" />
         {% endif %}
-        <div class="font-semibold truncate">{{ p.titulo }}</div>
-        <div class="flex justify-between items-center">
+        <div class="font-semibold truncate" title="{{ p.titulo }}">{{ p.titulo }}</div>
+        <div class="text-[10px] text-slate-400">{{ "%.1f"|format((p.tamano_bytes or 0) / 1024) }} KB · Servidor</div>
+        <div class="flex justify-between items-center gap-1">
           <a href="/static/promos/{{ p.filename }}" target="_blank" class="text-[11px] text-sky-700 hover:underline">Abrir</a>
+          <button type="button" onclick="copiarUrlPromo(this, '/static/promos/{{ p.filename }}')" class="btn btn-ghost btn-xs px-1 text-[10px] text-slate-600">📋 URL</button>
           <form method="post" action="/crm-whatsapp/promo/{{ p.id }}/eliminar">
             <button type="submit" class="btn btn-ghost btn-xs text-red-600">✕</button>
           </form>
         </div>
       </div>
       {% else %}
-      <div class="col-span-full text-center text-xs text-slate-400 py-6">Sube flyers o imágenes de promociones para compartir por WhatsApp.</div>
+      <div class="col-span-full text-center text-xs text-slate-400 py-6">Sube flyers o imágenes de promociones para guardarlos en el servidor y compartirlos por WhatsApp.</div>
       {% endfor %}
     </div>
   </section>
@@ -127,6 +132,14 @@ function agregarLineaWB(prodDef = 'BID20R', qtyDef = 5) {
 }
 
 async function generarPreviewWB() {
+  const cliVal = document.getElementById('wb-cli').value;
+  const tplVal = document.getElementById('wb-tpl').value;
+  const metaEl = document.getElementById('wb-meta');
+  if (!cliVal || !tplVal) {
+    metaEl.className = 'text-xs text-red-600 font-semibold';
+    metaEl.textContent = 'Registra al menos un cliente y una plantilla para previsualizar.';
+    return;
+  }
   const items = [];
   document.querySelectorAll('.wb-row').forEach(r => {
     items.push({
@@ -138,8 +151,8 @@ async function generarPreviewWB() {
   const res = await fetch('/api/whatsapp/preview', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
-      template_id: parseInt(document.getElementById('wb-tpl').value, 10),
-      cliente_id: parseInt(document.getElementById('wb-cli').value, 10),
+      template_id: parseInt(tplVal, 10),
+      cliente_id: parseInt(cliVal, 10),
       producto: first.producto,
       cantidad: first.cantidad,
       items,
@@ -148,8 +161,9 @@ async function generarPreviewWB() {
   });
   const d = await res.json();
   if (res.ok) {
+    metaEl.className = 'text-xs text-slate-600';
     document.getElementById('wb-out').value = d.mensaje;
-    document.getElementById('wb-meta').textContent = `Productos: ${items.length} · Desc: S/ ${d.descuento.toFixed(2)} · Total: S/ ${d.monto.toFixed(2)}`;
+    metaEl.textContent = `Productos: ${items.length} · Desc: S/ ${d.descuento.toFixed(2)} · Total: S/ ${d.monto.toFixed(2)}`;
     const bonosEl = document.getElementById('wb-bonos');
     if (d.bonificaciones && d.bonificaciones.length) {
       bonosEl.textContent = '🎁 Bonos: ' + d.bonificaciones.map(b => (typeof b === 'string' ? b : `+${b.unidades} ${b.nombre || b.nombre_producto}`)).join(', ');
@@ -160,7 +174,20 @@ async function generarPreviewWB() {
     const link = document.getElementById('wb-link');
     if (d.whatsapp_url) { link.href = d.whatsapp_url; link.classList.remove('hidden'); }
     else { link.classList.add('hidden'); }
+  } else {
+    metaEl.className = 'text-xs text-red-600 font-semibold';
+    metaEl.textContent = d.detail || 'No se pudo generar el mensaje.';
   }
+}
+
+function copiarUrlPromo(btn, relPath) {
+  const fullUrl = window.location.origin + relPath;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(fullUrl);
+  }
+  const prev = btn.textContent;
+  btn.textContent = '✅ Copiada';
+  setTimeout(() => { btn.textContent = prev; }, 1500);
 }
 
 agregarLineaWB('BID20R', 5);
