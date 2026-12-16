@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "2.4.1"
+APP_VERSION = "2.5.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 UMBRAL_BANCARIZACION_PEN = 2000.0     # Ley 28194 (modif. DL 1529): desde S/ 2,000
@@ -166,6 +166,7 @@ LIMITES_VMA = {
 CATEGORIAS_ACTIVO = {
     "MAQUINARIA": ("Maquinaria y equipo de planta", 0.10, "3336"),
     "TANQUES": ("Tanques y estructuras", 0.10, "3336"),
+    "VEHICULO": ("Vehículos y transporte de reparto", 0.20, "3341"),
     "MOBILIARIO": ("Muebles y enseres", 0.10, "3351"),
     "COMPUTO": ("Equipos de cómputo", 0.25, "3361"),
     "MEJORAS_LOCAL": ("Mejoras en local arrendado", 0.10, "3391"),
@@ -187,27 +188,62 @@ TIPOS_DOC_COMPRA = {
     "1683": {"nombre": "Formulario Virtual 1683 - Arrendamiento PN", "igv": False, "registro_compras": False},
     "PLA": {"nombre": "Planilla (PLAME)", "igv": False, "registro_compras": False},
     "TAS": {"nombre": "Tasa municipal / DIGESA / Tributo", "igv": False, "registro_compras": False},
+    "BCO": {"nombre": "Estado de Cuenta / Nota Bancaria (ITF, comisiones)", "igv": False, "registro_compras": False},
+    "00": {"nombre": "Recibo Interno / Sin Comprobante SUNAT (No Deducible)", "igv": False, "registro_compras": False},
 }
 
-# categoría -> (grupo, cuenta PCGE)
+# categoría -> (grupo, cuenta PCGE 2019)
 CATEGORIAS_GASTO: Dict[str, Tuple[str, str]] = {
+    # --- COGS: Costos Directos de Producción (Planta 300 LPH) ---
     "COGS - Agua cruda / SEDAPAL": ("COGS", "6363"),
-    "COGS - Insumos filtrantes (sal, cartuchos, químicos CIP)": ("COGS", "6563"),
+    "COGS - Insumos filtrantes y químicos (sal, cartuchos, CIP)": ("COGS", "6563"),
     "COGS - Electricidad de planta": ("COGS", "6361"),
-    "COGS - Mano de Obra Directa (planilla operarios)": ("COGS", "6211"),
+    "COGS - Mano de obra directa (planilla operarios)": ("COGS", "6211"),
     "COGS - Mantenimiento y repuestos de planta": ("COGS", "6343"),
-    "OPEX - Alquiler de local": ("OPEX", "6352"),
+    "COGS - Otros costos directos de producción": ("COGS", "6599"),
+    # --- OPEX: Gastos Operativos, Reparto y Administración ---
+    "OPEX - Alquiler de local (con recibo SUNAT / factura)": ("OPEX", "6352"),
     "OPEX - Arrendamiento vehículo de reparto (< 2 TON)": ("OPEX", "6354"),
-    "OPEX - Combustible de reparto": ("OPEX", "6591"),
-    "OPEX - Mantenimiento y repuestos vehiculares": ("OPEX", "6343"),
-    "OPEX - Planilla administrativa y ventas": ("OPEX", "6211"),
-    "OPEX - Honorarios contables y asesoría": ("OPEX", "6323"),
-    "OPEX - Servicios básicos administrativos (luz, agua, internet)": ("OPEX", "6364"),
+    "OPEX - Servicios básicos (luz oficina, agua, internet, teléfono)": ("OPEX", "6364"),
+    "OPEX - Planilla administrativa y reparto (sueldos, EsSalud, beneficios)": ("OPEX", "6211"),
+    "OPEX - Servicios por terceros / Recibos por Honorarios (RxH)": ("OPEX", "6329"),
+    "OPEX - Combustible, lubricantes y peajes": ("OPEX", "6591"),
+    "OPEX - Mantenimiento y repuestos vehiculares": ("OPEX", "6344"),
+    "OPEX - Fletes y transporte contratado (con factura)": ("OPEX", "6311"),
+    "OPEX - Honorarios contables, legales y asesoría": ("OPEX", "6323"),
     "OPEX - Licencias, tasas, DIGESA y análisis de laboratorio": ("OPEX", "6431"),
-    "OPEX - Publicidad, útiles y otros gastos operativos": ("OPEX", "6372"),
-    "INVENTARIO - Envases, insumos y mercadería (almacén)": ("INVENTARIO", "6041"),
+    "OPEX - Seguros (SOAT, local, equipos)": ("OPEX", "6511"),
+    "OPEX - Gastos bancarios y financieros (comisiones, ITF, intereses)": ("OPEX", "6391"),
+    "OPEX - Publicidad, marketing, útiles y papelería (con factura)": ("OPEX", "6371"),
+    "OPEX - Otros gastos operativos y administrativos (con sustento)": ("OPEX", "6599"),
+    # --- INVENTARIO: Compras que ingresan a Almacén / Kardex ---
+    "INVENTARIO - Envases, tapas, etiquetas y precintos (almacén)": ("INVENTARIO", "6041"),
+    "INVENTARIO - Químicos y suministros con stock (almacén)": ("INVENTARIO", "6032"),
+    "INVENTARIO - Otros insumos y mercadería (almacén)": ("INVENTARIO", "6011"),
+    # --- ACTIVO FIJO: Inversiones Depreciables ---
     "ACTIVO FIJO - Maquinaria, equipos y flota": ("ACTIVO", "3336"),
-    "NO DEDUCIBLE - Pagos sin sustento tributario": ("NO_DEDUCIBLE", "6595"),
+    "ACTIVO FIJO - Vehículos y equipo de transporte": ("ACTIVO", "3341"),
+    "ACTIVO FIJO - Muebles, enseres, cómputo y otros activos": ("ACTIVO", "3351"),
+    # --- NO DEDUCIBLE: Gastos sin sustento tributario (Reparo DJ Anual) ---
+    "NO DEDUCIBLE - Alquiler de local informal (sin sustento SUNAT)": ("NO_DEDUCIBLE", "6595"),
+    "NO DEDUCIBLE - Pagos a personal informal (sin planilla ni RxH)": ("NO_DEDUCIBLE", "6595"),
+    "NO DEDUCIBLE - Movilidad, pasajes y alimentación sin factura": ("NO_DEDUCIBLE", "6595"),
+    "NO DEDUCIBLE - Multas, sanciones e intereses moratorios SUNAT": ("NO_DEDUCIBLE", "6592"),
+    "NO DEDUCIBLE - Otros gastos sin sustento tributario": ("NO_DEDUCIBLE", "6595"),
+}
+
+CATEGORIAS_GASTO_ALIAS: Dict[str, str] = {
+    "COGS - Insumos filtrantes (sal, cartuchos, químicos CIP)": "COGS - Insumos filtrantes y químicos (sal, cartuchos, CIP)",
+    "COGS - Mano de Obra Directa (planilla operarios)": "COGS - Mano de obra directa (planilla operarios)",
+    "OPEX - Alquiler de local": "OPEX - Alquiler de local (con recibo SUNAT / factura)",
+    "OPEX - Combustible de reparto": "OPEX - Combustible, lubricantes y peajes",
+    "OPEX - Planilla administrativa y ventas": "OPEX - Planilla administrativa y reparto (sueldos, EsSalud, beneficios)",
+    "OPEX - Honorarios contables y asesoría": "OPEX - Honorarios contables, legales y asesoría",
+    "OPEX - Servicios básicos administrativos (luz, agua, internet)": "OPEX - Servicios básicos (luz oficina, agua, internet, teléfono)",
+    "OPEX - Publicidad, útiles y otros gastos operativos": "OPEX - Publicidad, marketing, útiles y papelería (con factura)",
+    "INVENTARIO - Envases, insumos y mercadería (almacén)": "INVENTARIO - Envases, tapas, etiquetas y precintos (almacén)",
+    "ACTIVO FIJO - Muebles, enseres y otros activos": "ACTIVO FIJO - Muebles, enseres, cómputo y otros activos",
+    "NO DEDUCIBLE - Pagos sin sustento tributario": "NO DEDUCIBLE - Otros gastos sin sustento tributario",
 }
 
 

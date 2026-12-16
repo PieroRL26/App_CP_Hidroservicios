@@ -204,10 +204,11 @@ function payloadEmisor() {
     });
   });
   const tipo = document.getElementById('em-tipo').value;
+  const cliRaw = document.getElementById('em-cliente').value;
   return {
     fecha: document.getElementById('em-fecha').value,
     tipo_doc: tipo === 'COT' ? '03' : tipo,
-    cliente_id: parseInt(document.getElementById('em-cliente').value, 10),
+    cliente_id: cliRaw ? parseInt(cliRaw, 10) : 0,
     medio_pago: document.getElementById('em-medio').value,
     items,
     aplicar_descuento: document.getElementById('em-desc').checked,
@@ -215,14 +216,23 @@ function payloadEmisor() {
   };
 }
 
+function fmtEmErr(detail, fallback) {
+  if (!detail) return fallback;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) return detail.map(x => x.msg || JSON.stringify(x)).join('; ');
+  return JSON.stringify(detail);
+}
+
 async function cotizarEmisor() {
   const p = payloadEmisor();
   if (!p.items.length) return;
+  const err = document.getElementById('em-err');
   const res = await fetch('/api/cotizar', {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(p)
   });
   const d = await res.json();
   if (res.ok) {
+    err.classList.add('hidden');
     document.getElementById('em-base').textContent = fmtSoles(d.base);
     document.getElementById('em-igv').textContent = fmtSoles(d.igv);
     document.getElementById('em-total').textContent = fmtSoles(d.total);
@@ -238,6 +248,9 @@ async function cotizarEmisor() {
     const fBox = document.getElementById('em-fidelidad');
     if (d.fidelizacion && d.fidelizacion.aplica_descuento_fin_mes) fBox.classList.remove('hidden');
     else { fBox.classList.add('hidden'); document.getElementById('em-desc').checked = false; }
+  } else {
+    err.textContent = fmtEmErr(d.detail, 'Revise los productos y tarifas.');
+    err.classList.remove('hidden');
   }
 }
 
@@ -246,6 +259,11 @@ async function emitirDocumento() {
   err.classList.add('hidden');
   const tipo = document.getElementById('em-tipo').value;
   const p = payloadEmisor();
+  if (!p.cliente_id) {
+    err.textContent = 'Primero registra al menos un cliente en Clientes CRM o Ventas.';
+    err.classList.remove('hidden');
+    return;
+  }
   if (tipo === 'COT') {
     const vig = parseInt(document.getElementById('em-vig').value || '7', 10);
     const res = await fetch(`/api/cotizaciones?vigencia_dias=${vig}`, {
@@ -253,14 +271,14 @@ async function emitirDocumento() {
     });
     const d = await res.json();
     if (res.ok) window.open(`/comprobantes/cotizacion/${d.cotizacion_id}`, '_blank');
-    else { err.textContent = d.detail || 'Error al emitir cotización.'; err.classList.remove('hidden'); }
+    else { err.textContent = fmtEmErr(d.detail, 'Error al emitir cotización.'); err.classList.remove('hidden'); }
   } else {
     const res = await fetch('/api/ventas', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(p)
     });
     const d = await res.json();
     if (res.ok) window.open(`/comprobantes/venta/${d.venta_id}`, '_blank');
-    else { err.textContent = d.detail || 'Error al emitir comprobante.'; err.classList.remove('hidden'); }
+    else { err.textContent = fmtEmErr(d.detail, 'Error al emitir comprobante.'); err.classList.remove('hidden'); }
   }
 }
 

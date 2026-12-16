@@ -1062,5 +1062,107 @@ def test_v241_rentabilidad_sin_tarifa_y_media_servidor(seeded_env):
         assert not (r_crm.PROMOS_DIR / promo["filename"]).exists()
 
 
+def test_v25_categorias_gastos_y_edicion_compras(seeded_env):
+    import app as erp_app
+    import sunat_exporter
+    from models import CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS
+    from services import actualizar_compra, calcular_compra, compras_listado, crear_compra
+
+    assert len(CATEGORIAS_GASTO) == 31
+
+    with database.db_session(seeded_env) as conn:
+        cfg = database.get_config(conn)
+
+        # 1) Validar las 31 categorías + alias antiguos
+        for cat, (grp, cta) in CATEGORIAS_GASTO.items():
+            res = calcular_compra(cfg, {
+                "tipo_doc": "01" if grp != "NO_DEDUCIBLE" else "00",
+                "prov_doc_num": "20601234567",
+                "categoria": cat,
+                "total": 118.0,
+            })
+            assert res["grupo"] == grp
+            if grp != "ACTIVO":
+                assert res["cuenta_pcge"] == cta
+            if grp == "NO_DEDUCIBLE":
+                assert res["tratamiento_renta"] == "NO_DEDUCIBLE"
+                assert res["credito_fiscal"] == 0.0
+
+        for old_cat, new_cat in CATEGORIAS_GASTO_ALIAS.items():
+            res_old = calcular_compra(cfg, {
+                "tipo_doc": "01", "prov_doc_num": "20601234567", "categoria": old_cat, "total": 118.0,
+            })
+            assert res_old["categoria"] == new_cat
+
+        # 2) Doc BCO (deducible sin IGV) y doc 00 (NO_DEDUCIBLE) + Vehículo 20% depr (PCGE 3341)
+        cid_bco = crear_compra(conn, {
+            "fecha": "2027-01-10", "tipo_doc": "BCO", "serie": "BCP", "numero": "202701",
+            "prov_doc_tipo": "6", "prov_doc_num": "20100047218", "prov_nombre": "BANCO DE CRÉDITO",
+            "categoria": "OPEX - Gastos bancarios y financieros (comisiones, ITF, intereses)",
+            "descripcion": "Comisión mantenimiento + ITF enero", "total": 45.0, "medio_pago": "TRANSFERENCIA",
+        })
+        cid_00 = crear_compra(conn, {
+            "fecha": "2027-01-11", "tipo_doc": "00", "serie": "INT", "numero": "0001",
+            "prov_doc_tipo": "0", "prov_doc_num": "-", "prov_nombre": "VARIOS",
+            "categoria": "NO DEDUCIBLE - Movilidad, pasajes y alimentación sin factura",
+            "descripcion": "Pasajes reparto sin comprobante", "total": 30.0, "medio_pago": "EFECTIVO",
+        })
+        c_00 = conn.execute("SELECT tratamiento_renta, credito_fiscal FROM compras WHERE id=?", (cid_00,)).fetchone()
+        assert c_00["tratamiento_renta"] == "NO_DEDUCIBLE" and c_00["credito_fiscal"] == 0.0
+
+        cid_veh = crear_compra(conn, {
+            "fecha": "2027-01-12", "tipo_doc": "01", "serie": "F001", "numero": "000991",
+            "prov_doc_tipo": "6", "prov_doc_num": "20100112233", "prov_nombre": "AUTOMOTRIZ NORTE S.A.C.",
+            "categoria": "ACTIVO FIJO - Vehículos y equipo de transporte",
+            "categoria_activo": "VEHICULO",
+            "descripcion": "Furgoneta de reparto ACQUA", "total": 23600.0,
+            "medio_pago": "TRANSFERENCIA", "nro_operacion": "BCP-VEH-01",
+        })
+        c_veh = conn.execute("SELECT cuenta_pcge FROM compras WHERE id=?", (cid_veh,)).fetchone()
+        act_veh = conn.execute("SELECT categoria, tasa_depr FROM activos WHERE compra_id=?", (cid_veh,)).fetchone()
+        assert c_veh["cuenta_pcge"] == "3341"
+        assert act_veh["categoria"] == "VEHICULO" and act_veh["tasa_depr"] == pytest.approx(0.20)
+        assert any(x["id"] == cid_veh and x["categoria_activo"] == "VEHICULO" for x in compras_listado(conn))
+
+        # PLE 5.3 válido con BCO y 00
+        _, txt_dia, ent_dia = sunat_exporter.generar_diario_ple5_3(conn, "202701")
+        for line in txt_dia.strip().splitlines():
+            assert len(line.split("|")) == 22
+        assert round(sum(e["debe"] for e in ent_dia), 2) == round(sum(e["haber"] for e in ent_dia), 2)
+        assert cid_bco > 0
+
+        # 3) Editar compra de INVENTARIO preserva documento_digital vinculado y actualiza stock
+        it = conn.execute("SELECT id, stock FROM items WHERE codigo='DET'").fetchone()
+        stock_ini = float(it["stock"])
+        cid_inv = crear_compra(conn, {
+            "fecha": "2027-01-15", "tipo_doc": "01", "serie": "F002", "numero": "00010",
+            "prov_doc_num": "20541122334", "prov_nombre": "QUÍMICA INDUSTRIAL",
+            "categoria": "INVENTARIO - Químicos y suministros con stock (almacén)",
+            "descripcion": "Detergente alcalino", "total": 118.0, "medio_pago": "YAPE_PLIN",
+            "item_id": it["id"], "item_cantidad": 5,
+        })
+        did = conn.execute(
+            "INSERT INTO documentos_digitales(fecha, categoria, titulo, filename, compra_id) VALUES (?,?,?,?,?)",
+            ("2027-01-15", "FACTURA_PROVEEDOR", "Factura Detergente", "f_det.pdf", cid_inv),
+        ).lastrowid
+        new_cid_inv = actualizar_compra(conn, cid_inv, {
+            "fecha": "2027-01-15", "tipo_doc": "01", "serie": "F002", "numero": "00010",
+            "prov_doc_num": "20541122334", "prov_nombre": "QUÍMICA INDUSTRIAL",
+            "categoria": "INVENTARIO - Químicos y suministros con stock (almacén)",
+            "descripcion": "Detergente alcalino editado", "total": 236.0, "medio_pago": "YAPE_PLIN",
+            "item_id": it["id"], "item_cantidad": 10,
+        })
+        stock_fin = float(conn.execute("SELECT stock FROM items WHERE id=?", (it["id"],)).fetchone()[0])
+        assert stock_fin == pytest.approx(stock_ini + 10)
+        assert conn.execute("SELECT compra_id FROM documentos_digitales WHERE id=?", (did,)).fetchone()[0] == new_cid_inv
+
+    with TestClient(erp_app.app) as client:
+        rc = client.get("/compras")
+        assert rc.status_code == 200
+        assert "COGS - Otros costos directos de producción" in rc.text
+        assert "OPEX - Gastos bancarios y financieros (comisiones, ITF, intereses)" in rc.text
+
+
+
 
 

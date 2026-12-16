@@ -342,7 +342,7 @@ def generar_asientos_pcge(conn: sqlite3.Connection, period: str) -> List[Dict[st
         cta_gasto = c["cuenta_pcge"] or "6599"
         cta_pasivo = "424" if c["tipo_doc"] == "02" else ("4111" if c["tipo_doc"] == "PLA" else "4212")
         libro = "080100" if c["tipo_doc"] in ("01", "03", "14", "1683") else ""
-        tcomp_ple = "00" if c["tipo_doc"] in ("1683", "PLA", "TAS") else c["tipo_doc"]
+        tcomp_ple = "00" if c["tipo_doc"] in ("1683", "PLA", "TAS", "BCO", "00") else c["tipo_doc"]
         prov_doc_t = c["prov_doc_tipo"] or ""
 
         add_entry(cuo, c["fecha"], glosa, cta_gasto, c["costo_contable"], 0, tcomp_ple, serie, numero, c["prov_doc_num"] or "", libro, prov_doc_t)

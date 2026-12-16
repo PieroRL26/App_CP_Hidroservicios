@@ -7,7 +7,7 @@
     <form method="post" action="/compras/nuevo" class="space-y-3 text-xs">
       <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
         <div><label class="text-[11px] text-slate-500">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-500">Tipo Documento</label><select name="tipo_doc" class="select select-bordered select-xs w-full bg-white">{% for k, v in TIPOS_DOC_COMPRA.items() %}<option value="{{ k }}">{{ v.nombre }}</option>{% endfor %}</select></div>
+        <div><label class="text-[11px] text-slate-500">Tipo Documento</label><select name="tipo_doc" id="c-doc" onchange="syncCompraForm()" class="select select-bordered select-xs w-full bg-white">{% for k, v in TIPOS_DOC_COMPRA.items() %}<option value="{{ k }}">{{ v.nombre }}</option>{% endfor %}</select></div>
         <div><label class="text-[11px] text-slate-500">Serie</label><input type="text" name="serie" placeholder="F001 / 1683" class="input input-bordered input-xs w-full bg-white" /></div>
         <div><label class="text-[11px] text-slate-500">Número</label><input type="text" name="numero" placeholder="0001234" class="input input-bordered input-xs w-full bg-white" /></div>
       </div>
@@ -19,7 +19,13 @@
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-        <div><label class="text-[11px] text-slate-500">Categoría</label><select name="categoria" id="c-cat" onchange="syncCompraForm()" class="select select-bordered select-xs w-full bg-white">{% for cat in CATEGORIAS_GASTO.keys() %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select></div>
+        <div><label class="text-[11px] text-slate-500">Categoría</label><select name="categoria" id="c-cat" onchange="syncCompraForm()" class="select select-bordered select-xs w-full bg-white">
+          {% for grp, grp_lbl in [('COGS', 'COGS · Costos Directos de Producción'), ('OPEX', 'OPEX · Gastos Operativos, Reparto y Admin.'), ('INVENTARIO', 'INVENTARIO · Compras con Ingreso a Almacén'), ('ACTIVO', 'ACTIVO FIJO · Inversiones Depreciables'), ('NO_DEDUCIBLE', 'NO DEDUCIBLE · Sin Sustento Tributario (Reparo)')] %}
+          <optgroup label="{{ grp_lbl }}">
+            {% for cat, meta in CATEGORIAS_GASTO.items() %}{% if meta[0] == grp %}<option value="{{ cat }}">{{ cat }}</option>{% endif %}{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select></div>
         <div><label class="text-[11px] text-slate-500">Descripción</label><input type="text" name="descripcion" required class="input input-bordered input-xs w-full bg-white" /></div>
       </div>
 
@@ -30,7 +36,7 @@
 
       <div id="c-act-box" class="hidden bg-purple-50 border border-purple-200 rounded-xl p-2.5">
         <label class="text-[11px] text-purple-700">Categoría de Activo Fijo</label>
-        <select name="categoria_activo" class="select select-bordered select-xs w-full bg-white">{% for k, v in CATEGORIAS_ACTIVO.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select>
+        <select name="categoria_activo" id="c-cat-act" class="select select-bordered select-xs w-full bg-white">{% for k, v in CATEGORIAS_ACTIVO.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select>
       </div>
 
       <div class="grid grid-cols-2 md:grid-cols-5 gap-2.5 items-end">
@@ -43,8 +49,8 @@
 
       <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
         <div class="flex gap-4">
-          <label class="flex items-center gap-1.5"><input type="checkbox" name="afecto_igv" checked class="checkbox checkbox-xs" /> Afecto IGV 18%</label>
-          <label class="flex items-center gap-1.5"><input type="checkbox" name="cumple_requisitos" checked class="checkbox checkbox-xs" /> Causalidad / Contrato</label>
+          <label class="flex items-center gap-1.5"><input type="checkbox" name="afecto_igv" id="c-igv" checked class="checkbox checkbox-xs" /> Afecto IGV 18%</label>
+          <label class="flex items-center gap-1.5"><input type="checkbox" name="cumple_requisitos" id="c-req" checked class="checkbox checkbox-xs" /> Causalidad / Contrato</label>
         </div>
         <button type="submit" class="btn btn-primary btn-sm text-white">Registrar Egreso</button>
       </div>
@@ -176,7 +182,21 @@
         <div><label>RUC/DNI Prov.</label><input type="text" name="prov_doc_num" id="ec-pdn" class="input input-bordered input-xs w-full bg-white" /></div>
         <div><label>Proveedor</label><input type="text" name="prov_nombre" id="ec-pnom" required class="input input-bordered input-xs w-full bg-white" /></div>
       </div>
-      <div><label>Categoría</label><select name="categoria" id="ec-cat" class="select select-bordered select-xs w-full bg-white">{% for cat in CATEGORIAS_GASTO.keys() %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select></div>
+      <div><label>Categoría</label><select name="categoria" id="ec-cat" onchange="syncEditCompraForm()" class="select select-bordered select-xs w-full bg-white">
+        {% for grp, grp_lbl in [('COGS', 'COGS · Costos Directos'), ('OPEX', 'OPEX · Gastos Operativos'), ('INVENTARIO', 'INVENTARIO · Almacén'), ('ACTIVO', 'ACTIVO FIJO'), ('NO_DEDUCIBLE', 'NO DEDUCIBLE · Reparo')] %}
+        <optgroup label="{{ grp_lbl }}">
+          {% for cat, meta in CATEGORIAS_GASTO.items() %}{% if meta[0] == grp %}<option value="{{ cat }}">{{ cat }}</option>{% endif %}{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select></div>
+      <div id="ec-inv-box" class="hidden grid grid-cols-2 gap-2 bg-sky-50 border border-sky-200 rounded-xl p-2">
+        <div><label class="text-[11px] text-sky-700">Insumo a Ingresar</label><select name="item_id" id="ec-item" class="select select-bordered select-xs w-full bg-white">{% for it in items %}<option value="{{ it.id }}">{{ it.codigo }} - {{ it.nombre }}</option>{% endfor %}</select></div>
+        <div><label class="text-[11px] text-sky-700">Cantidad Recibida</label><input type="number" step="0.1" min="0" name="item_cantidad" id="ec-qty" class="input input-bordered input-xs w-full bg-white" /></div>
+      </div>
+      <div id="ec-act-box" class="hidden bg-purple-50 border border-purple-200 rounded-xl p-2">
+        <label class="text-[11px] text-purple-700">Categoría de Activo Fijo</label>
+        <select name="categoria_activo" id="ec-cat-act" class="select select-bordered select-xs w-full bg-white">{% for k, v in CATEGORIAS_ACTIVO.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select>
+      </div>
       <div><label>Descripción</label><input type="text" name="descripcion" id="ec-desc" required class="input input-bordered input-xs w-full bg-white" /></div>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div><label>Moneda</label><select name="moneda" id="ec-mon" class="select select-bordered select-xs w-full bg-white"><option value="PEN">PEN</option><option value="USD">USD</option></select></div>
@@ -204,12 +224,31 @@
 <script>
 function syncCompraForm() {
   const cat = document.getElementById('c-cat').value;
+  const doc = document.getElementById('c-doc').value;
   document.getElementById('c-inv-box').classList.toggle('hidden', !cat.startsWith('INVENTARIO'));
-  document.getElementById('c-act-box').classList.toggle('hidden', !cat.startsWith('ACTIVO'));
+  const isAct = cat.startsWith('ACTIVO');
+  document.getElementById('c-act-box').classList.toggle('hidden', !isAct);
+  if (isAct) {
+    const actSel = document.getElementById('c-cat-act');
+    if (cat.includes('Vehículos')) actSel.value = 'VEHICULO';
+    else if (cat.includes('Muebles')) actSel.value = 'MOBILIARIO';
+    else actSel.value = 'MAQUINARIA';
+  }
+  const igvChk = document.getElementById('c-igv');
+  if (cat.startsWith('NO DEDUCIBLE') || doc === '00' || doc === 'BCO' || doc === '02' || doc === '03' || doc === '1683' || doc === 'PLA' || doc === 'TAS') {
+    igvChk.checked = false;
+  } else if (doc === '01' || doc === '14') {
+    igvChk.checked = true;
+  }
   const mon = document.getElementById('c-moneda').value;
   const tot = parseFloat(document.getElementById('c-total').value || '0');
   const req = (mon === 'PEN' && tot >= 2000) || (mon === 'USD' && tot >= 500);
   document.getElementById('c-banc-alert').classList.toggle('hidden', !req);
+}
+function syncEditCompraForm() {
+  const cat = document.getElementById('ec-cat').value;
+  document.getElementById('ec-inv-box').classList.toggle('hidden', !cat.startsWith('INVENTARIO'));
+  document.getElementById('ec-act-box').classList.toggle('hidden', !cat.startsWith('ACTIVO'));
 }
 function abrirEditarCompra(c) {
   document.getElementById('ec-form').action = `/compras/${c.id}/editar`;
@@ -220,7 +259,18 @@ function abrirEditarCompra(c) {
   document.getElementById('ec-pdt').value = c.prov_doc_tipo || '6';
   document.getElementById('ec-pdn').value = c.prov_doc_num || '';
   document.getElementById('ec-pnom').value = c.prov_nombre || '';
-  document.getElementById('ec-cat').value = c.categoria;
+  const catSel = document.getElementById('ec-cat');
+  if (!Array.from(catSel.options).some(o => o.value === c.categoria)) {
+    const opt = document.createElement('option');
+    opt.value = c.categoria;
+    opt.textContent = c.categoria;
+    catSel.appendChild(opt);
+  }
+  catSel.value = c.categoria;
+  document.getElementById('ec-item').value = c.item_id || '';
+  document.getElementById('ec-qty').value = c.item_cantidad || '';
+  document.getElementById('ec-cat-act').value = c.categoria_activo || 'MAQUINARIA';
+  syncEditCompraForm();
   document.getElementById('ec-desc').value = c.descripcion || '';
   document.getElementById('ec-mon').value = c.moneda || 'PEN';
   document.getElementById('ec-tot').value = c.total;

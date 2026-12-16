@@ -91,7 +91,7 @@
       <div class="space-y-1 text-[11px]">
         {% for t in tarifas %}
         <div class="flex justify-between border-b border-slate-100 py-1">
-          <span>{{ PRODUCTOS[t.producto].nombre[:24] }} ({{ t.min_qty }}–{{ t.max_qty or '∞' }})</span>
+          <span>{{ (PRODUCTOS[t.producto].nombre if t.producto in PRODUCTOS else t.producto)[:24] }} ({{ t.min_qty }}–{{ t.max_qty or '∞' }})</span>
           <strong class="text-emerald-700">S/ {{ "%.2f"|format(t.precio) }}</strong>
         </div>
         {% endfor %}
@@ -267,10 +267,11 @@ function payloadVenta() {
     });
   });
   const pagRaw = document.getElementById('v-pagado').value;
+  const cliRaw = document.getElementById('v-cliente').value;
   return {
     fecha: document.getElementById('v-fecha').value,
     tipo_doc: document.getElementById('v-tipodoc').value,
-    cliente_id: parseInt(document.getElementById('v-cliente').value, 10),
+    cliente_id: cliRaw ? parseInt(cliRaw, 10) : 0,
     medio_pago: document.getElementById('v-medio').value,
     monto_pagado: pagRaw === '' ? null : parseFloat(pagRaw),
     items,
@@ -280,6 +281,13 @@ function payloadVenta() {
     dispensadores_devueltos: parseInt(document.getElementById('v-ddev').value || '0', 10),
     aplicar_descuento: document.getElementById('v-aplicar-descuento').checked,
   };
+}
+
+function fmtApiErr(detail, fallback) {
+  if (!detail) return fallback;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) return detail.map(x => x.msg || JSON.stringify(x)).join('; ');
+  return JSON.stringify(detail);
 }
 
 function actualizarBannerFidelidad(fid) {
@@ -302,11 +310,13 @@ async function cotizarVentaUI() {
   if (!EDIT_VENTA_ID && opt) document.getElementById('v-tipodoc').value = (opt.dataset.doctipo === '6') ? '01' : '03';
   if (p.items.length === 0) return;
 
+  const errBox = document.getElementById('v-error');
   const res = await fetch('/api/cotizar', {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(p)
   });
   const data = await res.json();
   if (res.ok) {
+    errBox.classList.add('hidden');
     document.getElementById('v-base').textContent = fmtSoles(data.base);
     document.getElementById('v-igv').textContent = fmtSoles(data.igv);
     document.getElementById('v-total').textContent = fmtSoles(data.total);
@@ -321,6 +331,9 @@ async function cotizarVentaUI() {
       bonosEl.classList.add('hidden');
     }
     actualizarBannerFidelidad(data.fidelizacion);
+  } else {
+    errBox.textContent = fmtApiErr(data.detail, 'Revise los precios o tarifas de los productos seleccionados.');
+    errBox.classList.remove('hidden');
   }
 }
 
@@ -352,16 +365,22 @@ function cancelarEdicionVenta() {
 async function registrarVentaUI() {
   const errBox = document.getElementById('v-error');
   errBox.classList.add('hidden');
+  const p = payloadVenta();
+  if (!p.cliente_id) {
+    errBox.textContent = 'Primero registra o selecciona un cliente en el panel derecho.';
+    errBox.classList.remove('hidden');
+    return;
+  }
   const url = EDIT_VENTA_ID ? `/api/ventas/${EDIT_VENTA_ID}` : '/api/ventas';
   const method = EDIT_VENTA_ID ? 'PUT' : 'POST';
   const res = await fetch(url, {
-    method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payloadVenta())
+    method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(p)
   });
   const data = await res.json();
   if (res.ok) {
     window.location.href = '/ventas?msg=' + encodeURIComponent(`Comprobante ${data.comprobante} guardado por ${fmtSoles(data.total)}`);
   } else {
-    errBox.textContent = data.detail || 'No se pudo procesar la venta.';
+    errBox.textContent = fmtApiErr(data.detail, 'No se pudo procesar la venta.');
     errBox.classList.remove('hidden');
   }
 }

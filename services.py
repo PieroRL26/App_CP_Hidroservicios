@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import prediction_engine
 from database import cfg_float, get_config, rows
 from models import (
-    BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
+    BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
     LIMITE_BOLETAS_RUS_UIT, LIMITES_MICRO, LIMITES_VMA, MEDIOS_BANCARIZADOS, MEDIOS_PAGO_VENTA,
     PARAMETROS_QC, PRODUCTOS, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
     TIPOS_DOC_COMPRA, UMBRAL_BANCARIZACION_PEN, UMBRAL_BANCARIZACION_USD, UMBRAL_BOLETA_DNI,
@@ -1241,10 +1241,13 @@ def calcular_compra(cfg: Dict, d: Dict[str, Any]) -> Dict[str, Any]:
     tipo = d.get("tipo_doc")
     if tipo not in TIPOS_DOC_COMPRA:
         raise BusinessError("Tipo de documento inválido.")
-    cat = d.get("categoria")
+    cat_raw = d.get("categoria")
+    cat = CATEGORIAS_GASTO_ALIAS.get(cat_raw, cat_raw)
     if cat not in CATEGORIAS_GASTO:
         raise BusinessError("Categoría de gasto inválida.")
     grupo, cuenta = CATEGORIAS_GASTO[cat]
+    if grupo == "ACTIVO" and d.get("categoria_activo") in CATEGORIAS_ACTIVO:
+        cuenta = CATEGORIAS_ACTIVO[d["categoria_activo"]][2]
     moneda = d.get("moneda") or "PEN"
     tc = float(d.get("tipo_cambio") or (cfg_float(cfg, "tipo_cambio") if moneda == "USD" else 1)) if moneda == "USD" else 1.0
     total_orig = float(d.get("total") or 0)
@@ -1276,6 +1279,9 @@ def calcular_compra(cfg: Dict, d: Dict[str, Any]) -> Dict[str, Any]:
     if grupo == "NO_DEDUCIBLE":
         trat, cf = "NO_DEDUCIBLE", 0.0
         obs.append("Gasto sin sustento tributario: reparo (adición en DJ anual)")
+    if tipo == "00":
+        trat, cf = "NO_DEDUCIBLE", 0.0
+        obs.append("Recibo interno / sin comprobante SUNAT: reparo (adición en DJ anual)")
     if banc_req and not bancarizado:
         trat, cf = "NO_DEDUCIBLE", 0.0
         obs.append("Ley 28194: pago ≥ S/ 2,000 / US$ 500 sin medio de pago → sin crédito fiscal ni deducción")
@@ -1332,7 +1338,9 @@ def crear_compra(conn, d: Dict[str, Any]) -> int:
         inv_ingreso(conn, item_id, d["fecha"], qty, c["costo_contable"] / qty,
                     f"Compra {d.get('serie') or ''}-{d.get('numero') or ''}", compra_id=cid)
     if c["grupo"] == "ACTIVO":
-        cat = d.get("categoria_activo") or "MAQUINARIA"
+        cat_act_def = ("VEHICULO" if "Vehículos" in c["categoria"]
+                       else ("MOBILIARIO" if "Muebles" in c["categoria"] else "MAQUINARIA"))
+        cat = d.get("categoria_activo") or cat_act_def
         if cat not in CATEGORIAS_ACTIVO:
             raise BusinessError("Categoría de activo inválida.")
         tasa = d.get("tasa_depr")
@@ -1361,8 +1369,15 @@ def actualizar_compra(conn, compra_id: int, d: Dict[str, Any]) -> int:
     actual = conn.execute("SELECT * FROM compras WHERE id=?", (compra_id,)).fetchone()
     if not actual:
         raise BusinessError("Compra no encontrada.")
+    doc_ids = [r[0] for r in conn.execute("SELECT id FROM documentos_digitales WHERE compra_id=?", (compra_id,))]
+    pla_ids = [r[0] for r in conn.execute("SELECT id FROM planilla_pagos WHERE compra_id=?", (compra_id,))]
     eliminar_compra(conn, compra_id)
-    return crear_compra(conn, d)
+    new_id = crear_compra(conn, d)
+    for did in doc_ids:
+        conn.execute("UPDATE documentos_digitales SET compra_id=? WHERE id=?", (new_id, did))
+    for pid in pla_ids:
+        conn.execute("UPDATE planilla_pagos SET compra_id=? WHERE id=?", (new_id, pid))
+    return new_id
 
 
 def actualizar_activo(conn, activo_id: int, d: Dict[str, Any]) -> None:
@@ -1396,12 +1411,18 @@ def eliminar_activo(conn, activo_id: int) -> None:
 
 
 def compras_listado(conn, d1: Optional[str] = None, d2: Optional[str] = None) -> List[Dict]:
-    q, p = "SELECT * FROM compras WHERE 1=1", []
+    q = (
+        "SELECT c.*, a.categoria_activo "
+        "FROM compras c "
+        "LEFT JOIN (SELECT compra_id, MAX(categoria) AS categoria_activo FROM activos WHERE compra_id IS NOT NULL GROUP BY compra_id) a "
+        "ON a.compra_id=c.id WHERE 1=1"
+    )
+    p: List[Any] = []
     if d1:
-        q += " AND fecha >= ?"; p.append(d1)
+        q += " AND c.fecha >= ?"; p.append(d1)
     if d2:
-        q += " AND fecha <= ?"; p.append(d2)
-    return rows(conn.execute(q + " ORDER BY fecha DESC, id DESC", p))
+        q += " AND c.fecha <= ?"; p.append(d2)
+    return rows(conn.execute(q + " ORDER BY c.fecha DESC, c.id DESC", p))
 
 
 # =============================================================================
@@ -2450,8 +2471,8 @@ def registrar_pago_personal(conn, d: Dict[str, Any]) -> int:
     if neto <= 0:
         raise BusinessError("El neto a pagar del trabajador debe ser mayor a cero.")
     centro = d.get("centro_costo") or "PLANTA_COGS"
-    cat = ("COGS - Mano de Obra Directa (planilla operarios)" if centro == "PLANTA_COGS"
-           else "OPEX - Planilla administrativa y ventas")
+    cat = ("COGS - Mano de obra directa (planilla operarios)" if centro == "PLANTA_COGS"
+           else "OPEX - Planilla administrativa y reparto (sueldos, EsSalud, beneficios)")
     medio = d.get("medio_pago") or "TRANSFERENCIA"
     compra_id = crear_compra(conn, {
         "fecha": d["fecha_pago"],

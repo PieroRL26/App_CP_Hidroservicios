@@ -105,7 +105,7 @@
         <td>{{ l.turno }} · {{ l.operador }}</td>
         <td class="space-y-0.5">
           {% for ln in l.lineas %}
-          <div>{{ PRODUCTOS[ln.producto].nombre }}: <strong>{{ ln.cantidad }}</strong> (vend: {{ ln.vendido }}, merma: {{ ln.merma }})</div>
+          <div>{{ PRODUCTOS[ln.producto].nombre if ln.producto in PRODUCTOS else ln.producto }}: <strong>{{ ln.cantidad }}</strong> (vend: {{ ln.vendido }}, merma: {{ ln.merma }})</div>
           {% endfor %}
         </td>
         <td class="tabular-nums">
