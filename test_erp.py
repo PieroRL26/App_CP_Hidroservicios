@@ -1163,6 +1163,114 @@ def test_v25_categorias_gastos_y_edicion_compras(seeded_env):
         assert "OPEX - Gastos bancarios y financieros (comisiones, ITF, intereses)" in rc.text
 
 
+def test_v26_venta_y_precio_equilibrio(seeded_env):
+    import app as erp_app
+    from services import (
+        _calcular_rentabilidad_rango,
+        alertas_sistema,
+        compute_kpis,
+        crear_compra,
+        crear_lote,
+        crear_venta,
+        guardar_cliente,
+    )
+
+    with TestClient(erp_app.app) as client:
+        # Escenario controlado en limpio (2027-02):
+        # BID20R a S/ 7.08 c/IGV (S/ 6.00 s/IGV), costo_mat = 1.00, COGS = 500, OPEX = 1000 => CF = 1500
+        # 200 unidades vendidas => MCu = 5.00, PE_und = 300, VentaEq = 1800 neto / 2124 c/IGV, PrecioEq = 8.50 neto / 10.03 c/IGV
+        assert client.post("/backups/reiniciar", data={"modo": "DATOS_REALES", "confirmacion": "CONFIRMAR"}, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            # Ajustar costo_promedio directo en TAPA20=0.50, PREC20=0.30, ETIQ20=0.20 (total BOM = 1.00)
+            # y precio BID20R = 7.08 para el rango 200 und
+            conn.execute("UPDATE items SET stock=500, costo_promedio=0.50 WHERE codigo='TAPA20'")
+            conn.execute("UPDATE items SET stock=500, costo_promedio=0.30 WHERE codigo='PREC20'")
+            conn.execute("UPDATE items SET stock=500, costo_promedio=0.20 WHERE codigo='ETIQ20'")
+            conn.execute("UPDATE items SET stock=50, costo_promedio=0.0 WHERE codigo IN ('DET','SAN')")
+            conn.execute("DELETE FROM tarifas WHERE producto='BID20R'")
+            conn.execute(
+                "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
+                "VALUES ('BID20R', 1, NULL, 7.08, 0, '')"
+            )
+            lid1 = crear_lote(conn, LoteIn(
+                fecha="2027-02-01", hora_inicio="06:00", hora_fin="13:00", operador="QA Eq",
+                agua_cruda_l=3200, permeado_l=2050,
+                lineas=[LineaLote(producto="BID20R", cantidad=100)],
+                lavado=LavadoIn(recibidos=100, aptos=100, detergente_l=0.5, sanitizante_l=0.5),
+            ))
+            _aprobar_lote(conn, lid1, "2027-02-01")
+            ll1 = conn.execute("SELECT id FROM lote_lineas WHERE lote_id=? AND producto='BID20R'", (lid1,)).fetchone()[0]
+
+            lid2 = crear_lote(conn, LoteIn(
+                fecha="2027-02-02", hora_inicio="06:00", hora_fin="13:00", operador="QA Eq",
+                agua_cruda_l=3200, permeado_l=2050,
+                lineas=[LineaLote(producto="BID20R", cantidad=100)],
+                lavado=LavadoIn(recibidos=100, aptos=100, detergente_l=0.5, sanitizante_l=0.5),
+            ))
+            _aprobar_lote(conn, lid2, "2027-02-02")
+            ll2 = conn.execute("SELECT id FROM lote_lineas WHERE lote_id=? AND producto='BID20R'", (lid2,)).fetchone()[0]
+
+            cli_id = guardar_cliente(conn, {
+                "nombre": "Bodega Equilibrio", "doc_tipo": "6", "doc_num": "20555666777", "zona": "Ancón Centro",
+            })
+            crear_venta(conn, VentaIn(
+                fecha="2027-02-10", tipo_doc="01", cliente_id=cli_id, medio_pago="EFECTIVO",
+                items=[
+                    VentaItemIn(producto="BID20R", cantidad=100, lote_linea_id=ll1),
+                    VentaItemIn(producto="BID20R", cantidad=100, lote_linea_id=ll2),
+                ],
+            ))
+            crear_compra(conn, {
+                "fecha": "2027-02-05", "tipo_doc": "TAS", "serie": "E", "numero": "1",
+                "prov_doc_tipo": "6", "prov_doc_num": "20100152356", "prov_nombre": "SEDAPAL",
+                "categoria": "COGS - Agua cruda / SEDAPAL", "descripcion": "Agua cruda",
+                "total": 500.0, "medio_pago": "TRANSFERENCIA",
+            })
+            crear_compra(conn, {
+                "fecha": "2027-02-06", "tipo_doc": "TAS", "serie": "A", "numero": "1",
+                "prov_doc_tipo": "6", "prov_doc_num": "20100000001", "prov_nombre": "MUNICIPALIDAD",
+                "categoria": "OPEX - Licencias, tasas, DIGESA y análisis de laboratorio", "descripcion": "Tasa fija",
+                "total": 1000.0, "medio_pago": "TRANSFERENCIA",
+            })
+
+            calc = _calcular_rentabilidad_rango(conn, "2027-02-01", "2027-02-28")
+            b20r = next(f for f in calc["filas"] if f["codigo"] == "BID20R")
+            assert b20r["margen_contribucion_unit"] == pytest.approx(5.00)
+            assert b20r["punto_equilibrio_und"] == 300
+            assert b20r["venta_equilibrio_neta"] == pytest.approx(1800.00)
+            assert b20r["venta_equilibrio_igv"] == pytest.approx(2124.00)
+            assert b20r["precio_equilibrio_neto"] == pytest.approx(8.50)
+            assert b20r["precio_equilibrio_igv"] == pytest.approx(10.03)
+
+            eq = calc["equilibrio"]
+            assert eq["costos_fijos"] == pytest.approx(1500.00)
+            assert eq["venta_equilibrio_neta"] == pytest.approx(1800.00)
+            assert eq["venta_equilibrio_igv"] == pytest.approx(2124.00)
+            assert eq["avance_pct"] == pytest.approx(66.67)
+            assert eq["estado"] == "EN_CAMINO"
+
+            kpis = compute_kpis(conn, "2027-02-01", "2027-02-28")
+            assert kpis["equilibrio"]["venta_equilibrio_igv"] == pytest.approx(2124.00)
+
+            als = alertas_sistema(conn)
+            assert any(a["modulo"] == "Rentabilidad" and "BID20R" in a["texto"] for a in als)
+
+        r_dash = client.get("/?periodo=202702")
+        assert r_dash.status_code == 200
+        assert "Venta de Equilibrio del Periodo" in r_dash.text
+
+        r_kpi = client.get("/api/kpis?d1=2027-02-01&d2=2027-02-28")
+        assert r_kpi.status_code == 200
+        assert r_kpi.json()["equilibrio"]["venta_equilibrio_igv"] == pytest.approx(2124.00)
+
+        r_rent = client.get("/rentabilidad?anio=2027&periodo=202702")
+        assert r_rent.status_code == 200
+        assert "Simulador Interactivo: Venta de Equilibrio y Precio de Equilibrio" in r_rent.text
+        assert "Venta de Equilibrio Global Multi-Producto" in r_rent.text
+
+
+
 
 
 

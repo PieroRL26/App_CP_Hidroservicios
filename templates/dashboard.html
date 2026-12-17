@@ -166,6 +166,27 @@
       <div class="text-[11px] text-slate-400 mt-0.5">Dispensadores: {{ kpis.ventas.dispensadores_prestados }} prest.</div>
     </div>
   </div>
+
+  <div class="bg-white border border-sky-200 rounded-xl p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
+    <div class="space-y-0.5">
+      <div class="font-bold text-slate-900">⚖️ Venta de Equilibrio del Periodo (Costos Fijos S/ {{ "{:,.2f}".format(kpis.equilibrio.costos_fijos) }})</div>
+      <div class="text-[11px] text-slate-500">
+        Meta facturación (c/IGV): <strong class="text-sky-700">S/ {{ "{:,.2f}".format(kpis.equilibrio.venta_equilibrio_igv) }}</strong>
+        · MC Ponderado: <strong>{{ "%.1f"|format(kpis.equilibrio.mc_ponderado_pct) }}%</strong>
+        · Avance: <strong>{{ "%.1f"|format(kpis.equilibrio.avance_pct) }}%</strong>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      {% if kpis.equilibrio.estado == 'SUPERADO' %}
+      <span class="pill pill-green">✅ Superado (+S/ {{ "{:,.2f}".format(kpis.equilibrio.excedente_neto) }} neto)</span>
+      {% elif kpis.equilibrio.estado in ('EN_CAMINO', 'PENDIENTE') %}
+      <span class="pill pill-amber">⏳ Falta S/ {{ "{:,.2f}".format(kpis.equilibrio.falta_vender_igv) }} c/IGV</span>
+      {% else %}
+      <span class="pill pill-slate">Sin costos fijos en el periodo</span>
+      {% endif %}
+      <a href="/rentabilidad" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver Equilibrio y Precios →</a>
+    </div>
+  </div>
 </section>
 
 <!-- 4. KPIs DE MANTENIMIENTO -->

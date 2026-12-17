@@ -72,6 +72,48 @@
   </div>
 </section>
 
+<!-- 2.5 BANNER DE VENTA DE EQUILIBRIO GLOBAL MULTI-PRODUCTO -->
+<section class="bg-white border {{ 'border-emerald-300 bg-emerald-50/30' if equilibrio.estado == 'SUPERADO' else 'border-amber-200' }} rounded-2xl p-4 shadow-sm space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="text-sm font-bold text-slate-900">⚖️ Venta de Equilibrio Global Multi-Producto</h2>
+      <p class="text-[11px] text-slate-500">
+        Costos Fijos del periodo (CIF + Depr. + OPEX): <strong class="text-slate-800">S/ {{ "{:,.2f}".format(equilibrio.costos_fijos) }}</strong>
+        · Margen de Contribución Ponderado: <strong class="text-sky-700">{{ "%.1f"|format(equilibrio.mc_ponderado_pct) }}%</strong>
+        <span class="text-slate-400">({{ equilibrio.mc_fuente }})</span>
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-3 text-right">
+      <div>
+        <div class="text-[10px] text-slate-500 uppercase font-semibold">Venta de Equilibrio (s/IGV)</div>
+        <div class="text-base font-bold text-slate-900 tabular-nums">S/ {{ "{:,.2f}".format(equilibrio.venta_equilibrio_neta) }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] text-slate-500 uppercase font-semibold">Facturación Equilibrio (c/IGV)</div>
+        <div class="text-base font-bold text-sky-700 tabular-nums">S/ {{ "{:,.2f}".format(equilibrio.venta_equilibrio_igv) }}</div>
+      </div>
+      <div>
+        {% if equilibrio.estado == 'SUPERADO' %}
+        <span class="pill pill-green">✅ EQUILIBRIO SUPERADO (+S/ {{ "{:,.2f}".format(equilibrio.excedente_neto) }} neto)</span>
+        {% elif equilibrio.estado in ('EN_CAMINO', 'PENDIENTE') %}
+        <span class="pill pill-amber">⏳ Falta facturar S/ {{ "{:,.2f}".format(equilibrio.falta_vender_igv) }} c/IGV</span>
+        {% else %}
+        <span class="pill pill-slate">Registra costos fijos o precios para proyectar</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% if equilibrio.venta_equilibrio_neta > 0 %}
+  <div class="space-y-1">
+    <div class="flex justify-between text-[11px] text-slate-600 tabular-nums">
+      <span>Avance hacia el punto de equilibrio: <strong>{{ "%.1f"|format(equilibrio.avance_pct) }}%</strong></span>
+      <span>Actual: S/ {{ "{:,.2f}".format(equilibrio.ingresos_netos) }} / Meta s/IGV: S/ {{ "{:,.2f}".format(equilibrio.venta_equilibrio_neta) }}</span>
+    </div>
+    <progress class="progress {{ 'progress-success' if equilibrio.avance_pct >= 100 else 'progress-warning' }} w-full h-2.5" value="{{ [equilibrio.avance_pct, 100]|min }}" max="100"></progress>
+  </div>
+  {% endif %}
+</section>
+
 <!-- 3. TABLA MAESTRA DE COSTO UNITARIO Y RENTABILIDAD POR PRODUCTO -->
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
   <div class="flex flex-wrap items-center justify-between gap-2">
@@ -97,6 +139,8 @@
         <th class="text-indigo-700">Costo Venta</th>
         <th class="text-amber-700">Costo Total Unit.</th>
         <th>Venta Neta (s/IGV)</th>
+        <th>Precio Equilibrio</th>
+        <th>Venta Equilibrio</th>
         <th>Margen Bruto</th>
         <th class="text-emerald-700">Margen Neto</th>
         <th>Precio Sug. (c/IGV)</th>
@@ -143,6 +187,26 @@
         <td>
           <div class="font-semibold">S/ {{ "%.2f"|format(f.precio_neto_unit) }}</div>
           <div class="text-[10px] text-slate-400">c/IGV S/ {{ "%.2f"|format(f.precio_bruto_unit) }}</div>
+        </td>
+        <td>
+          {% if f.precio_equilibrio_igv > 0 %}
+          <div class="font-bold {{ 'text-emerald-700' if f.brecha_precio_igv >= 0 else 'text-red-600' }}">S/ {{ "%.2f"|format(f.precio_equilibrio_igv) }}</div>
+          <div class="text-[10px] text-slate-500">s/IGV S/ {{ "%.2f"|format(f.precio_equilibrio_neto) }}</div>
+          <div class="text-[10px] {{ 'text-emerald-700' if f.brecha_precio_igv >= 0 else 'text-red-600' }}">
+            {{ '▲ +' if f.brecha_precio_igv >= 0 else '▼ ' }}S/ {{ "%.2f"|format(f.brecha_precio_igv) }}
+          </div>
+          {% else %}
+          <span class="text-slate-400">—</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if f.punto_equilibrio_und > 0 %}
+          <div class="font-bold text-slate-900">{{ f.punto_equilibrio_und }} und</div>
+          <div class="text-[10px] text-sky-700">S/ {{ "{:,.0f}".format(f.venta_equilibrio_igv) }} c/IGV</div>
+          <div class="text-[10px] text-slate-400">MC: S/ {{ "%.2f"|format(f.margen_contribucion_unit) }}</div>
+          {% else %}
+          <div class="text-[10px] text-slate-400">MC: S/ {{ "%.2f"|format(f.margen_contribucion_unit) }}</div>
+          {% endif %}
         </td>
         <td>
           <div>S/ {{ "%.2f"|format(f.margen_bruto_unit) }}</div>
@@ -269,6 +333,70 @@
   </section>
 </div>
 
+<!-- 5.5 SIMULADOR INTERACTIVO DE VENTA DE EQUILIBRIO Y PRECIO DE EQUILIBRIO -->
+<section class="bg-gradient-to-br from-slate-50 via-white to-sky-50 border border-sky-200 rounded-2xl p-5 shadow-sm space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h3 class="text-sm font-bold text-sky-900">🧮 Simulador Interactivo: Venta de Equilibrio y Precio de Equilibrio</h3>
+      <p class="text-[11px] text-slate-600">Proyecta cuántas unidades/soles necesitas vender al mes o cuál es el precio mínimo con IGV según tu volumen esperado.</p>
+    </div>
+    <div class="flex items-center gap-2 text-xs">
+      <label class="font-semibold text-slate-600">Cargar desde producto:</label>
+      <select id="sim-prod" onchange="cargarSimProducto()" class="select select-bordered select-xs bg-white font-semibold">
+        {% for f in filas %}
+        <option value="{{ f.codigo }}">{{ f.codigo }} · {{ f.nombre }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+    <div>
+      <label class="block text-[11px] text-slate-500 mb-1">Costos Fijos Mensuales (S/)</label>
+      <input type="number" step="10" min="0" id="sim-cf" value="{{ '%.2f'|format(equilibrio.costos_fijos if equilibrio.costos_fijos > 0 else 6000) }}" oninput="recalcularSimEq()" class="input input-bordered input-xs w-full bg-white font-semibold" />
+    </div>
+    <div>
+      <label class="block text-[11px] text-slate-500 mb-1">Costo Variable Unit. s/IGV (S/)</label>
+      <input type="number" step="0.05" min="0" id="sim-cv" value="1.20" oninput="recalcularSimEq()" class="input input-bordered input-xs w-full bg-white font-semibold" />
+    </div>
+    <div>
+      <label class="block text-[11px] text-slate-500 mb-1">Precio Venta c/IGV (S/)</label>
+      <input type="number" step="0.10" min="0" id="sim-pv" value="7.00" oninput="recalcularSimEq()" class="input input-bordered input-xs w-full bg-white font-semibold" />
+    </div>
+    <div>
+      <label class="block text-[11px] text-slate-500 mb-1">Volumen Proyectado (und/mes)</label>
+      <input type="number" step="10" min="1" id="sim-vol" value="800" oninput="recalcularSimEq()" class="input input-bordered input-xs w-full bg-white font-semibold" />
+    </div>
+    <div>
+      <label class="block text-[11px] text-slate-500 mb-1">Margen Neto Objetivo (%)</label>
+      <input type="number" step="1" min="0" max="90" id="sim-obj" value="35" oninput="recalcularSimEq()" class="input input-bordered input-xs w-full bg-white font-semibold" />
+    </div>
+  </div>
+
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+    <div class="bg-white border border-slate-200 rounded-xl p-3">
+      <div class="text-[10px] text-slate-500 uppercase font-semibold">Margen Contribución (MCu)</div>
+      <div id="sim-out-mc" class="text-base font-bold text-emerald-700 tabular-nums mt-0.5">S/ 0.00</div>
+      <div id="sim-out-mc-pct" class="text-[11px] text-slate-500">0.0% sobre venta neta</div>
+    </div>
+    <div class="bg-white border border-sky-200 rounded-xl p-3">
+      <div class="text-[10px] text-sky-700 uppercase font-semibold">Venta de Equilibrio</div>
+      <div id="sim-out-pe-und" class="text-base font-bold text-slate-900 tabular-nums mt-0.5">0 und/mes</div>
+      <div id="sim-out-pe-sol" class="text-[11px] text-slate-500">S/ 0.00 c/IGV (0 und/día)</div>
+    </div>
+    <div class="bg-white border border-amber-200 rounded-xl p-3">
+      <div class="text-[10px] text-amber-800 uppercase font-semibold">Precio Equilibrio (al Volumen)</div>
+      <div id="sim-out-p-eq" class="text-base font-bold text-amber-700 tabular-nums mt-0.5">S/ 0.00 c/IGV</div>
+      <div id="sim-out-p-sug" class="text-[11px] text-slate-500">Sugerido obj.: S/ 0.00 c/IGV</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3">
+      <div class="text-[10px] text-slate-500 uppercase font-semibold">Resultado Operativo Mes</div>
+      <div id="sim-out-util" class="text-base font-bold text-slate-900 tabular-nums mt-0.5">S/ 0.00</div>
+      <div id="sim-out-estado" class="text-[11px] text-slate-500">Antes de Impuesto Renta</div>
+    </div>
+  </div>
+</section>
+
 <!-- 6. HISTÓRICO EVOLUTIVO MENSUAL -->
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2">
   <div class="flex items-center justify-between">
@@ -364,5 +492,58 @@
     });
   }
 })();
+
+const SIM_FILAS = {{ filas|tojson }};
+
+function cargarSimProducto() {
+  const cod = document.getElementById('sim-prod').value;
+  const f = SIM_FILAS.find(x => x.codigo === cod);
+  if (!f) return;
+  if (f.costo_variable_unit > 0) document.getElementById('sim-cv').value = Number(f.costo_variable_unit).toFixed(2);
+  if (f.precio_bruto_unit > 0) document.getElementById('sim-pv').value = Number(f.precio_bruto_unit).toFixed(2);
+  if (f.unidades_vendidas > 0) document.getElementById('sim-vol').value = f.unidades_vendidas;
+  document.getElementById('sim-obj').value = Number(f.margen_objetivo_pct || 35).toFixed(0);
+  recalcularSimEq();
+}
+
+function recalcularSimEq() {
+  const cf = Math.max(0, parseFloat(document.getElementById('sim-cf').value || '0'));
+  const cv = Math.max(0, parseFloat(document.getElementById('sim-cv').value || '0'));
+  const pvBruto = Math.max(0, parseFloat(document.getElementById('sim-pv').value || '0'));
+  const vol = Math.max(1, parseInt(document.getElementById('sim-vol').value || '1', 10));
+  const objPct = Math.min(90, Math.max(0, parseFloat(document.getElementById('sim-obj').value || '35')));
+
+  const pvNeto = pvBruto / 1.18;
+  const mcu = pvNeto - cv;
+  const mcPct = pvNeto > 0 ? (mcu / pvNeto) * 100 : 0;
+
+  const peUnd = (cf > 0 && mcu > 0) ? Math.ceil(cf / mcu) : 0;
+  const peDia = Math.ceil(peUnd / 26);
+  const peNeto = (cf > 0 && mcu > 0 && pvNeto > 0) ? cf / (mcu / pvNeto) : 0;
+  const peIgv = peNeto * 1.18;
+
+  const pEqNeto = cv + (cf / vol);
+  const pEqIgv = pEqNeto * 1.18;
+  const pSugIgv = (objPct < 95) ? (pEqNeto / (1 - objPct / 100)) * 1.18 : 0;
+  const utilMes = (mcu * vol) - cf;
+
+  const mcEl = document.getElementById('sim-out-mc');
+  mcEl.textContent = `S/ ${mcu.toFixed(2)}`;
+  mcEl.className = `text-base font-bold tabular-nums mt-0.5 ${mcu > 0 ? 'text-emerald-700' : 'text-red-600'}`;
+  document.getElementById('sim-out-mc-pct').textContent = `${mcPct.toFixed(1)}% sobre venta neta (s/IGV S/ ${pvNeto.toFixed(2)})`;
+
+  document.getElementById('sim-out-pe-und').textContent = mcu > 0 ? `${peUnd.toLocaleString('es-PE')} und/mes` : 'Precio <= Costo Var.';
+  document.getElementById('sim-out-pe-sol').textContent = `S/ ${peIgv.toLocaleString('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2})} c/IGV (~${peDia} und/día)`;
+
+  document.getElementById('sim-out-p-eq').textContent = `S/ ${pEqIgv.toFixed(2)} c/IGV`;
+  document.getElementById('sim-out-p-sug').textContent = `s/IGV S/ ${pEqNeto.toFixed(2)} · Sug. ${objPct.toFixed(0)}%: S/ ${pSugIgv.toFixed(2)}`;
+
+  const uEl = document.getElementById('sim-out-util');
+  uEl.textContent = `S/ ${utilMes.toLocaleString('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+  uEl.className = `text-base font-bold tabular-nums mt-0.5 ${utilMes >= 0 ? 'text-emerald-700' : 'text-red-600'}`;
+  document.getElementById('sim-out-estado').textContent = utilMes >= 0 ? 'Por encima del punto de equilibrio' : 'Por debajo del equilibrio (pérdida)';
+}
+
+cargarSimProducto();
 </script>
 {% endblock %}

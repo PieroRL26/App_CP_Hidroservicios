@@ -1786,8 +1786,10 @@ def compute_kpis(conn, d1: str, d2: str) -> Dict[str, Any]:
         "costo": r2(mt["c"]), "costo_litro": round(mt["c"] / lot["env"], 4) if lot["env"] else 0,
         "uv": horas_eq("%UV%", "%tubo%"), "ro": horas_eq("%smosis%", "%membrana%"),
     }
+    eq_calc = _calcular_rentabilidad_rango(conn, d1, d2)["equilibrio"]
     return {"d1": d1, "d2": d2, "dias_habiles": dh, "produccion": produccion, "serie_prod": serie_prod,
-            "calidad": calidad, "ventas": ventas, "serie_ventas": serie_ventas, "mantenimiento": mantenimiento}
+            "calidad": calidad, "ventas": ventas, "serie_ventas": serie_ventas,
+            "mantenimiento": mantenimiento, "equilibrio": eq_calc}
 
 
 def alertas_sistema(conn) -> List[Dict[str, str]]:
@@ -1846,6 +1848,28 @@ def alertas_sistema(conn) -> List[Dict[str, str]]:
             "texto": f"{cxc['c']} comprobante(s) por cobrar (Saldo: S/ {float(cxc['saldo']):,.2f}).",
             "url": "/ventas", "accion": "Gestionar Cobros",
         })
+    try:
+        if conn.execute("SELECT COUNT(*) FROM ventas").fetchone()[0] > 0:
+            per_ult = periodos_activos(conn)[-1]
+            d1_eq, d2_eq = rango_periodo(per_ult)
+            eq_data = _calcular_rentabilidad_rango(conn, d1_eq, d2_eq)
+            bajo_eq = [
+                f for f in eq_data["filas"]
+                if f["unidades_vendidas"] > 0 and f["precio_equilibrio_igv"] > 0
+                and f["precio_bruto_unit"] < f["precio_equilibrio_igv"] - 0.01
+            ]
+            if bajo_eq:
+                peor = min(bajo_eq, key=lambda x: x["brecha_precio_igv"])
+                al.append({
+                    "nivel": "ambar", "modulo": "Rentabilidad", "icono": "📉",
+                    "texto": (
+                        f"{len(bajo_eq)} producto(s) por debajo de su precio de equilibrio en {per_ult[:4]}-{per_ult[4:]} "
+                        f"(ej. {peor['codigo']}: S/ {peor['precio_bruto_unit']:.2f} vs S/ {peor['precio_equilibrio_igv']:.2f} c/IGV)."
+                    ),
+                    "url": f"/rentabilidad?periodo={per_ult}", "accion": "Revisar Precios",
+                })
+    except Exception:
+        pass
     al.sort(key=lambda x: 0 if x["nivel"] == "rojo" else 1)
     return al
 
@@ -2692,12 +2716,29 @@ def _calcular_rentabilidad_rango(conn, d1: str, d2: str) -> Dict[str, Any]:
         margen_neto_pct = ((margen_neto_unit / precio_neto_unit) * 100.0) if precio_neto_unit > 0 else 0.0
         utilidad_total = margen_neto_unit * u_vend
 
-        precio_sugerido_igv = 0.0
-        if costo_total_unit > 0 and margen_obj < 95:
-            precio_sugerido_igv = r2((costo_total_unit / (1.0 - margen_obj / 100.0)) * (1 + IGV_RATE))
+        costo_variable_unit = round(costo_mat_unit + extra_venta, 4)
+        margen_contribucion_unit = r2(precio_neto_unit - costo_variable_unit)
+        margen_contribucion_pct = r2((margen_contribucion_unit / precio_neto_unit) * 100.0) if precio_neto_unit > 0 else 0.0
+        costos_fijos_asig = r2(cif_asignado + opex_asignado)
+        punto_equilibrio_und = (
+            math.ceil(costos_fijos_asig / margen_contribucion_unit)
+            if (costos_fijos_asig > 0 and margen_contribucion_unit > 0) else 0
+        )
+        venta_equilibrio_neta = (
+            r2(costos_fijos_asig / (margen_contribucion_unit / precio_neto_unit))
+            if (costos_fijos_asig > 0 and margen_contribucion_unit > 0 and precio_neto_unit > 0) else 0.0
+        )
+        venta_equilibrio_igv = r2(venta_equilibrio_neta * (1 + IGV_RATE))
+        precio_equilibrio_neto = (
+            round(costo_variable_unit + (costos_fijos_asig / u_vend), 4)
+            if u_vend > 0 else round(costo_total_unit, 4)
+        )
+        precio_equilibrio_igv = r2(precio_equilibrio_neto * (1 + IGV_RATE))
+        brecha_precio_igv = r2(precio_bruto_unit - precio_equilibrio_igv) if precio_equilibrio_igv > 0 else 0.0
 
-        costos_fijos_asig = cif_asignado + opex_asignado
-        punto_equilibrio_und = math.ceil(costos_fijos_asig / margen_bruto_unit) if (costos_fijos_asig > 0 and margen_bruto_unit > 0) else 0
+        precio_sugerido_igv = 0.0
+        if precio_equilibrio_neto > 0 and margen_obj < 95:
+            precio_sugerido_igv = r2((precio_equilibrio_neto / (1.0 - margen_obj / 100.0)) * (1 + IGV_RATE))
 
         if fuente_mat == "SIN_DATOS" and costo_total_unit == 0:
             fuente = "SIN_DATOS"
@@ -2748,7 +2789,16 @@ def _calcular_rentabilidad_rango(conn, d1: str, d2: str) -> Dict[str, Any]:
             "margen_neto_pct": r2(margen_neto_pct),
             "utilidad_total": r2(utilidad_total),
             "precio_sugerido_igv": precio_sugerido_igv,
+            "costo_variable_unit": costo_variable_unit,
+            "margen_contribucion_unit": margen_contribucion_unit,
+            "margen_contribucion_pct": margen_contribucion_pct,
+            "costos_fijos_asig": costos_fijos_asig,
             "punto_equilibrio_und": punto_equilibrio_und,
+            "venta_equilibrio_neta": venta_equilibrio_neta,
+            "venta_equilibrio_igv": venta_equilibrio_igv,
+            "precio_equilibrio_neto": precio_equilibrio_neto,
+            "precio_equilibrio_igv": precio_equilibrio_igv,
+            "brecha_precio_igv": brecha_precio_igv,
             "cif_asignado": r2(cif_asignado),
             "opex_asignado": r2(opex_asignado),
             "fuente_mat": fuente_mat,
@@ -2757,10 +2807,66 @@ def _calcular_rentabilidad_rango(conn, d1: str, d2: str) -> Dict[str, Any]:
             "bom_detalle": bom_detalle,
         })
 
+    costos_fijos_totales = r2(total_cif + total_opex)
+    costos_variables_totales = r2(sum(f["costo_variable_unit"] * f["unidades_vendidas"] for f in filas))
+    ing_netos_tot = r2(sum(f["ingresos_netos"] for f in filas))
+    ing_brutos_tot = r2(sum(f["ingresos_brutos"] for f in filas))
+    mc_total = r2(ing_netos_tot - costos_variables_totales)
+
+    if ing_netos_tot > 0 and mc_total > 0:
+        mc_ratio = mc_total / ing_netos_tot
+        mc_fuente = "REAL_MEZCLA"
+    else:
+        ratios_validos = [
+            f["margen_contribucion_pct"] / 100.0
+            for f in filas
+            if f["precio_neto_unit"] > 0 and f["margen_contribucion_unit"] > 0
+        ]
+        if ratios_validos:
+            mc_ratio = sum(ratios_validos) / len(ratios_validos)
+            mc_fuente = "ESTIMADO_TARIFARIO"
+        else:
+            mc_ratio = 0.0
+            mc_fuente = "SIN_DATOS"
+
+    v_eq_neta = r2(costos_fijos_totales / mc_ratio) if (costos_fijos_totales > 0 and mc_ratio > 0) else 0.0
+    v_eq_igv = r2(v_eq_neta * (1 + IGV_RATE))
+    avance_pct = r2((ing_netos_tot / v_eq_neta) * 100.0) if v_eq_neta > 0 else 0.0
+    falta_neta = r2(max(0.0, v_eq_neta - ing_netos_tot))
+    falta_igv = r2(max(0.0, v_eq_igv - ing_brutos_tot))
+    excedente_neto = r2(max(0.0, ing_netos_tot - v_eq_neta)) if v_eq_neta > 0 else 0.0
+
+    if v_eq_neta > 0 and ing_netos_tot >= v_eq_neta:
+        eq_estado = "SUPERADO"
+    elif v_eq_neta > 0 and ing_netos_tot > 0:
+        eq_estado = "EN_CAMINO"
+    elif v_eq_neta > 0:
+        eq_estado = "PENDIENTE"
+    else:
+        eq_estado = "SIN_DATOS"
+
+    equilibrio = {
+        "costos_fijos": costos_fijos_totales,
+        "costos_variables": costos_variables_totales,
+        "ingresos_netos": ing_netos_tot,
+        "ingresos_brutos": ing_brutos_tot,
+        "margen_contribucion_total": mc_total,
+        "mc_ponderado_pct": r2(mc_ratio * 100.0),
+        "mc_fuente": mc_fuente,
+        "venta_equilibrio_neta": v_eq_neta,
+        "venta_equilibrio_igv": v_eq_igv,
+        "avance_pct": avance_pct,
+        "falta_vender_neta": falta_neta,
+        "falta_vender_igv": falta_igv,
+        "excedente_neto": excedente_neto,
+        "estado": eq_estado,
+    }
+
     return {
         "d1": d1, "d2": d2,
         "total_cif": total_cif, "total_opex": total_opex,
         "cogs_compras": r2(g["COGS"]), "depreciacion": r2(depr),
+        "equilibrio": equilibrio,
         "filas": filas,
     }
 
@@ -2885,6 +2991,7 @@ def analisis_rentabilidad_productos(
         "sel_periodo": sel_periodo,
         "sel_producto": sel_prod,
         "filas": calc["filas"],
+        "equilibrio": calc["equilibrio"],
         "historial": list(reversed(hist_all)),
         "chart_evolucion": chart_evolucion,
         "resumen": {
@@ -2896,6 +3003,7 @@ def analisis_rentabilidad_productos(
             "total_opex": calc["total_opex"],
             "cogs_compras": calc["cogs_compras"],
             "depreciacion": calc["depreciacion"],
+            "equilibrio": calc["equilibrio"],
             "top_prod": top_prod,
             "low_prod": low_prod,
             "productos_con_costo": len(con_costo),
