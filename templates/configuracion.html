@@ -37,9 +37,9 @@
 </section>
 
 <!-- 2. USUARIOS Y ROLES -->
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
   <h3 class="text-sm font-bold text-slate-900">2. Usuarios y Roles (Admin, Operador, Ventas)</h3>
-  <form method="post" action="/configuracion/usuario" class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+  <form method="post" action="/configuracion/usuario" class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
     <input type="text" name="usuario" placeholder="Usuario" required class="input input-bordered input-xs bg-white" />
     <input type="text" name="nombre" placeholder="Nombre completo" required class="sm:col-span-2 input input-bordered input-xs bg-white" />
     <select name="rol" class="select select-bordered select-xs bg-white">{% for r in ROLES %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select>
@@ -54,10 +54,14 @@
         <td class="font-mono font-bold">{{ u.usuario }}</td><td>{{ u.nombre }}</td>
         <td><span class="pill pill-sky">{{ u.rol }}</span></td>
         <td><span class="pill {{ 'pill-green' if u.activo else 'pill-slate' }}">{{ 'Activo' if u.activo else 'Inactivo' }}</span></td>
-        <td>
-          {% if u.usuario != 'admin' %}
+        <td class="whitespace-nowrap space-x-1">
+          <button type="button" onclick="abrirCambiarClave({{ u.id }}, '{{ u.usuario }}')" class="btn btn-xs btn-ghost border border-slate-200" title="Cambiar contraseña (solo ADMIN)">🔑 Clave</button>
+          {% if u.usuario != 'admin' and u.id != user.id %}
           <form method="post" action="/configuracion/usuario/{{ u.id }}/toggle" class="inline">
             <button type="submit" class="btn btn-xs btn-ghost">{{ 'Desactivar' if u.activo else 'Activar' }}</button>
+          </form>
+          <form method="post" action="/configuracion/usuario/{{ u.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar permanentemente al usuario {{ u.usuario }}?')">
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Eliminar usuario (solo ADMIN)">🗑️ Eliminar</button>
           </form>
           {% endif %}
         </td>
@@ -66,6 +70,27 @@
     </tbody>
   </table>
 </section>
+
+<!-- Modal Cambiar Contraseña (solo ADMIN) -->
+<dialog id="modal-pass-usuario" class="modal">
+  <div class="modal-box max-w-sm bg-white">
+    <h3 class="font-bold text-sm text-slate-900 mb-2">🔑 Cambiar Contraseña · <span id="pw-user-lbl" class="font-mono text-sky-700"></span></h3>
+    <form id="pw-form" method="post" class="space-y-3 text-xs">
+      <div>
+        <label class="text-[11px] text-slate-500">Nueva contraseña (mínimo 4 caracteres)</label>
+        <input type="password" name="new_password" id="pw-new" minlength="4" required class="input input-bordered input-sm w-full bg-white" />
+      </div>
+      <div>
+        <label class="text-[11px] text-slate-500">Confirmar nueva contraseña</label>
+        <input type="password" name="confirm_password" id="pw-conf" minlength="4" required class="input input-bordered input-sm w-full bg-white" />
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-pass-usuario')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Contraseña</button>
+      </div>
+    </form>
+  </div>
+</dialog>
 
 <!-- 3. LOG DE AUDITORÍA -->
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
@@ -112,4 +137,16 @@
     </tbody>
   </table>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function abrirCambiarClave(uid, usuario) {
+  document.getElementById('pw-form').action = `/configuracion/usuario/${uid}/password`;
+  document.getElementById('pw-user-lbl').textContent = usuario;
+  document.getElementById('pw-new').value = '';
+  document.getElementById('pw-conf').value = '';
+  openModal('modal-pass-usuario');
+}
+</script>
 {% endblock %}

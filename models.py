@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.7.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 UMBRAL_BANCARIZACION_PEN = 2000.0     # Ley 28194 (modif. DL 1529): desde S/ 2,000

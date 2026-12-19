@@ -1270,6 +1270,76 @@ def test_v26_venta_y_precio_equilibrio(seeded_env):
         assert "Venta de Equilibrio Global Multi-Producto" in r_rent.text
 
 
+def test_v27_admin_cambiar_clave_y_eliminar_usuario(seeded_env):
+    import app as erp_app
+
+    with TestClient(erp_app.app) as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '1')")
+            op_id = conn.execute("SELECT id FROM usuarios WHERE usuario='operador'").fetchone()[0]
+            adm_id = conn.execute("SELECT id FROM usuarios WHERE usuario='admin'").fetchone()[0]
+
+        # 1) OPERADOR y VENTAS NO pueden cambiar contraseña ni eliminar usuarios (403)
+        assert client.post("/login", data={"usuario": "operador", "password": "operador123"}, follow_redirects=False).status_code == 303
+        assert client.post(
+            f"/configuracion/usuario/{op_id}/password",
+            data={"new_password": "hack123", "confirm_password": "hack123"},
+            follow_redirects=False,
+        ).status_code == 403
+        assert client.post(f"/configuracion/usuario/{op_id}/eliminar", follow_redirects=False).status_code == 403
+
+        assert client.post("/login", data={"usuario": "ventas", "password": "ventas123"}, follow_redirects=False).status_code == 303
+        assert client.post(
+            f"/configuracion/usuario/{op_id}/password",
+            data={"new_password": "hack123", "confirm_password": "hack123"},
+            follow_redirects=False,
+        ).status_code == 403
+        assert client.post(f"/configuracion/usuario/{op_id}/eliminar", follow_redirects=False).status_code == 403
+
+        # 2) ADMIN sí puede cambiar contraseña (ej. a operador y a admin) y verificar login con nueva clave
+        assert client.post("/login", data={"usuario": "admin", "password": "admin123"}, follow_redirects=False).status_code == 303
+        r_pw = client.post(
+            f"/configuracion/usuario/{op_id}/password",
+            data={"new_password": "nuevaClave99", "confirm_password": "nuevaClave99"},
+            follow_redirects=False,
+        )
+        assert r_pw.status_code == 303
+        assert "Contrase%C3%B1a+actualizada" in r_pw.headers["location"]
+
+        # Clave que no coincide o muy corta es rechazada
+        r_bad = client.post(
+            f"/configuracion/usuario/{op_id}/password",
+            data={"new_password": "abc1", "confirm_password": "otra"},
+            follow_redirects=False,
+        )
+        assert r_bad.status_code == 303 and "err=" in r_bad.headers["location"]
+
+        # Operador entra con su nueva clave
+        client.post("/login", data={"usuario": "operador", "password": "nuevaClave99"}, follow_redirects=False)
+        assert client.get("/produccion").status_code == 200
+
+        # 3) ADMIN crea un usuario temporal y luego lo elimina; no puede eliminar a 'admin' ni a sí mismo
+        client.post("/login", data={"usuario": "admin", "password": "admin123"}, follow_redirects=False)
+        assert client.post("/configuracion/usuario", data={
+            "usuario": "temp_user", "nombre": "Temporal", "rol": "VENTAS", "password": "temp123",
+        }, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            temp_id = conn.execute("SELECT id FROM usuarios WHERE usuario='temp_user'").fetchone()[0]
+
+        # Protege admin principal y auto-eliminación
+        r_del_adm = client.post(f"/configuracion/usuario/{adm_id}/eliminar", follow_redirects=False)
+        assert r_del_adm.status_code == 303 and "err=" in r_del_adm.headers["location"]
+
+        # Elimina usuario temporal
+        r_del_tmp = client.post(f"/configuracion/usuario/{temp_id}/eliminar", follow_redirects=False)
+        assert r_del_tmp.status_code == 303 and "msg=" in r_del_tmp.headers["location"]
+
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT id FROM usuarios WHERE id=?", (temp_id,)).fetchone() is None
+            assert conn.execute("SELECT id FROM usuarios WHERE id=?", (adm_id,)).fetchone() is not None
+
+
+
 
 
 

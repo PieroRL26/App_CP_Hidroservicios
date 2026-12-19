@@ -140,16 +140,69 @@ def post_crear_usuario(
 def post_toggle_usuario(request: Request, uid: int):
     with db_session() as conn:
         user = require_module(request, conn, "configuracion")
-        row = conn.execute("SELECT usuario, activo FROM usuarios WHERE id=?", (uid,)).fetchone()
+        if (user.get("rol") or "").upper() != "ADMIN":
+            raise HTTPException(status_code=403, detail="Solo un Administrador puede modificar usuarios.")
+        row = conn.execute("SELECT id, usuario, activo FROM usuarios WHERE id=?", (uid,)).fetchone()
         if not row:
             return redir("/configuracion", err="Usuario no encontrado.")
         if row["usuario"] == "admin":
             return redir("/configuracion", err="No se puede desactivar el usuario admin principal.")
+        if row["id"] == user.get("id"):
+            return redir("/configuracion", err="No puedes desactivar tu propio usuario mientras estás conectado.")
         nuevo = 0 if row["activo"] else 1
         conn.execute("UPDATE usuarios SET activo=? WHERE id=?", (nuevo, uid))
         security.log_audit(conn, user, "configuracion", "EDITAR", "usuario", uid,
                            f"{'Activó' if nuevo else 'Desactivó'} usuario {row['usuario']}")
     return redir("/configuracion", msg="Estado de usuario actualizado.")
+
+
+@router.post("/configuracion/usuario/{uid}/password")
+def post_cambiar_password_usuario(
+    request: Request,
+    uid: int,
+    new_password: str = Form(...),
+    confirm_password: str = Form(""),
+):
+    if len(new_password) < 4:
+        return redir("/configuracion", err="La nueva contraseña debe tener al menos 4 caracteres.")
+    if confirm_password and new_password != confirm_password:
+        return redir("/configuracion", err="Las contraseñas no coinciden.")
+    with db_session() as conn:
+        user = require_module(request, conn, "configuracion")
+        if (user.get("rol") or "").upper() != "ADMIN":
+            raise HTTPException(status_code=403, detail="Solo un Administrador puede cambiar contraseñas.")
+        row = conn.execute("SELECT id, usuario FROM usuarios WHERE id=?", (uid,)).fetchone()
+        if not row:
+            return redir("/configuracion", err="Usuario no encontrado.")
+        conn.execute("UPDATE usuarios SET hash=? WHERE id=?", (security.hash_password(new_password), uid))
+        security.log_audit(conn, user, "configuracion", "EDITAR", "usuario", uid,
+                           f"Cambió la contraseña del usuario {row['usuario']}")
+    return redir("/configuracion", msg=f"Contraseña actualizada para el usuario {row['usuario']}.")
+
+
+@router.post("/configuracion/usuario/{uid}/eliminar")
+def post_eliminar_usuario(request: Request, uid: int):
+    with db_session() as conn:
+        user = require_module(request, conn, "configuracion")
+        if (user.get("rol") or "").upper() != "ADMIN":
+            raise HTTPException(status_code=403, detail="Solo un Administrador puede eliminar usuarios.")
+        row = conn.execute("SELECT id, usuario, rol, activo FROM usuarios WHERE id=?", (uid,)).fetchone()
+        if not row:
+            return redir("/configuracion", err="Usuario no encontrado.")
+        if row["usuario"] == "admin":
+            return redir("/configuracion", err="No se puede eliminar el usuario admin principal.")
+        if row["id"] == user.get("id"):
+            return redir("/configuracion", err="No puedes eliminar tu propio usuario mientras estás conectado.")
+        if row["rol"] == "ADMIN" and row["activo"]:
+            otros_admin = conn.execute(
+                "SELECT COUNT(*) FROM usuarios WHERE rol='ADMIN' AND activo=1 AND id != ?", (uid,)
+            ).fetchone()[0]
+            if otros_admin == 0:
+                return redir("/configuracion", err="Debe quedar al menos un administrador activo en el sistema.")
+        conn.execute("DELETE FROM usuarios WHERE id=?", (uid,))
+        security.log_audit(conn, user, "configuracion", "ELIMINAR", "usuario", uid,
+                           f"Eliminó usuario {row['usuario']} ({row['rol']})")
+    return redir("/configuracion", msg=f"Usuario {row['usuario']} eliminado correctamente.")
 
 
 @router.post("/configuracion/backup/crear")
