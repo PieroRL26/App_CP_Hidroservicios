@@ -1,5 +1,35 @@
 {% extends "base.html" %}
 {% block content %}
+<style>
+@media print {
+  .print-card, .print-card * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .doc-header {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 2px solid #0f172a !important;
+  }
+  .doc-header *, .doc-header-title, .doc-header-meta, .doc-header-sub {
+    color: #000000 !important;
+    opacity: 1 !important;
+  }
+  .doc-code-box {
+    background: #f8fafc !important;
+    color: #000000 !important;
+    border: 1.5px solid #0f172a !important;
+  }
+  .print-card .text-slate-500,
+  .print-card .text-slate-600,
+  .print-card .text-amber-700,
+  .print-card .text-amber-800,
+  .print-card .text-amber-900 {
+    color: #111827 !important;
+    opacity: 1 !important;
+  }
+}
+</style>
 <div class="{{ 'max-w-xs' if cfg.doc_formato == 'TICKET80' else 'max-w-3xl' }} mx-auto space-y-4">
   <div class="no-print flex flex-wrap justify-between items-center gap-2">
     <a href="/comprobantes" class="btn btn-ghost btn-sm text-sky-700">← Volver al Emisor</a>
@@ -11,25 +41,25 @@
 
   <div class="print-card bg-white text-slate-900 rounded-2xl p-6 border border-slate-300 shadow-lg space-y-4 text-xs">
     <!-- Cabecera editable -->
-    <div class="rounded-xl p-4 text-white flex flex-wrap justify-between items-start gap-3" style="background-color: {{ cfg.doc_color or '#0f2942' }};">
+    <div class="doc-header rounded-xl p-4 text-white flex flex-wrap justify-between items-start gap-3" style="background-color: {{ cfg.doc_color or '#0f2942' }};">
       <div>
-        <div class="text-lg font-black">{{ cfg.nombre_comercial }}</div>
-        <div class="text-[11px] opacity-90">{{ cfg.razon_social }} · RUC {{ cfg.ruc }}</div>
-        <div class="text-[11px] opacity-80">{{ cfg.direccion }}</div>
-        {% if cfg.doc_subtitulo %}<div class="text-[11px] mt-1 font-medium opacity-90">{{ cfg.doc_subtitulo }}</div>{% endif %}
+        <div class="doc-header-title text-lg font-black text-white">{{ cfg.nombre_comercial }}</div>
+        <div class="doc-header-meta text-[11px] font-medium text-white">{{ cfg.razon_social }} · RUC {{ cfg.ruc }}</div>
+        <div class="doc-header-meta text-[11px] text-white">{{ cfg.direccion }}</div>
+        {% if cfg.doc_subtitulo %}<div class="doc-header-sub text-[11px] mt-1 font-medium text-white">{{ cfg.doc_subtitulo }}</div>{% endif %}
       </div>
-      <div class="bg-white text-slate-900 rounded-lg px-3 py-2 text-center border">
-        <div class="text-[10px] font-bold uppercase text-slate-500">{{ tipo_vista }}</div>
-        <div class="text-sm font-black font-mono">{{ doc.codigo }}</div>
-        <div class="text-[10px] text-slate-500">{{ doc.fecha }}</div>
+      <div class="doc-code-box bg-white text-slate-900 rounded-lg px-3 py-2 text-center border border-slate-300">
+        <div class="text-[10px] font-bold uppercase text-slate-700">{{ tipo_vista }}</div>
+        <div class="text-sm font-black font-mono text-slate-900">{{ doc.codigo }}</div>
+        <div class="text-[10px] text-slate-700">{{ doc.fecha }}</div>
       </div>
     </div>
 
     <!-- Datos del cliente -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
       <div><strong>Cliente:</strong> {{ doc.cliente }}</div>
-      <div><strong>Documento:</strong> {{ 'RUC' if doc.doc_tipo == '6' else 'DNI' }} {{ doc.doc_num or '-' }}</div>
-      <div><strong>Dirección:</strong> {{ doc.direccion or '-' }} ({{ doc.zona }})</div>
+      <div><strong>Documento:</strong> {% if doc.doc_num %}{{ 'RUC' if doc.doc_tipo == '6' else 'DNI' }} {{ doc.doc_num }}{% else %}-{% endif %}</div>
+      <div><strong>Entrega:</strong> {% if doc.es_recojo_planta %}Recojo en planta{% else %}{{ doc.direccion or '-' }} ({{ doc.zona }}){% endif %}</div>
       <div><strong>Teléfono:</strong> {{ doc.telefono or '-' }}</div>
     </div>
 
@@ -65,7 +95,7 @@
         <tr class="bg-amber-50/70 border-t border-amber-200">
           <td class="font-bold tabular-nums text-amber-800">{{ b.cantidad }}</td>
           <td>
-            <div class="font-bold text-amber-900">🎁 {{ b.nombre_prod }} — BONIFICACIÓN COMERCIAL</div>
+            <div class="font-bold text-amber-900">{{ b.nombre_prod }} — BONIFICACIÓN COMERCIAL</div>
             <div class="text-[10px] text-amber-800">{{ b.detalle_origen }} · Tributo {{ b.codigo_tributo }} ({{ b.nombre_tributo }})</div>
           </td>
           <td class="text-[10px] font-semibold text-amber-800">Cód. {{ b.tipo_afectacion_igv }} · Op. Gratuita</td>

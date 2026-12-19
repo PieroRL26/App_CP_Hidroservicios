@@ -15,7 +15,13 @@ from fastapi.templating import Jinja2Templates
 import security
 from database import get_config
 from models import APP_VERSION, TURNOS, ZONAS
-from services import alertas_sistema, obtener_catalogo, productos_map
+from services import (
+    alertas_sistema,
+    minimos_por_producto,
+    obtener_catalogo,
+    productos_map,
+    zonas_entrega_listado,
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -81,6 +87,11 @@ def base_ctx(request: Request, nav: str, title: str, conn, user: Optional[Dict[s
     cfg = get_config(conn)
     alertas = alertas_sistema(conn)
     u = user or get_current_user(request, conn) or {"usuario": "invitado", "nombre": "Invitado", "rol": "VENTAS"}
+    zonas_ent = zonas_entrega_listado(conn, solo_activos=True)
+    zonas_cat: list[str] = []
+    for z in [x["distrito"] for x in zonas_ent] + obtener_catalogo(conn, "ZONA", ZONAS):
+        if z and z not in zonas_cat:
+            zonas_cat.append(z)
     return {
         "request": request,
         "nav": nav,
@@ -95,7 +106,9 @@ def base_ctx(request: Request, nav: str, title: str, conn, user: Optional[Dict[s
         "err": request.query_params.get("err", ""),
         "PRODUCTOS": productos_map(conn),
         "PRODUCTOS_ACTIVOS": productos_map(conn, solo_activos=True),
-        "ZONAS": obtener_catalogo(conn, "ZONA", ZONAS),
+        "ZONAS": zonas_cat,
+        "ZONAS_ENTREGA": zonas_ent,
+        "MINIMOS_PRODUCTO": minimos_por_producto(conn),
         "TURNOS": obtener_catalogo(conn, "TURNO", TURNOS),
         "TIPOS_INSUMO": obtener_catalogo(conn, "TIPO_INSUMO", ["ENVASE", "QUIMICO", "REPUESTO", "MERCADERIA"]),
         "UNIDADES_INSUMO": obtener_catalogo(conn, "UNIDAD_INSUMO", ["und", "L", "gal", "kg", "m"]),

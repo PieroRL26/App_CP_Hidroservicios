@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "2.7.0"
+APP_VERSION = "2.8.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 UMBRAL_BANCARIZACION_PEN = 2000.0     # Ley 28194 (modif. DL 1529): desde S/ 2,000
@@ -32,7 +32,22 @@ UMBRAL_BOLETA_DNI = 700.0             # Boletas > S/ 700 deben identificar al ad
 LIMITE_BOLETAS_RUS_PCT = 0.06         # Art. 37 LIR: gastos con boletas RUS hasta 6% de compras con factura
 LIMITE_BOLETAS_RUS_UIT = 200
 
-ZONAS = ["Ancón Centro", "Santa Rosa", "Puente Piedra", "Los Olivos", "Ventanilla", "Playa Hermosa", "General"]
+# Reglas de pedido mínimo por distrito / sector (fuente inicial editable desde Productos)
+ZONAS_ENTREGA_DEFAULT: List[Tuple[int, str, str, float, float, float]] = [
+    # orden, zona, distrito, minimo_ruta, minimo_inmediato, recargo_movilidad
+    (1, "Zona 1 (Local)", "Ancón", 30.00, 55.00, 0.00),
+    (2, "Zona 1 (Local)", "Villas de Ancón", 30.00, 55.00, 0.00),
+    (3, "Zona 2 (Cercana)", "Playa Hermosa", 40.00, 75.00, 0.00),
+    (4, "Zona 2 (Cercana)", "Santa Rosa", 40.00, 75.00, 0.00),
+    (5, "Zona 3 (Intermedia)", "Pachacútec", 75.00, 150.00, 0.00),
+    (6, "Zona 3 (Intermedia)", "Mi Perú", 75.00, 150.00, 0.00),
+    (7, "Zona 3 (Intermedia)", "Puente Piedra", 75.00, 150.00, 0.00),
+    (8, "Zona 3 (Intermedia)", "Ventanilla", 75.00, 150.00, 0.00),
+    (9, "Zona 4A (Lejana)", "Carabayllo", 115.00, 220.00, 0.00),
+    (10, "Zona 4B (Lima Norte)", "Los Olivos, Comas, otros", 150.00, 300.00, 0.00),
+]
+
+ZONAS = [d for _, _, d, _, _, _ in ZONAS_ENTREGA_DEFAULT] + ["General"]
 TURNOS = ["Mañana", "Tarde", "Noche"]
 MEDIOS_PAGO_VENTA = ["EFECTIVO", "TRANSFERENCIA", "YAPE_PLIN", "CREDITO"]
 MEDIOS_PAGO_COMPRA = ["TRANSFERENCIA", "DEPOSITO", "YAPE_PLIN", "TARJETA", "CHEQUE", "EFECTIVO"]
@@ -293,7 +308,7 @@ class VentaItemIn(BaseModel):
 class VentaIn(BaseModel):
     fecha: str
     tipo_doc: str = "03"
-    cliente_id: int
+    cliente_id: Optional[int] = None
     medio_pago: str = "EFECTIVO"
     monto_pagado: Optional[float] = None
     nro_operacion: str = ""
@@ -304,3 +319,12 @@ class VentaIn(BaseModel):
     dispensadores_devueltos: int = Field(default=0, ge=0)
     aplicar_descuento: bool = False
     observaciones: str = ""
+    # v2.8.0: soporte cotizaciones de prospecto + reglas de distrito / recojo
+    es_cliente_nuevo: bool = False
+    prospecto_nombre: str = ""
+    prospecto_doc_tipo: str = "1"
+    prospecto_doc_num: str = ""
+    prospecto_telefono: str = ""
+    prospecto_direccion: str = ""
+    distrito: str = ""
+    es_recojo_planta: bool = False

@@ -58,8 +58,12 @@ def api_cotizar(request: Request, payload: VentaIn):
     try:
         with db_session() as conn:
             require_module(request, conn, "ventas")
-            cot = cotizar_venta(conn, payload)
-            fid = prediction_engine.estado_fidelizacion(conn, payload.cliente_id, payload.fecha) if payload.cliente_id else {}
+            cot = cotizar_venta(conn, payload, estricto=False)
+            fid = (
+                prediction_engine.estado_fidelizacion(conn, payload.cliente_id, payload.fecha)
+                if (payload.cliente_id and not payload.es_cliente_nuevo)
+                else {}
+            )
             return {**cot, "fidelizacion": fid}
     except BusinessError as e:
         raise HTTPException(400, str(e))

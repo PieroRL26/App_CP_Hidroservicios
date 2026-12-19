@@ -62,6 +62,36 @@
 @media print {
   aside, header, .no-print { display: none !important; }
   #main-wrap { margin: 0 !important; }
-  main { margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
-  .print-card { border: 1.5px solid #1e293b !important; box-shadow: none !important; color: #000 !important; background: #fff !important; }
+  body, main { margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
+  .print-card {
+    border: 1.5px solid #0f172a !important;
+    box-shadow: none !important;
+    color: #000 !important;
+    background: #fff !important;
+  }
+  .doc-header {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 2px solid #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .doc-header *, .doc-header-title, .doc-header-meta, .doc-header-sub {
+    color: #000000 !important;
+    opacity: 1 !important;
+  }
+  .doc-code-box {
+    background: #f8fafc !important;
+    color: #000000 !important;
+    border: 1.5px solid #0f172a !important;
+  }
+  .print-card .text-slate-500,
+  .print-card .text-slate-600,
+  .print-card .text-slate-700,
+  .print-card .text-amber-700,
+  .print-card .text-amber-800,
+  .print-card .text-amber-900 {
+    color: #111827 !important;
+    opacity: 1 !important;
+  }
 }

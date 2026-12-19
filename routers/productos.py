@@ -18,11 +18,14 @@ from services import (
     agregar_catalogo,
     eliminar_producto,
     eliminar_tarifa,
+    eliminar_zona_entrega,
     exportar_catalogo_web,
     guardar_producto,
     guardar_tarifa,
+    guardar_zona_entrega,
     productos_map,
     tarifas,
+    zonas_entrega_listado,
 )
 
 router = APIRouter()
@@ -42,6 +45,7 @@ def productos_page(request: Request):
         ctx.update({
             "productos_lista": list(prods.values()),
             "tarifas_lista": tarifas(conn),
+            "zonas_entrega_lista": zonas_entrega_listado(conn, solo_activos=False),
         })
         return templates.TemplateResponse(request, "productos.html", ctx)
 
@@ -120,6 +124,48 @@ def post_eliminar_tarifa(request: Request, tarifa_id: int):
     return redir("/productos", msg="Tramo de tarifa eliminado.")
 
 
+@router.post("/productos/zona-entrega")
+def post_guardar_zona_entrega(
+    request: Request,
+    zona_id: Optional[str] = Form(None),
+    distrito: str = Form(...),
+    zona: str = Form("General"),
+    minimo_ruta: float = Form(0.0),
+    minimo_inmediato: float = Form(0.0),
+    recargo_movilidad: float = Form(0.0),
+    orden: int = Form(50),
+    activo: Optional[str] = Form(None),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "productos")
+            zid = guardar_zona_entrega(conn, {
+                "distrito": distrito,
+                "zona": zona,
+                "minimo_ruta": minimo_ruta,
+                "minimo_inmediato": minimo_inmediato,
+                "recargo_movilidad": recargo_movilidad,
+                "orden": orden,
+                "activo": bool(activo) if zona_id else True,
+            }, zona_id=int(zona_id) if zona_id else None)
+            security.log_audit(
+                conn, user, "productos", "EDITAR" if zona_id else "CREAR", "zona_entrega", zid,
+                f"Zona {distrito} ({zona}): ruta S/ {minimo_ruta:.2f} · inm S/ {minimo_inmediato:.2f}",
+            )
+        return redir("/productos", msg="Regla de entrega por distrito guardada.")
+    except BusinessError as e:
+        return redir("/productos", err=str(e))
+
+
+@router.post("/productos/zona-entrega/{zona_id}/eliminar")
+def post_eliminar_zona_entrega(request: Request, zona_id: int):
+    with db_session() as conn:
+        user = require_module(request, conn, "productos")
+        eliminar_zona_entrega(conn, zona_id)
+        security.log_audit(conn, user, "productos", "ELIMINAR", "zona_entrega", zona_id, f"Eliminó distrito #{zona_id}")
+    return redir("/productos", msg="Regla de distrito eliminada.")
+
+
 @router.post("/api/catalogos")
 def api_agregar_catalogo(request: Request, payload: CatalogoIn):
     try:
@@ -178,6 +224,16 @@ def export_catalogo_js(request: Request):
         "    subtotal: Number((tramo.precio_unitario * qty).toFixed(2)),\n"
         "    bonificacion: tramo.bonificacion || null\n"
         "  };\n"
+        "};\n"
+        "window.ACQUA_CATALOGO.evaluarDistrito = function(subtotal, distrito, esRecojo) {\n"
+        "  if (esRecojo) return { estado: 'recojo_en_planta', cumple_ruta: true, cumple_inmediato: true, falta_ruta: 0, falta_inmediato: 0 };\n"
+        "  const rules = (this.reglas_entrega && this.reglas_entrega.distritos) || [];\n"
+        "  const cfg = rules.find(d => d.distrito.toLowerCase() === String(distrito || '').toLowerCase());\n"
+        "  if (!cfg) return { estado: 'sin_distrito', cumple_ruta: true, cumple_inmediato: true, falta_ruta: 0, falta_inmediato: 0 };\n"
+        "  const sub = Number(subtotal || 0);\n"
+        "  if (sub >= cfg.minimo_inmediato) return { estado: 'envio_inmediato', cumple_ruta: true, cumple_inmediato: true, falta_ruta: 0, falta_inmediato: 0 };\n"
+        "  if (sub >= cfg.minimo_ruta) return { estado: 'dia_de_ruta', cumple_ruta: true, cumple_inmediato: false, falta_ruta: 0, falta_inmediato: Number((cfg.minimo_inmediato - sub).toFixed(2)) };\n"
+        "  return { estado: 'bajo_minimo', cumple_ruta: false, cumple_inmediato: false, falta_ruta: Number((cfg.minimo_ruta - sub).toFixed(2)), falta_inmediato: Number((cfg.minimo_inmediato - sub).toFixed(2)) };\n"
         "};\n"
     )
     return Response(

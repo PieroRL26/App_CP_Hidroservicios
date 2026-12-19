@@ -18,6 +18,7 @@ import math
 import sqlite3
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
 import prediction_engine
@@ -206,6 +207,398 @@ def precio_referencia_producto(conn, producto: str, qty: int = 1) -> Tuple[float
         if row:
             return float(row["precio"]), "TARIFARIO"
         return 0.0, "SIN_TARIFA"
+
+
+# =============================================================================
+# V2.8.0: REGLAS POR DISTRITO, MÍNIMOS POR PRODUCTO Y RECOMENDADOR COMERCIAL
+# =============================================================================
+_ALIAS_DISTRITO = {
+    "ancon": "ancón",
+    "ancón centro": "ancón",
+    "ancon centro": "ancón",
+    "villas de ancon": "villas de ancón",
+    "pachacutec": "pachacútec",
+    "mi peru": "mi perú",
+    "los olivos": "los olivos, comas, otros",
+    "comas": "los olivos, comas, otros",
+}
+
+
+def zonas_entrega_listado(conn, solo_activos: bool = True) -> List[Dict[str, Any]]:
+    sql = "SELECT * FROM zonas_entrega"
+    if solo_activos:
+        sql += " WHERE activo=1"
+    sql += " ORDER BY orden ASC, minimo_ruta ASC, distrito ASC"
+    return rows(conn.execute(sql))
+
+
+def obtener_distrito_cfg(conn, distrito: Optional[str]) -> Optional[Dict[str, Any]]:
+    d = (distrito or "").strip()
+    if not d:
+        return None
+    low = d.lower()
+    for z in zonas_entrega_listado(conn, solo_activos=True):
+        if z["distrito"].strip().lower() == low:
+            return z
+    alias = _ALIAS_DISTRITO.get(low)
+    if alias:
+        for z in zonas_entrega_listado(conn, solo_activos=True):
+            if z["distrito"].strip().lower() == alias:
+                return z
+    return None
+
+
+def guardar_zona_entrega(conn, data: Dict[str, Any], zona_id: Optional[int] = None) -> int:
+    distrito = (data.get("distrito") or "").strip()
+    zona = (data.get("zona") or "").strip() or "General"
+    if not distrito:
+        raise BusinessError("El nombre del distrito o sector es obligatorio.")
+    try:
+        min_ruta = r2(float(data.get("minimo_ruta") or 0))
+        min_inm = r2(float(data.get("minimo_inmediato") or 0))
+        recargo = r2(float(data.get("recargo_movilidad") or 0))
+        orden = int(data.get("orden") or 50)
+    except (TypeError, ValueError):
+        raise BusinessError("Los montos y orden deben ser valores numéricos válidos.")
+    if min_ruta < 0 or min_inm < 0 or recargo < 0:
+        raise BusinessError("Los montos mínimos y recargos no pueden ser negativos.")
+    if min_inm > 0 and min_inm < min_ruta:
+        raise BusinessError("El mínimo de envío inmediato no puede ser menor al mínimo en día de ruta.")
+    activo = 1 if data.get("activo", True) else 0
+    if zona_id:
+        conn.execute(
+            "UPDATE zonas_entrega SET distrito=?, zona=?, minimo_ruta=?, minimo_inmediato=?, "
+            "recargo_movilidad=?, activo=?, orden=? WHERE id=?",
+            (distrito, zona, min_ruta, min_inm, recargo, activo, orden, zona_id),
+        )
+        return zona_id
+    dup = conn.execute("SELECT id FROM zonas_entrega WHERE LOWER(distrito)=LOWER(?)", (distrito,)).fetchone()
+    if dup:
+        conn.execute(
+            "UPDATE zonas_entrega SET zona=?, minimo_ruta=?, minimo_inmediato=?, recargo_movilidad=?, "
+            "activo=?, orden=? WHERE id=?",
+            (zona, min_ruta, min_inm, recargo, activo, orden, dup["id"]),
+        )
+        return int(dup["id"])
+    return conn.execute(
+        "INSERT INTO zonas_entrega(distrito, zona, minimo_ruta, minimo_inmediato, recargo_movilidad, activo, orden) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (distrito, zona, min_ruta, min_inm, recargo, activo, orden),
+    ).lastrowid
+
+
+def eliminar_zona_entrega(conn, zona_id: int) -> None:
+    conn.execute("DELETE FROM zonas_entrega WHERE id=?", (zona_id,))
+
+
+def minimos_por_producto(conn) -> Dict[str, int]:
+    """Menor min_cantidad configurado en el tarifario para cada producto activo."""
+    prods = productos_map(conn, solo_activos=True)
+    mins: Dict[str, int] = {}
+    for row in conn.execute("SELECT producto, MIN(min_qty) AS min_q FROM tarifas GROUP BY producto"):
+        mins[row["producto"]] = max(1, int(row["min_q"] or 1))
+    return {cod: mins.get(cod, 1) for cod in prods}
+
+
+def evaluar_pedido_distrito(
+    subtotal_total: Decimal | float,
+    distrito_cfg: Optional[Dict[str, Any]],
+    es_recojo_planta: bool = False,
+) -> Dict[str, Any]:
+    """Evalúa un pedido combinado frente a las reglas del distrito o recojo en planta."""
+    sub = Decimal(str(round(float(subtotal_total or 0), 2)))
+    if es_recojo_planta:
+        return {
+            "estado": "recojo_en_planta",
+            "cumple_ruta": True,
+            "cumple_inmediato": True,
+            "falta_ruta": 0.0,
+            "falta_inmediato": 0.0,
+            "recargo_movilidad": 0.0,
+            "distrito": (distrito_cfg or {}).get("distrito", "Recojo en planta"),
+            "zona": "Planta",
+            "minimo_ruta": 0.0,
+            "minimo_inmediato": 0.0,
+        }
+    if not distrito_cfg:
+        return {
+            "estado": "sin_distrito",
+            "cumple_ruta": True,
+            "cumple_inmediato": True,
+            "falta_ruta": 0.0,
+            "falta_inmediato": 0.0,
+            "recargo_movilidad": 0.0,
+            "distrito": "",
+            "zona": "",
+            "minimo_ruta": 0.0,
+            "minimo_inmediato": 0.0,
+        }
+    min_ruta = Decimal(str(distrito_cfg.get("minimo_ruta", 0)))
+    min_inm = Decimal(str(distrito_cfg.get("minimo_inmediato", 0)))
+    recargo = float(distrito_cfg.get("recargo_movilidad", 0) or 0)
+    base_info = {
+        "distrito": distrito_cfg.get("distrito", ""),
+        "zona": distrito_cfg.get("zona", ""),
+        "minimo_ruta": float(min_ruta),
+        "minimo_inmediato": float(min_inm),
+        "recargo_movilidad": recargo,
+    }
+    if min_inm > 0 and sub >= min_inm:
+        return {
+            "estado": "envio_inmediato",
+            "cumple_ruta": True,
+            "cumple_inmediato": True,
+            "falta_ruta": 0.0,
+            "falta_inmediato": 0.0,
+            **base_info,
+        }
+    if sub >= min_ruta:
+        return {
+            "estado": "dia_de_ruta",
+            "cumple_ruta": True,
+            "cumple_inmediato": False if min_inm > 0 else True,
+            "falta_ruta": 0.0,
+            "falta_inmediato": float(round(min_inm - sub, 2)) if min_inm > 0 else 0.0,
+            **base_info,
+        }
+    return {
+        "estado": "bajo_minimo",
+        "cumple_ruta": False,
+        "cumple_inmediato": False,
+        "falta_ruta": float(round(min_ruta - sub, 2)),
+        "falta_inmediato": float(round(min_inm - sub, 2)) if min_inm > 0 else 0.0,
+        **base_info,
+    }
+
+
+def _cotizar_producto_qty(conn, producto: str, qty: int) -> Optional[Dict[str, Any]]:
+    tramos = rows(conn.execute("SELECT * FROM tarifas WHERE producto=? ORDER BY min_qty ASC", (producto,)))
+    if not tramos:
+        return None
+    min_cfg = max(1, int(tramos[0]["min_qty"] or 1))
+    elegido = None
+    for t in reversed(tramos):
+        if qty >= int(t["min_qty"]) and (t["max_qty"] is None or qty <= int(t["max_qty"])):
+            elegido = t
+            break
+    cumple_min = qty >= min_cfg
+    if not elegido:
+        elegido = tramos[0]
+    precio = float(elegido["precio"])
+    bono_u = int(elegido["bonificacion_unidades"] or 0) if cumple_min else 0
+    bono_p = (elegido["bonificacion_producto"] or producto) if bono_u > 0 else ""
+    tramo_txt = f"{elegido['min_qty']} a {elegido['max_qty'] if elegido['max_qty'] else 'sin límite'}"
+    if not cumple_min:
+        tramo_txt = f"Bajo mínimo (mín. {min_cfg} und)"
+    return {
+        "producto": producto,
+        "cantidad": qty,
+        "precio_unit": precio,
+        "subtotal": r2(precio * qty),
+        "tramo": tramo_txt,
+        "bono_unidades": bono_u,
+        "bono_producto": bono_p,
+        "cumple_min": cumple_min,
+        "min_cantidad": min_cfg,
+    }
+
+
+def cantidad_minima_para_monto(conn, producto: str, monto_objetivo: float, max_qty: int = 500) -> Optional[Dict[str, Any]]:
+    """Itera desde min_cantidad hacia arriba hasta el primer qty cuyo subtotal >= monto_objetivo."""
+    tramos = rows(conn.execute("SELECT * FROM tarifas WHERE producto=? ORDER BY min_qty ASC", (producto,)))
+    if not tramos:
+        return None
+    min_q = max(1, int(tramos[0]["min_qty"] or 1))
+    objetivo = round(float(monto_objetivo or 0), 2)
+    for qty in range(min_q, max_qty + 1):
+        c = _cotizar_producto_qty(conn, producto, qty)
+        if c and c["subtotal"] + 1e-9 >= objetivo:
+            return c
+    return None
+
+
+def equivalentes_distrito(conn, minimo_ruta: float) -> List[Dict[str, Any]]:
+    """Calcula dinámicamente el mínimo equivalente por producto para un distrito dado."""
+    if not minimo_ruta or minimo_ruta <= 0:
+        return []
+    prods = productos_map(conn, solo_activos=True)
+    mins = minimos_por_producto(conn)
+    out = []
+    for cod, p in prods.items():
+        if not rows(conn.execute("SELECT 1 FROM tarifas WHERE producto=? LIMIT 1", (cod,))):
+            continue
+        res = cantidad_minima_para_monto(conn, cod, minimo_ruta)
+        if not res:
+            continue
+        bono_nom = prods.get(res["bono_producto"], {}).get("nombre", res["bono_producto"]) if res["bono_unidades"] else ""
+        out.append({
+            "codigo": cod,
+            "nombre": p["nombre"],
+            "min_cantidad": mins.get(cod, 1),
+            "qty_ruta": res["cantidad"],
+            "precio_unit": res["precio_unit"],
+            "subtotal_ruta": res["subtotal"],
+            "bono_unidades": res["bono_unidades"],
+            "bono_nombre": bono_nom,
+        })
+    return out
+
+
+def recomendar_compra_cotizacion(
+    conn,
+    lineas_cot: List[Dict[str, Any]],
+    subtotal_total: float,
+    distrito: Optional[str] = None,
+    es_recojo_planta: bool = False,
+) -> Dict[str, Any]:
+    """
+    Analiza mínimos por producto, mínimo por distrito y saltos de tarifa/bonificación.
+    Devuelve recomendaciones internas para el vendedor (NO se imprimen en comprobantes).
+    """
+    prods = productos_map(conn)
+    distrito_cfg = obtener_distrito_cfg(conn, distrito)
+    ev = evaluar_pedido_distrito(subtotal_total, distrito_cfg, es_recojo_planta=es_recojo_planta)
+    mins = minimos_por_producto(conn)
+
+    # Acumular cantidades por producto
+    qty_por_prod: Dict[str, int] = defaultdict(int)
+    sub_por_prod: Dict[str, float] = defaultdict(float)
+    for ln in lineas_cot:
+        qty_por_prod[ln["producto"]] += int(ln["cantidad"])
+        sub_por_prod[ln["producto"]] = r2(sub_por_prod[ln["producto"]] + float(ln["subtotal"]))
+
+    # 1. Validación de mínimos por producto
+    violaciones_min = []
+    for cod, q in qty_por_prod.items():
+        min_q = mins.get(cod, 1)
+        if q < min_q:
+            violaciones_min.append({
+                "producto": cod,
+                "nombre": prods.get(cod, {}).get("nombre", cod),
+                "qty_actual": q,
+                "min_cantidad": min_q,
+                "faltan": min_q - q,
+            })
+
+    def _buscar_salto_cercano(cod: str, q_base: int, margen_und: int = 4) -> Optional[Dict[str, Any]]:
+        tramos = rows(conn.execute("SELECT * FROM tarifas WHERE producto=? ORDER BY min_qty ASC", (cod,)))
+        actual = _cotizar_producto_qty(conn, cod, q_base)
+        if not actual or not tramos:
+            return None
+        for t in tramos:
+            t_min = int(t["min_qty"])
+            if t_min > q_base and (t_min - q_base) <= margen_und:
+                cand = _cotizar_producto_qty(conn, cod, t_min)
+                if not cand:
+                    continue
+                mejora_precio = cand["precio_unit"] < actual["precio_unit"]
+                mejora_bono = cand["bono_unidades"] > actual["bono_unidades"]
+                if mejora_precio or mejora_bono:
+                    b_nom = prods.get(cand["bono_producto"], {}).get("nombre", cand["bono_producto"]) if cand["bono_unidades"] else ""
+                    costo_ef_act = r2(actual["subtotal"] / max(1, q_base + actual["bono_unidades"]))
+                    costo_ef_nvo = r2(cand["subtotal"] / max(1, t_min + cand["bono_unidades"]))
+                    return {
+                        "producto": cod,
+                        "nombre": prods.get(cod, {}).get("nombre", cod),
+                        "qty_actual": q_base,
+                        "qty_sugerida": t_min,
+                        "diferencia_qty": t_min - q_base,
+                        "precio_actual": actual["precio_unit"],
+                        "precio_nuevo": cand["precio_unit"],
+                        "subtotal_nuevo": cand["subtotal"],
+                        "bono_unidades": cand["bono_unidades"],
+                        "bono_producto": cand["bono_producto"],
+                        "bono_nombre": b_nom,
+                        "costo_efectivo_actual": costo_ef_act,
+                        "costo_efectivo_nuevo": costo_ef_nvo,
+                        "ahorro_efectivo_unit": r2(max(0.0, costo_ef_act - costo_ef_nvo)),
+                    }
+        return None
+
+    # 2. Ajuste al mínimo recomendado de distrito (ruta e inmediato)
+    ajuste_ruta = None
+    opcion_optima = None
+    ajuste_inmediato = None
+    if qty_por_prod and not es_recojo_planta and distrito_cfg:
+        min_ruta = float(distrito_cfg.get("minimo_ruta", 0) or 0)
+        min_inm = float(distrito_cfg.get("minimo_inmediato", 0) or 0)
+
+        if ev["estado"] == "bajo_minimo":
+            candidatos_ruta = []
+            for cod, q_act in qty_por_prod.items():
+                otros_sub = r2(subtotal_total - sub_por_prod[cod])
+                objetivo_prod = max(0.0, r2(min_ruta - otros_sub))
+                res = cantidad_minima_para_monto(conn, cod, objetivo_prod)
+                if res:
+                    sobrecosto = r2(res["subtotal"] - sub_por_prod[cod])
+                    candidatos_ruta.append({
+                        "producto": cod,
+                        "nombre": prods.get(cod, {}).get("nombre", cod),
+                        "qty_actual": q_act,
+                        "qty_sugerida": res["cantidad"],
+                        "subtotal_prod": res["subtotal"],
+                        "subtotal_total_nuevo": r2(otros_sub + res["subtotal"]),
+                        "sobrecosto": sobrecosto,
+                        "bono_unidades": res["bono_unidades"],
+                        "bono_nombre": prods.get(res["bono_producto"], {}).get("nombre", res["bono_producto"]) if res["bono_unidades"] else "",
+                    })
+            if candidatos_ruta:
+                ajuste_ruta = min(candidatos_ruta, key=lambda x: (x["sobrecosto"], x["qty_sugerida"]))
+                # Si al subir unas pocas unidades extra desbloquea mejor precio o bono, ofrecerlo como opción óptima
+                salto = _buscar_salto_cercano(
+                    ajuste_ruta["producto"],
+                    ajuste_ruta["qty_sugerida"],
+                    margen_und=max(3, int(round(ajuste_ruta["qty_sugerida"] * 0.15))),
+                )
+                if salto:
+                    otros_sub = r2(subtotal_total - sub_por_prod[salto["producto"]])
+                    salto["subtotal_total_nuevo"] = r2(otros_sub + salto["subtotal_nuevo"])
+                    opcion_optima = salto
+
+        if ev["estado"] in ("bajo_minimo", "dia_de_ruta") and min_inm > 0:
+            candidatos_inm = []
+            for cod, q_act in qty_por_prod.items():
+                otros_sub = r2(subtotal_total - sub_por_prod[cod])
+                objetivo_prod = max(0.0, r2(min_inm - otros_sub))
+                res = cantidad_minima_para_monto(conn, cod, objetivo_prod)
+                if res:
+                    sobrecosto = r2(res["subtotal"] - sub_por_prod[cod])
+                    candidatos_inm.append({
+                        "producto": cod,
+                        "nombre": prods.get(cod, {}).get("nombre", cod),
+                        "qty_actual": q_act,
+                        "qty_sugerida": res["cantidad"],
+                        "subtotal_total_nuevo": r2(otros_sub + res["subtotal"]),
+                        "sobrecosto": sobrecosto,
+                        "bono_unidades": res["bono_unidades"],
+                        "bono_nombre": prods.get(res["bono_producto"], {}).get("nombre", res["bono_producto"]) if res["bono_unidades"] else "",
+                    })
+            if candidatos_inm:
+                ajuste_inmediato = min(candidatos_inm, key=lambda x: (x["sobrecosto"], x["qty_sugerida"]))
+
+    # 3. Oportunidades de salto de escala / bono por cada producto del carrito
+    oportunidades_escala = []
+    for cod, q_act in qty_por_prod.items():
+        q_base = max(q_act, mins.get(cod, 1))
+        salto = _buscar_salto_cercano(cod, q_base, margen_und=max(6, int(round(q_base * 0.5))))
+        if salto:
+            salto["qty_actual"] = q_act
+            salto["diferencia_qty"] = salto["qty_sugerida"] - q_act
+            oportunidades_escala.append(salto)
+
+    equiv = []
+    if distrito_cfg and not es_recojo_planta:
+        equiv = equivalentes_distrito(conn, float(distrito_cfg.get("minimo_ruta", 0) or 0))
+
+    return {
+        "evaluacion_distrito": ev,
+        "violaciones_min_producto": violaciones_min,
+        "ajuste_ruta": ajuste_ruta,
+        "opcion_optima": opcion_optima,
+        "ajuste_inmediato": ajuste_inmediato,
+        "oportunidades_escala": oportunidades_escala,
+        "equivalentes_distrito": equiv,
+    }
 
 
 def obtener_catalogo(conn, tipo: str, base_list: List[str]) -> List[str]:
@@ -967,10 +1360,11 @@ def _consolidar_bonificaciones_ubl(conn, items_raw: List[Dict[str, Any]]) -> Dic
     }
 
 
-def cotizar_venta(conn, v: VentaIn) -> Dict[str, Any]:
-    """Calcula precios por volumen y bonificaciones multi-producto sin grabar."""
+def cotizar_venta(conn, v: VentaIn, estricto: bool = True) -> Dict[str, Any]:
+    """Calcula precios por volumen, bonificaciones multi-producto, mínimos y recomendaciones comerciales sin grabar."""
     cfg = get_config(conn)
     prods = productos_map(conn)
+    mins = minimos_por_producto(conn)
     qty_prod: Dict[str, int] = defaultdict(int)
     for it in v.items:
         if it.producto not in prods:
@@ -980,7 +1374,11 @@ def cotizar_venta(conn, v: VentaIn) -> Dict[str, Any]:
     bonos_asignados = set()
     bonos_resumen: List[Dict[str, Any]] = []
     lineas = []
+    alertas_min_prod: List[Dict[str, Any]] = []
+    vistos_alerta = set()
     for it in v.items:
+        bajo_min_prod = False
+        min_req = mins.get(it.producto, 1)
         try:
             td = tarifa_detalle(conn, it.producto, qty_prod[it.producto])
             precio_lista, tramo = td["precio"], td["tramo"]
@@ -1004,16 +1402,44 @@ def cotizar_venta(conn, v: VentaIn) -> Dict[str, Any]:
                 tramo = "Precio manual"
                 bono_u, bono_p = 0, ""
             else:
-                raise
+                q_tot = qty_prod[it.producto]
+                row_min = conn.execute(
+                    "SELECT * FROM tarifas WHERE producto=? ORDER BY min_qty ASC LIMIT 1",
+                    (it.producto,),
+                ).fetchone()
+                if row_min and q_tot < int(row_min["min_qty"]):
+                    min_req = int(row_min["min_qty"])
+                    if estricto:
+                        raise BusinessError(
+                            f"{prods[it.producto]['nombre']} requiere un mínimo de {min_req} unidades "
+                            f"según tarifario (ingresaste {q_tot})."
+                        )
+                    bajo_min_prod = True
+                    precio_lista = float(row_min["precio"])
+                    precio = precio_lista
+                    tramo = f"Bajo mínimo (mín. {min_req})"
+                    bono_u, bono_p = 0, ""
+                    if it.producto not in vistos_alerta:
+                        vistos_alerta.add(it.producto)
+                        alertas_min_prod.append({
+                            "producto": it.producto,
+                            "nombre": prods[it.producto]["nombre"],
+                            "qty_actual": q_tot,
+                            "min_cantidad": min_req,
+                            "faltan": min_req - q_tot,
+                        })
+                else:
+                    raise
         lineas.append({
             "producto": it.producto, "nombre": prods[it.producto]["nombre"],
             "cantidad": it.cantidad, "lote_linea_id": it.lote_linea_id,
             "precio_lista": precio_lista, "precio_unit": precio, "tramo": tramo,
             "subtotal": r2(precio * it.cantidad), "descuento": 0.0,
             "bono_unidades": bono_u, "bono_producto": bono_p,
+            "min_cantidad": min_req, "bajo_minimo_producto": bajo_min_prod,
         })
     descuento = 0.0
-    if v.aplicar_descuento:
+    if v.aplicar_descuento and v.cliente_id and not v.es_cliente_nuevo:
         fid = prediction_engine.estado_fidelizacion(conn, v.cliente_id, v.fecha)
         if not fid["aplica_descuento_fin_mes"]:
             raise BusinessError("El cliente no califica (o ya usó) el descuento de fin de mes.")
@@ -1025,8 +1451,22 @@ def cotizar_venta(conn, v: VentaIn) -> Dict[str, Any]:
         objetivo["subtotal"] = r2(objetivo["subtotal"] - descuento)
     total = r2(sum(l["subtotal"] for l in lineas))
     ubl_bonos = _consolidar_bonificaciones_ubl(conn, lineas)
+    # Distrito efectivo: explícito o zona del cliente registrado
+    distrito_eff = (v.distrito or "").strip()
+    if not distrito_eff and v.cliente_id and not v.es_cliente_nuevo:
+        cli_row = conn.execute("SELECT zona FROM clientes WHERE id=?", (v.cliente_id,)).fetchone()
+        if cli_row and cli_row["zona"]:
+            distrito_eff = cli_row["zona"]
+    recs = recomendar_compra_cotizacion(
+        conn, lineas, total, distrito=distrito_eff, es_recojo_planta=bool(v.es_recojo_planta)
+    )
     return {
         "lineas": lineas, "bonificaciones": bonos_resumen, "descuento": r2(descuento),
+        "minimos_producto": mins,
+        "cumple_minimos_producto": len(alertas_min_prod) == 0,
+        "alertas_minimo_producto": alertas_min_prod,
+        "evaluacion_distrito": recs["evaluacion_distrito"],
+        "recomendaciones": recs,
         **ubl_bonos, **desglose_igv(total),
     }
 
@@ -1160,6 +1600,23 @@ def eliminar_cliente(conn, cliente_id: int) -> str:
     if tiene_hist:
         conn.execute("UPDATE clientes SET activo=0 WHERE id=?", (cliente_id,))
         return "desactivado"
+    # Preservar cotizaciones previas convirtiendo sus datos a snapshot de prospecto
+    conn.execute(
+        "UPDATE cotizaciones SET "
+        "prospecto_nombre=COALESCE(NULLIF(prospecto_nombre, ''), ?), "
+        "prospecto_doc_tipo=COALESCE(NULLIF(prospecto_doc_tipo, ''), ?), "
+        "prospecto_doc_num=COALESCE(NULLIF(prospecto_doc_num, ''), ?), "
+        "prospecto_telefono=COALESCE(NULLIF(prospecto_telefono, ''), ?), "
+        "prospecto_direccion=COALESCE(NULLIF(prospecto_direccion, ''), ?), "
+        "distrito=COALESCE(NULLIF(distrito, ''), ?), "
+        "cliente_id=NULL "
+        "WHERE cliente_id=?",
+        (
+            cli["nombre"] or "", cli["doc_tipo"] or "1", cli["doc_num"] or "",
+            cli["telefono"] or "", cli["direccion"] or "", cli["zona"] or "",
+            cliente_id,
+        ),
+    )
     conn.execute("DELETE FROM clientes WHERE id=?", (cliente_id,))
     return "eliminado"
 
@@ -2031,7 +2488,13 @@ def render_whatsapp_template(
     primer_nombre = ""
 
     for p, q in qty_prod.items():
-        td = tarifa_detalle(conn, p, q)
+        try:
+            td = tarifa_detalle(conn, p, q)
+        except BusinessError:
+            min_q = minimos_por_producto(conn).get(p, 1)
+            raise BusinessError(
+                f"{prods[p]['nombre']} requiere un mínimo de {min_q} unidades según tarifario (ingresaste {q})."
+            )
         sub = r2(td["precio"] * q)
         total_bruto += sub
         total_cant += q
@@ -2087,22 +2550,49 @@ def render_whatsapp_template(
 # =============================================================================
 def crear_cotizacion(conn, v: VentaIn, vigencia_dias: int = 7) -> int:
     parse_date(v.fecha)
-    cli = conn.execute("SELECT id FROM clientes WHERE id=?", (v.cliente_id,)).fetchone()
-    if not cli:
-        raise BusinessError("Seleccione un cliente válido.")
     if not v.items:
         raise BusinessError("Agregue al menos un producto.")
-    cot = cotizar_venta(conn, v)
+    es_nuevo = bool(v.es_cliente_nuevo) or not v.cliente_id
+    cliente_id_db: Optional[int] = None
+    p_nombre = (v.prospecto_nombre or "").strip()
+    p_doc_tipo = (v.prospecto_doc_tipo or "1").strip() or "1"
+    p_doc_num = (v.prospecto_doc_num or "").strip()
+    p_tel = (v.prospecto_telefono or "").strip()
+    p_dir = (v.prospecto_direccion or "").strip()
+    distrito = (v.distrito or "").strip()
+    es_recojo = 1 if v.es_recojo_planta else 0
+
+    if es_nuevo:
+        if not p_nombre:
+            raise BusinessError("Ingrese el nombre o razón social del cliente nuevo.")
+        v_eval = v.model_copy(update={"es_cliente_nuevo": True, "cliente_id": None, "distrito": distrito})
+    else:
+        cli = conn.execute("SELECT id, zona FROM clientes WHERE id=?", (v.cliente_id,)).fetchone()
+        if not cli:
+            raise BusinessError("Seleccione un cliente válido o active 'Cliente nuevo'.")
+        cliente_id_db = int(cli["id"])
+        if not distrito and cli["zona"]:
+            distrito = cli["zona"]
+        p_nombre = p_doc_num = p_tel = p_dir = ""
+        v_eval = v.model_copy(update={"es_cliente_nuevo": False, "distrito": distrito})
+
+    cot = cotizar_venta(conn, v_eval, estricto=True)
     pref = f"COT-{periodo_de(v.fecha)}-"
     row = conn.execute("SELECT codigo FROM cotizaciones WHERE codigo LIKE ? ORDER BY codigo DESC LIMIT 1",
                        (pref + "%",)).fetchone()
     seq = int(row["codigo"].split("-")[-1]) + 1 if row else 1
     codigo = f"{pref}{seq:03d}"
     cid = conn.execute(
-        "INSERT INTO cotizaciones(codigo, fecha, vigencia_dias, cliente_id, base, igv, total, descuento_monto, observaciones) "
-        "VALUES (?,?,?,?,?,?,?,?,?)",
-        (codigo, v.fecha, int(vigencia_dias or 7), v.cliente_id, cot["base"], cot["igv"], cot["total"],
-         cot["descuento"], v.observaciones),
+        "INSERT INTO cotizaciones("
+        "codigo, fecha, vigencia_dias, cliente_id, base, igv, total, descuento_monto, observaciones, "
+        "prospecto_nombre, prospecto_doc_tipo, prospecto_doc_num, prospecto_telefono, prospecto_direccion, "
+        "distrito, es_recojo_planta"
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            codigo, v.fecha, int(vigencia_dias or 7), cliente_id_db, cot["base"], cot["igv"], cot["total"],
+            cot["descuento"], v.observaciones,
+            p_nombre, p_doc_tipo, p_doc_num, p_tel, p_dir, distrito, es_recojo,
+        ),
     ).lastrowid
     for ln in cot["lineas"]:
         conn.execute(
@@ -2116,8 +2606,14 @@ def crear_cotizacion(conn, v: VentaIn, vigencia_dias: int = 7) -> int:
 
 def cotizaciones_listado(conn) -> List[Dict[str, Any]]:
     data = rows(conn.execute(
-        "SELECT q.*, c.nombre AS cliente, c.doc_num, c.zona FROM cotizaciones q "
-        "JOIN clientes c ON c.id=q.cliente_id ORDER BY q.fecha DESC, q.id DESC LIMIT 60"
+        "SELECT q.*, "
+        "COALESCE(c.nombre, NULLIF(q.prospecto_nombre, ''), 'Cliente nuevo') AS cliente, "
+        "COALESCE(c.doc_num, q.prospecto_doc_num, '') AS doc_num, "
+        "COALESCE(NULLIF(q.distrito, ''), c.zona, 'General') AS zona, "
+        "CASE WHEN q.cliente_id IS NULL THEN 1 ELSE 0 END AS es_prospecto "
+        "FROM cotizaciones q "
+        "LEFT JOIN clientes c ON c.id=q.cliente_id "
+        "ORDER BY q.fecha DESC, q.id DESC LIMIT 60"
     ))
     prods = productos_map(conn)
     items = defaultdict(list)
@@ -2131,8 +2627,18 @@ def cotizaciones_listado(conn) -> List[Dict[str, Any]]:
 
 def cotizacion_detalle(conn, cot_id: int) -> Dict[str, Any]:
     q = conn.execute(
-        "SELECT q.*, c.nombre AS cliente, c.doc_tipo, c.doc_num, c.direccion, c.telefono, c.zona "
-        "FROM cotizaciones q JOIN clientes c ON c.id=q.cliente_id WHERE q.id=?", (cot_id,)
+        "SELECT q.*, "
+        "COALESCE(c.nombre, NULLIF(q.prospecto_nombre, ''), 'Cliente nuevo') AS cliente, "
+        "COALESCE(c.doc_tipo, NULLIF(q.prospecto_doc_tipo, ''), '1') AS doc_tipo, "
+        "COALESCE(c.doc_num, q.prospecto_doc_num, '') AS doc_num, "
+        "COALESCE(c.direccion, q.prospecto_direccion, '') AS direccion, "
+        "COALESCE(c.telefono, q.prospecto_telefono, '') AS telefono, "
+        "COALESCE(NULLIF(q.distrito, ''), c.zona, 'General') AS zona, "
+        "CASE WHEN q.cliente_id IS NULL THEN 1 ELSE 0 END AS es_prospecto "
+        "FROM cotizaciones q "
+        "LEFT JOIN clientes c ON c.id=q.cliente_id "
+        "WHERE q.id=?",
+        (cot_id,),
     ).fetchone()
     if not q:
         raise BusinessError("Cotización no encontrada.")
@@ -2292,13 +2798,29 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
             "nombre": p["nombre"],
             "litros": float(p.get("litros") or 0),
             "producible": bool(p.get("producible")),
+            "min_cantidad": tramos[0]["min_cantidad"] if tramos else 1,
             "precio_base": precios[0] if precios else 0.0,
             "precio_desde": min(precios) if precios else 0.0,
             "tarifas": tramos,
         })
 
+    distritos_entrega = [
+        {
+            "zona": z["zona"],
+            "distrito": z["distrito"],
+            "minimo_ruta": r2(float(z["minimo_ruta"])),
+            "minimo_inmediato": r2(float(z["minimo_inmediato"])),
+            "recargo_movilidad": r2(float(z["recargo_movilidad"])),
+        }
+        for z in zonas_entrega_listado(conn, solo_activos=True)
+    ]
+    zonas_unicas: List[str] = []
+    for z_nom in [d["distrito"] for d in distritos_entrega] + obtener_catalogo(conn, "ZONA", ZONAS):
+        if z_nom and z_nom not in zonas_unicas:
+            zonas_unicas.append(z_nom)
+
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "generado_en": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
         "moneda": "PEN",
         "igv_rate": IGV_RATE,
@@ -2310,7 +2832,11 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
             "direccion": cfg.get("direccion", ""),
             "registro_sanitario": cfg.get("registro_sanitario", ""),
         },
-        "zonas_reparto": obtener_catalogo(conn, "ZONA", ZONAS),
+        "zonas_reparto": zonas_unicas,
+        "reglas_entrega": {
+            "recojo_sin_minimo": True,
+            "distritos": distritos_entrega,
+        },
         "productos": productos_out,
     }
 

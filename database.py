@@ -437,14 +437,32 @@ CREATE TABLE IF NOT EXISTS cotizaciones (
     codigo TEXT UNIQUE NOT NULL,
     fecha TEXT NOT NULL,
     vigencia_dias INTEGER DEFAULT 7,
-    cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+    cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL,
     base REAL NOT NULL,
     igv REAL NOT NULL,
     total REAL NOT NULL,
     descuento_monto REAL DEFAULT 0,
     estado TEXT DEFAULT 'EMITIDA',
     observaciones TEXT,
+    prospecto_nombre TEXT DEFAULT '',
+    prospecto_doc_tipo TEXT DEFAULT '1',
+    prospecto_doc_num TEXT DEFAULT '',
+    prospecto_telefono TEXT DEFAULT '',
+    prospecto_direccion TEXT DEFAULT '',
+    distrito TEXT DEFAULT '',
+    es_recojo_planta INTEGER DEFAULT 0,
     creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS zonas_entrega (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    distrito TEXT UNIQUE NOT NULL,
+    zona TEXT NOT NULL,
+    minimo_ruta REAL NOT NULL DEFAULT 0,
+    minimo_inmediato REAL NOT NULL DEFAULT 0,
+    recargo_movilidad REAL NOT NULL DEFAULT 0,
+    activo INTEGER NOT NULL DEFAULT 1,
+    orden INTEGER NOT NULL DEFAULT 10
 );
 
 CREATE TABLE IF NOT EXISTS cotizacion_items (
@@ -575,6 +593,86 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("tarifas", "bonificacion_producto", "TEXT DEFAULT ''")
     add_col("venta_items", "bonificacion_unidades", "INTEGER DEFAULT 0")
     add_col("venta_items", "bonificacion_producto", "TEXT DEFAULT ''")
+    # v2.8.0: migrar cotizaciones para permitir cliente_id NULL (prospectos) y campos de distrito/recojo
+    cot_info = conn.execute("PRAGMA table_info(cotizaciones)").fetchall()
+    cot_cols = {r[1] for r in cot_info}
+    cli_col = next((r for r in cot_info if r[1] == "cliente_id"), None)
+    if cli_col and int(cli_col[3] or 0) == 1:
+        # Rebuild seguro manteniendo PRAGMA foreign_keys = ON y preservando ids + cotizacion_items
+        conn.execute("DROP TABLE IF EXISTS cotizacion_items_new")
+        conn.execute("DROP TABLE IF EXISTS cotizaciones_new")
+        conn.execute("""
+            CREATE TABLE cotizaciones_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                codigo TEXT UNIQUE NOT NULL,
+                fecha TEXT NOT NULL,
+                vigencia_dias INTEGER DEFAULT 7,
+                cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL,
+                base REAL NOT NULL,
+                igv REAL NOT NULL,
+                total REAL NOT NULL,
+                descuento_monto REAL DEFAULT 0,
+                estado TEXT DEFAULT 'EMITIDA',
+                observaciones TEXT,
+                prospecto_nombre TEXT DEFAULT '',
+                prospecto_doc_tipo TEXT DEFAULT '1',
+                prospecto_doc_num TEXT DEFAULT '',
+                prospecto_telefono TEXT DEFAULT '',
+                prospecto_direccion TEXT DEFAULT '',
+                distrito TEXT DEFAULT '',
+                es_recojo_planta INTEGER DEFAULT 0,
+                creado TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("""
+            INSERT INTO cotizaciones_new(
+                id, codigo, fecha, vigencia_dias, cliente_id, base, igv, total,
+                descuento_monto, estado, observaciones, creado
+            )
+            SELECT
+                id, codigo, fecha, vigencia_dias, cliente_id, base, igv, total,
+                descuento_monto, estado, observaciones, creado
+            FROM cotizaciones
+        """)
+        conn.execute("""
+            CREATE TABLE cotizacion_items_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                cotizacion_id INTEGER NOT NULL REFERENCES cotizaciones_new(id) ON DELETE CASCADE,
+                producto TEXT NOT NULL,
+                cantidad INTEGER NOT NULL,
+                precio_lista REAL,
+                precio_unit REAL,
+                subtotal REAL,
+                bonificacion_unidades INTEGER DEFAULT 0,
+                bonificacion_producto TEXT DEFAULT ''
+            )
+        """)
+        conn.execute("""
+            INSERT INTO cotizacion_items_new(
+                id, cotizacion_id, producto, cantidad, precio_lista, precio_unit,
+                subtotal, bonificacion_unidades, bonificacion_producto
+            )
+            SELECT
+                id, cotizacion_id, producto, cantidad, precio_lista, precio_unit,
+                subtotal, bonificacion_unidades, bonificacion_producto
+            FROM cotizacion_items
+        """)
+        conn.execute("DROP TABLE cotizacion_items")
+        conn.execute("DROP TABLE cotizaciones")
+        conn.execute("ALTER TABLE cotizaciones_new RENAME TO cotizaciones")
+        conn.execute("ALTER TABLE cotizacion_items_new RENAME TO cotizacion_items")
+    else:
+        for col, ddl in (
+            ("prospecto_nombre", "TEXT DEFAULT ''"),
+            ("prospecto_doc_tipo", "TEXT DEFAULT '1'"),
+            ("prospecto_doc_num", "TEXT DEFAULT ''"),
+            ("prospecto_telefono", "TEXT DEFAULT ''"),
+            ("prospecto_direccion", "TEXT DEFAULT ''"),
+            ("distrito", "TEXT DEFAULT ''"),
+            ("es_recojo_planta", "INTEGER DEFAULT 0"),
+        ):
+            if col not in cot_cols:
+                add_col("cotizaciones", col, ddl)
     init_row = conn.execute("SELECT valor FROM config WHERE clave='erp_inicializado'").fetchone()
     if not init_row or init_row["valor"] != "1":
         ya_usado = any(
@@ -586,7 +684,7 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
 
 
 def init_db(db_path: Path | None = None) -> None:
-    from models import BOM, ITEMS_DEFAULT, PRODUCTOS, TARIFAS_DEFAULT
+    from models import BOM, ITEMS_DEFAULT, PRODUCTOS, TARIFAS_DEFAULT, ZONAS_ENTREGA_DEFAULT
     import security
 
     for d in (PROMOS_DIR, DOCS_DIR, BACKUPS_DIR, Path(db_path or DB_PATH).parent):
@@ -610,6 +708,12 @@ def init_db(db_path: Path | None = None) -> None:
                 "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
                 "VALUES (?,?,?,?,?,?)",
                 TARIFAS_DEFAULT,
+            )
+        if conn.execute("SELECT COUNT(*) FROM zonas_entrega").fetchone()[0] == 0:
+            conn.executemany(
+                "INSERT OR IGNORE INTO zonas_entrega(orden, zona, distrito, minimo_ruta, minimo_inmediato, recargo_movilidad, activo) "
+                "VALUES (?,?,?,?,?,?,1)",
+                ZONAS_ENTREGA_DEFAULT,
             )
         for codigo, nombre, tipo, unidad, minimo, cuenta in ITEMS_DEFAULT:
             conn.execute(

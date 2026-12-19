@@ -20,9 +20,11 @@ from services import (
     crear_cotizacion,
     eliminar_cotizacion,
     lineas_disponibles,
+    minimos_por_producto,
     tarifas,
     venta_detalle_imprimible,
     ventas_listado,
+    zonas_entrega_listado,
 )
 
 router = APIRouter()
@@ -42,6 +44,8 @@ def comprobantes_page(request: Request):
             "tarifas": tarifas(conn),
             "cotizaciones": cotizaciones_listado(conn),
             "ventas": ventas_listado(conn, limit=30),
+            "zonas_entrega": zonas_entrega_listado(conn, solo_activos=True),
+            "minimos_producto": minimos_por_producto(conn),
             "MEDIOS_PAGO_VENTA": MEDIOS_PAGO_VENTA,
         })
         return templates.TemplateResponse(request, "comprobantes.html", ctx)
@@ -53,9 +57,14 @@ def api_crear_cotizacion(request: Request, payload: VentaIn, vigencia_dias: int 
         with db_session() as conn:
             user = require_module(request, conn, "comprobantes")
             cid = crear_cotizacion(conn, payload, vigencia_dias=vigencia_dias)
-            q = conn.execute("SELECT codigo, total FROM cotizaciones WHERE id=?", (cid,)).fetchone()
+            q = conn.execute(
+                "SELECT codigo, total, distrito, prospecto_nombre, cliente_id FROM cotizaciones WHERE id=?",
+                (cid,),
+            ).fetchone()
+            quien = q["prospecto_nombre"] if q["cliente_id"] is None else f"cliente #{q['cliente_id']}"
+            dist = f" · {q['distrito']}" if q["distrito"] else ""
             security.log_audit(conn, user, "comprobantes", "CREAR", "cotizacion", cid,
-                               f"Emitió cotización {q['codigo']} por S/ {q['total']:.2f}")
+                               f"Emitió cotización {q['codigo']} ({quien}{dist}) por S/ {q['total']:.2f}")
             return {"ok": True, "cotizacion_id": cid, "codigo": q["codigo"], "total": q["total"]}
     except BusinessError as e:
         raise HTTPException(400, str(e))

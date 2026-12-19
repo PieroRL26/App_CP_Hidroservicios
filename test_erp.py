@@ -1339,6 +1339,186 @@ def test_v27_admin_cambiar_clave_y_eliminar_usuario(seeded_env):
             assert conn.execute("SELECT id FROM usuarios WHERE id=?", (adm_id,)).fetchone() is not None
 
 
+def test_v28_cotizacion_prospecto_distritos_minimos_impresion(seeded_env, tmp_path):
+    import sqlite3
+    import app as erp_app
+    from services import (
+        eliminar_cliente,
+        evaluar_pedido_distrito,
+        guardar_cliente,
+        minimos_por_producto,
+        obtener_distrito_cfg,
+        zonas_entrega_listado,
+    )
+
+    # 1) Migración segura desde esquema antiguo (cotizaciones.cliente_id NOT NULL con cotización existente)
+    legacy_db = tmp_path / "legacy_v27.db"
+    conn_l = sqlite3.connect(str(legacy_db))
+    conn_l.executescript("""
+        CREATE TABLE clientes (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT NOT NULL, doc_tipo TEXT DEFAULT '1',
+            doc_num TEXT DEFAULT '', telefono TEXT DEFAULT '', direccion TEXT DEFAULT '', zona TEXT DEFAULT 'Ancón', activo INTEGER DEFAULT 1);
+        CREATE TABLE cotizaciones (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT UNIQUE NOT NULL, fecha TEXT NOT NULL,
+            vigencia_dias INTEGER DEFAULT 7, cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+            base REAL NOT NULL, igv REAL NOT NULL, total REAL NOT NULL, descuento_monto REAL DEFAULT 0,
+            estado TEXT DEFAULT 'EMITIDA', observaciones TEXT, creado TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE cotizacion_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, cotizacion_id INTEGER NOT NULL REFERENCES cotizaciones(id) ON DELETE CASCADE,
+            producto TEXT NOT NULL, cantidad INTEGER NOT NULL, precio_lista REAL, precio_unit REAL,
+            subtotal REAL, bonificacion_unidades INTEGER DEFAULT 0, bonificacion_producto TEXT DEFAULT ''
+        );
+        INSERT INTO clientes(id, nombre, zona) VALUES (9, 'Cliente Antiguo', 'Ancón');
+        INSERT INTO cotizaciones(id, codigo, fecha, vigencia_dias, cliente_id, base, igv, total, observaciones)
+            VALUES (3, 'COT-202612-001', '2026-12-18', 7, 9, 33.90, 6.10, 40.00, 'Previa');
+        INSERT INTO cotizacion_items(cotizacion_id, producto, cantidad, precio_lista, precio_unit, subtotal)
+            VALUES (3, 'AGUA10', 10, 4.00, 4.00, 40.00);
+    """)
+    conn_l.commit()
+    conn_l.close()
+
+    database.init_db(legacy_db)
+    with database.db_session(legacy_db) as conn:
+        q3 = conn.execute("SELECT * FROM cotizaciones WHERE id=3").fetchone()
+        assert q3 is not None and q3["codigo"] == "COT-202612-001" and q3["cliente_id"] == 9
+        it3 = conn.execute("SELECT * FROM cotizacion_items WHERE cotizacion_id=3").fetchall()
+        assert len(it3) == 1 and it3[0]["cantidad"] == 10
+        cli_col = next(r for r in conn.execute("PRAGMA table_info(cotizaciones)").fetchall() if r[1] == "cliente_id")
+        assert cli_col[3] == 0  # nullable!
+        assert len(zonas_entrega_listado(conn)) == 10
+
+    # 2) Configurar productos y tarifas reales (min_qty > 1 en AGUA10, ICE15KG, ICE3KG)
+    with database.db_session(seeded_env) as conn:
+        assert len(zonas_entrega_listado(conn)) == 10
+        pp = obtener_distrito_cfg(conn, "Puente Piedra")
+        ancon = obtener_distrito_cfg(conn, "Ancón")
+        assert pp["minimo_ruta"] == 75.0 and pp["minimo_inmediato"] == 150.0
+        assert ancon["minimo_ruta"] == 30.0 and ancon["minimo_inmediato"] == 55.0
+
+        # 4 estados de evaluar_pedido_distrito
+        assert evaluar_pedido_distrito(5, pp, es_recojo_planta=True)["estado"] == "recojo_en_planta"
+        assert evaluar_pedido_distrito(150, pp)["estado"] == "envio_inmediato"
+        ev_ruta = evaluar_pedido_distrito(80, pp)
+        assert ev_ruta["estado"] == "dia_de_ruta" and ev_ruta["cumple_ruta"] and not ev_ruta["cumple_inmediato"]
+        assert ev_ruta["falta_inmediato"] == pytest.approx(70.0)
+        ev_bajo = evaluar_pedido_distrito(40, pp)
+        assert ev_bajo["estado"] == "bajo_minimo" and ev_bajo["falta_ruta"] == pytest.approx(35.0)
+        assert ev_bajo["falta_inmediato"] == pytest.approx(110.0)
+
+        # Tarifas reales de producción
+        conn.execute(
+            "INSERT OR REPLACE INTO productos(codigo,nombre,litros,producible,cuenta_bidones,requiere_lote,activo,orden) "
+            "VALUES ('ICE15KG','Hielo bolsa 1.5 kg',0,1,0,0,1,4), ('ICE3KG','Hielo bolsa 3 kg',0,1,0,0,1,5)"
+        )
+        conn.execute("DELETE FROM tarifas")
+        conn.executemany(
+            "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
+            "VALUES (?,?,?,?,?,?)",
+            [
+                ("AGUA10", 10, 14, 4.00, 0, ""), ("AGUA10", 15, 19, 3.90, 1, "AGUA10"),
+                ("AGUA10", 20, 39, 3.80, 2, "AGUA10"), ("AGUA10", 40, None, 3.80, 4, "AGUA10"),
+                ("BID20C", 1, 4, 25.00, 0, ""), ("BID20C", 5, 9, 22.00, 0, ""), ("BID20C", 10, None, 20.00, 1, "AGUA10"),
+                ("BID20R", 1, 2, 11.00, 0, ""), ("BID20R", 3, 4, 8.50, 0, ""), ("BID20R", 5, 11, 7.00, 0, ""),
+                ("BID20R", 12, 15, 6.50, 0, ""), ("BID20R", 16, 19, 6.20, 0, ""), ("BID20R", 20, None, 6.00, 1, "AGUA10"),
+                ("ICE15KG", 15, 19, 2.10, 0, ""), ("ICE15KG", 20, 29, 2.00, 1, "ICE15KG"),
+                ("ICE15KG", 30, 39, 2.00, 2, "ICE15KG"), ("ICE15KG", 40, None, 2.00, 3, "ICE15KG"),
+                ("ICE3KG", 6, 8, 5.00, 0, ""), ("ICE3KG", 9, 13, 4.50, 1, "ICE15KG"),
+                ("ICE3KG", 14, 19, 4.20, 1, "ICE3KG"), ("ICE3KG", 20, None, 4.00, 2, "ICE3KG"),
+            ],
+        )
+        mins = minimos_por_producto(conn)
+        assert mins["AGUA10"] == 10 and mins["ICE15KG"] == 15 and mins["ICE3KG"] == 6 and mins["BID20R"] == 1
+
+    with TestClient(erp_app.app) as client:
+        # 3) /api/cotizar con AGUA10 x 5 (bajo mínimo) NO falla, devuelve alerta y ajuste dinámico
+        r_prev = client.post("/api/cotizar", json={
+            "fecha": "2027-01-05", "tipo_doc": "03", "es_cliente_nuevo": True,
+            "distrito": "Puente Piedra", "es_recojo_planta": False,
+            "items": [{"producto": "AGUA10", "cantidad": 5}],
+        })
+        assert r_prev.status_code == 200
+        d = r_prev.json()
+        assert d["cumple_minimos_producto"] is False
+        assert d["alertas_minimo_producto"][0]["min_cantidad"] == 10
+        assert d["evaluacion_distrito"]["estado"] == "bajo_minimo"
+        assert d["recomendaciones"]["ajuste_ruta"]["qty_sugerida"] == 20  # 20 x 3.80 = 76.00 >= 75
+
+        # 4) /api/cotizaciones rechaza AGUA10 x 5 (mínimo 10)
+        r_bad = client.post("/api/cotizaciones?vigencia_dias=7", json={
+            "fecha": "2027-01-05", "es_cliente_nuevo": True, "prospecto_nombre": "Prospecto QA",
+            "distrito": "Puente Piedra", "items": [{"producto": "AGUA10", "cantidad": 5}],
+        })
+        assert r_bad.status_code == 400 and "mínimo de 10" in r_bad.json()["detail"]
+
+        # 5) /api/cotizaciones ACEPTA prospecto nuevo con ICE3KG x 10 (incluye bono ICE15KG) en Puente Piedra
+        r_ok = client.post("/api/cotizaciones?vigencia_dias=10", json={
+            "fecha": "2027-01-05", "es_cliente_nuevo": True,
+            "prospecto_nombre": "Restaurant El Marino", "prospecto_doc_tipo": "6",
+            "prospecto_doc_num": "20609998881", "prospecto_telefono": "987111222",
+            "prospecto_direccion": "Av. Puente Piedra 450",
+            "distrito": "Puente Piedra", "es_recojo_planta": False,
+            "items": [{"producto": "ICE3KG", "cantidad": 10}, {"producto": "AGUA10", "cantidad": 10}],
+        })
+        assert r_ok.status_code == 200
+        cot_id = r_ok.json()["cotizacion_id"]
+
+        # 6) Documento imprimible: SIN emoji 🎁, SIN recomendador interno, CON alto contraste @media print
+        r_html = client.get(f"/comprobantes/cotizacion/{cot_id}")
+        assert r_html.status_code == 200
+        assert "Restaurant El Marino" in r_html.text
+        assert "Puente Piedra" in r_html.text
+        assert "BONIFICACIÓN COMERCIAL" in r_html.text
+        assert "🎁" not in r_html.text
+        assert "Asistente Comercial" not in r_html.text
+        assert "Solo visible para ti" not in r_html.text
+        assert ".doc-header" in r_html.text and "#000000" in r_html.text
+
+        # UBL JSON válido con bonificación gratuita (Cód. 15 / 9996)
+        r_ubl = client.get(f"/comprobantes/cotizacion/{cot_id}/ubl-json")
+        assert r_ubl.status_code == 200
+        ubl = r_ubl.json()
+        assert ubl["cliente"]["nombre"] == "Restaurant El Marino"
+        assert len(ubl["lineas_gratuitas_bonificacion"]) == 1
+        assert ubl["lineas_gratuitas_bonificacion"][0]["tipo_afectacion_igv"] == "15"
+
+        # 7) Endpoint público /api/public/catalogo.json incluye reglas_entrega y min_cantidad
+        r_cat = client.get("/api/public/catalogo.json")
+        assert r_cat.status_code == 200
+        cat = r_cat.json()
+        assert cat["reglas_entrega"]["recojo_sin_minimo"] is True
+        assert len(cat["reglas_entrega"]["distritos"]) == 10
+        p_agua = next(p for p in cat["productos"] if p["codigo"] == "AGUA10")
+        assert p_agua["min_cantidad"] == 10
+
+        # Script JS incluye evaluarDistrito
+        r_js = client.get("/productos/export/js")
+        assert r_js.status_code == 200 and "evaluarDistrito" in r_js.text
+
+        # 8) CRUD de zona de entrega desde /productos/zona-entrega
+        assert client.post("/productos/zona-entrega", data={
+            "distrito": "Zapallal", "zona": "Zona 3 (Intermedia)",
+            "minimo_ruta": "80", "minimo_inmediato": "160", "recargo_movilidad": "10", "orden": "15",
+        }, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            z = obtener_distrito_cfg(conn, "Zapallal")
+            assert z is not None and z["minimo_ruta"] == 80.0 and z["recargo_movilidad"] == 10.0
+
+        # 9) Eliminar cliente que tiene cotización previa preserva la cotización como prospecto (sin error FK)
+        with database.db_session(seeded_env) as conn:
+            cid_temp = guardar_cliente(conn, {"nombre": "Prospecto Con Cot", "doc_tipo": "1", "doc_num": "71112223", "zona": "Ancón"})
+        r_ct = client.post("/api/cotizaciones?vigencia_dias=7", json={
+            "fecha": "2027-01-06", "cliente_id": cid_temp,
+            "items": [{"producto": "BID20R", "cantidad": 5}],
+        })
+        assert r_ct.status_code == 200
+        ct_id = r_ct.json()["cotizacion_id"]
+        with database.db_session(seeded_env) as conn:
+            assert eliminar_cliente(conn, cid_temp) == "eliminado"
+            q_pres = conn.execute("SELECT cliente_id, prospecto_nombre FROM cotizaciones WHERE id=?", (ct_id,)).fetchone()
+            assert q_pres["cliente_id"] is None and q_pres["prospecto_nombre"] == "Prospecto Con Cot"
+
+
+
 
 
 

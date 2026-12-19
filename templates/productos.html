@@ -134,6 +134,59 @@
     </form>
   </section>
 </div>
+
+<!-- 3. REGLAS DE ENTREGA Y PEDIDOS MÍNIMOS POR DISTRITO (SYNC WEB) -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+    <h2 class="text-sm font-bold text-slate-900 mb-1">Reglas de Entrega y Pedidos Mínimos por Distrito</h2>
+    <p class="text-[11px] text-slate-500 mb-3">Sincronizadas automáticamente con el emisor de cotizaciones y <code>/api/public/catalogo.json</code>. Recojo en planta no exige monto mínimo.</p>
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Zona</th><th>Distrito / Sector</th><th>Mín. Día de Ruta</th><th>Mín. Envío Inmediato</th><th>Recargo Mov.</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for z in zonas_entrega_lista %}
+        <tr class="hover">
+          <td class="text-slate-600">{{ z.zona }}</td>
+          <td class="font-semibold">{{ z.distrito }}</td>
+          <td class="tabular-nums font-bold text-sky-700">S/ {{ "%.2f"|format(z.minimo_ruta) }}</td>
+          <td class="tabular-nums font-bold text-emerald-700">S/ {{ "%.2f"|format(z.minimo_inmediato) }}</td>
+          <td class="tabular-nums">S/ {{ "%.2f"|format(z.recargo_movilidad) }}</td>
+          <td><span class="pill {{ 'pill-green' if z.activo else 'pill-slate' }}">{{ 'Activo' if z.activo else 'Inactivo' }}</span></td>
+          <td class="whitespace-nowrap space-x-1">
+            <button type="button" onclick='editarZonaEntrega({{ z|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+            <form method="post" action="/productos/zona-entrega/{{ z.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar regla de distrito?')">
+              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-slate-400 py-4">No hay distritos configurados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5 h-fit">
+    <div class="flex justify-between items-center">
+      <h3 class="text-sm font-bold text-slate-900" id="ze-form-title">Agregar / Editar Distrito</h3>
+      <button type="button" onclick="resetZonaForm()" class="btn btn-ghost btn-xs">Limpiar</button>
+    </div>
+    <form method="post" action="/productos/zona-entrega" class="space-y-2 text-xs">
+      <input type="hidden" name="zona_id" id="ze-id" value="" />
+      <div><label class="text-[11px] text-slate-500">Distrito / Sector</label><input type="text" name="distrito" id="ze-dist" placeholder="Ej. Puente Piedra" required class="input input-bordered input-xs w-full bg-white" /></div>
+      <div><label class="text-[11px] text-slate-500">Zona</label><input type="text" name="zona" id="ze-zona" placeholder="Ej. Zona 3 (Intermedia)" required class="input input-bordered input-xs w-full bg-white" /></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-[11px] text-slate-500">Mín. Ruta (S/)</label><input type="number" step="0.01" min="0" name="minimo_ruta" id="ze-ruta" value="30" required class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Mín. Inmediato (S/)</label><input type="number" step="0.01" min="0" name="minimo_inmediato" id="ze-inm" value="55" required class="input input-bordered input-xs w-full bg-white" /></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-[11px] text-slate-500">Recargo Mov. (S/)</label><input type="number" step="0.01" min="0" name="recargo_movilidad" id="ze-rec" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Orden</label><input type="number" name="orden" id="ze-ord" value="20" class="input input-bordered input-xs w-full bg-white" /></div>
+      </div>
+      <label class="flex items-center gap-1.5"><input type="checkbox" name="activo" id="ze-act" value="1" checked class="checkbox checkbox-xs" /> Activo en cotizaciones y web</label>
+      <button type="submit" class="btn btn-primary btn-sm w-full">Guardar Distrito</button>
+    </form>
+  </section>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -179,6 +232,28 @@ function resetTarForm() {
   document.getElementById('tf-max').value = '';
   document.getElementById('tf-pre').value = '';
   document.getElementById('tf-bu').value = 0;
+}
+function editarZonaEntrega(z) {
+  document.getElementById('ze-form-title').textContent = 'Editando ' + z.distrito;
+  document.getElementById('ze-id').value = z.id;
+  document.getElementById('ze-dist').value = z.distrito;
+  document.getElementById('ze-zona').value = z.zona;
+  document.getElementById('ze-ruta').value = z.minimo_ruta;
+  document.getElementById('ze-inm').value = z.minimo_inmediato;
+  document.getElementById('ze-rec').value = z.recargo_movilidad || 0;
+  document.getElementById('ze-ord').value = z.orden || 50;
+  document.getElementById('ze-act').checked = Boolean(z.activo);
+}
+function resetZonaForm() {
+  document.getElementById('ze-form-title').textContent = 'Agregar / Editar Distrito';
+  document.getElementById('ze-id').value = '';
+  document.getElementById('ze-dist').value = '';
+  document.getElementById('ze-zona').value = '';
+  document.getElementById('ze-ruta').value = 30;
+  document.getElementById('ze-inm').value = 55;
+  document.getElementById('ze-rec').value = 0;
+  document.getElementById('ze-ord').value = 20;
+  document.getElementById('ze-act').checked = true;
 }
 </script>
 {% endblock %}

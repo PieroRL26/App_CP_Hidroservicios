@@ -60,6 +60,11 @@
       <div id="venta-lineas" class="space-y-2"></div>
     </div>
 
+    <div id="v-distrito-tip" class="hidden p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs flex flex-wrap items-center justify-between gap-2">
+      <div id="v-distrito-tip-txt"></div>
+      <div id="v-distrito-tip-btns" class="flex flex-wrap gap-1.5"></div>
+    </div>
+
     <div class="grid grid-cols-2 md:grid-cols-6 gap-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl p-3">
       <div><label class="text-[11px] text-slate-500">Medio de Pago</label>
         <select id="v-medio" class="select select-bordered select-xs w-full bg-white">
@@ -211,7 +216,12 @@
 const LOTES_DISP = {{ lotes_disp | tojson }};
 const PROD_MAP = {{ PRODUCTOS | tojson }};
 const PROD_ACTIVOS = {{ PRODUCTOS_ACTIVOS | tojson }};
+const V_MINS = {{ MINIMOS_PRODUCTO | tojson }};
 let EDIT_VENTA_ID = null;
+
+function getMinVenta(cod) {
+  return Math.max(1, parseInt(V_MINS[cod] || 1, 10));
+}
 
 function crearSelectLotes(producto, preLoteId = null, prePrecio = null) {
   const opts = LOTES_DISP.filter(l => l.producto === producto);
@@ -225,13 +235,16 @@ function crearSelectLotes(producto, preLoteId = null, prePrecio = null) {
     opts.map(l => `<option value="${l.id}" ${preLoteId === l.id ? 'selected' : ''}>${l.codigo} (disp: ${l.disponible})</option>`).join('') + `</select>`;
 }
 
-function agregarLineaVenta(prodDef = 'BID20R', qtyDef = 1, preLoteId = null, prePrecio = null) {
+function agregarLineaVenta(prodDef = 'BID20R', qtyDef = null, preLoteId = null, prePrecio = null) {
+  const actKeys = Object.keys(PROD_ACTIVOS);
+  const prod = PROD_ACTIVOS[prodDef] ? prodDef : (actKeys[0] || prodDef);
+  const qty = qtyDef !== null ? qtyDef : getMinVenta(prod);
   const wrap = document.getElementById('venta-lineas');
   const row = document.createElement('div');
   row.className = 'v-row grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded-lg border border-slate-200';
-  const baseMap = Object.keys(PROD_ACTIVOS).includes(prodDef) ? PROD_ACTIVOS : PROD_MAP;
+  const baseMap = actKeys.includes(prod) ? PROD_ACTIVOS : PROD_MAP;
   const prodOpts = Object.entries(baseMap).map(([cod, info]) =>
-    `<option value="${cod}" ${prodDef===cod?'selected':''}>${info.nombre}</option>`
+    `<option value="${cod}" ${prod===cod?'selected':''}>${info.nombre}</option>`
   ).join('');
   row.innerHTML = `
     <div class="col-span-4">
@@ -239,8 +252,8 @@ function agregarLineaVenta(prodDef = 'BID20R', qtyDef = 1, preLoteId = null, pre
         ${prodOpts}
       </select>
     </div>
-    <div class="col-span-2"><input type="number" min="1" value="${qtyDef}" class="v-qty input input-bordered input-xs w-full bg-white" onchange="cotizarVentaUI()" /></div>
-    <div class="col-span-5 v-lote-wrap">${crearSelectLotes(prodDef, preLoteId, prePrecio)}</div>
+    <div class="col-span-2"><input type="number" min="1" value="${qty}" class="v-qty input input-bordered input-xs w-full bg-white" onchange="cotizarVentaUI()" /></div>
+    <div class="col-span-5 v-lote-wrap">${crearSelectLotes(prod, preLoteId, prePrecio)}</div>
     <div class="col-span-1 text-right"><button type="button" onclick="this.closest('.v-row').remove(); cotizarVentaUI()" class="btn btn-ghost btn-xs text-red-600">✕</button></div>
   `;
   wrap.appendChild(row);
@@ -249,7 +262,17 @@ function agregarLineaVenta(prodDef = 'BID20R', qtyDef = 1, preLoteId = null, pre
 
 function actualizarLoteRow(sel) {
   const row = sel.closest('.v-row');
+  const minQ = getMinVenta(sel.value);
+  const qEl = row.querySelector('.v-qty');
+  if (parseInt(qEl.value || '0', 10) < minQ) qEl.value = minQ;
   row.querySelector('.v-lote-wrap').innerHTML = crearSelectLotes(sel.value);
+  cotizarVentaUI();
+}
+
+function aplicarQtyVenta(cod, nuevaQty) {
+  const rows = Array.from(document.querySelectorAll('.v-row'));
+  const t = rows.find(r => r.querySelector('.v-prod').value === cod);
+  if (t) t.querySelector('.v-qty').value = nuevaQty;
   cotizarVentaUI();
 }
 
@@ -322,13 +345,37 @@ async function cotizarVentaUI() {
     document.getElementById('v-total').textContent = fmtSoles(data.total);
     const bonosEl = document.getElementById('v-bonos-banner');
     if (data.items_bonificacion && data.items_bonificacion.length) {
-      bonosEl.textContent = '🎁 Ítem gratuito UBL (Cód. 15): ' + data.items_bonificacion.map(b => `${b.cantidad}x ${b.nombre_prod} (Ref. S/ ${b.valor_ref_total.toFixed(2)}, cobro S/ 0.00)`).join(' · ');
+      bonosEl.textContent = 'Ítem gratuito UBL (Cód. 15): ' + data.items_bonificacion.map(b => `${b.cantidad}x ${b.nombre_prod} (Ref. S/ ${b.valor_ref_total.toFixed(2)}, cobro S/ 0.00)`).join(' · ');
       bonosEl.classList.remove('hidden');
     } else if (data.bonificaciones && data.bonificaciones.length) {
-      bonosEl.textContent = '🎁 Bonos incluidos: ' + data.bonificaciones.map(b => `+${b.unidades} ${b.nombre || b.nombre_producto}`).join(', ');
+      bonosEl.textContent = 'Bonos incluidos: ' + data.bonificaciones.map(b => `+${b.unidades} ${b.nombre || b.nombre_producto}`).join(', ');
       bonosEl.classList.remove('hidden');
     } else {
       bonosEl.classList.add('hidden');
+    }
+    const tipBox = document.getElementById('v-distrito-tip');
+    const tipTxt = document.getElementById('v-distrito-tip-txt');
+    const tipBtns = document.getElementById('v-distrito-tip-btns');
+    const rec = data.recomendaciones || {};
+    const ev = rec.evaluacion_distrito || {};
+    const viol = rec.violaciones_min_producto || [];
+    if (viol.length) {
+      tipBox.classList.remove('hidden');
+      tipTxt.innerHTML = `<strong>Mínimo por producto:</strong> ${viol.map(v => `${v.nombre} (${v.qty_actual}/${v.min_cantidad} u.)`).join(' · ')}`;
+      tipBtns.innerHTML = viol.map(v => `<button type="button" onclick="aplicarQtyVenta('${v.producto}', ${v.min_cantidad})" class="btn btn-xs btn-error text-white">Ajustar ${v.nombre} a ${v.min_cantidad}</button>`).join('');
+    } else if (ev.estado === 'bajo_minimo' && rec.ajuste_ruta) {
+      const ar = rec.ajuste_ruta;
+      tipBox.classList.remove('hidden');
+      tipTxt.innerHTML = `<strong>Bajo mínimo (${ev.distrito}):</strong> Faltan S/ ${ev.falta_ruta.toFixed(2)} para ruta (S/ ${ev.minimo_ruta.toFixed(2)}).`;
+      tipBtns.innerHTML = `<button type="button" onclick="aplicarQtyVenta('${ar.producto}', ${ar.qty_sugerida})" class="btn btn-xs btn-primary">Ajustar ${ar.nombre} a ${ar.qty_sugerida} u.</button>`;
+    } else if (ev.estado === 'dia_de_ruta') {
+      tipBox.classList.remove('hidden');
+      tipTxt.innerHTML = `<strong>Día de ruta OK (${ev.distrito}):</strong> Faltan S/ ${ev.falta_inmediato.toFixed(2)} para envío inmediato (S/ ${ev.minimo_inmediato.toFixed(2)}).`;
+      tipBtns.innerHTML = '';
+    } else {
+      tipBox.classList.add('hidden');
+      tipTxt.innerHTML = '';
+      tipBtns.innerHTML = '';
     }
     actualizarBannerFidelidad(data.fidelizacion);
   } else {
@@ -359,7 +406,7 @@ function cancelarEdicionVenta() {
   document.getElementById('v-cancel-edit').classList.add('hidden');
   document.getElementById('v-pagado').value = '';
   document.getElementById('venta-lineas').innerHTML = '';
-  agregarLineaVenta('BID20R', 5);
+  agregarLineaVenta('BID20R', getMinVenta('BID20R'));
 }
 
 async function registrarVentaUI() {
@@ -385,6 +432,6 @@ async function registrarVentaUI() {
   }
 }
 
-agregarLineaVenta('BID20R', 5);
+agregarLineaVenta('BID20R', getMinVenta('BID20R'));
 </script>
 {% endblock %}
