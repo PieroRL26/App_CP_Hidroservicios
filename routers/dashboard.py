@@ -18,7 +18,7 @@ router = APIRouter()
 
 @router.get("/health")
 def health() -> Dict[str, str]:
-    return {"status": "ok", "db": str(DB_PATH.name), "version": APP_VERSION}
+    return {"status": "ok"}
 
 
 @router.get("/", response_class=HTMLResponse)

@@ -300,7 +300,7 @@ function agregarLineaEm(prodDef = null, qtyDef = null) {
   const wrap = document.getElementById('em-lineas');
   const row = document.createElement('div');
   row.className = 'em-row grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded-lg border border-slate-200';
-  const optsProd = Object.values(EM_PRODS).map(p => `<option value="${p.codigo}" ${p.codigo===prod?'selected':''}>${p.nombre}</option>`).join('');
+  const optsProd = Object.values(EM_PRODS).map(p => `<option value="${escapeHtml(p.codigo)}" ${p.codigo===prod?'selected':''}>${escapeHtml(p.nombre)}</option>`).join('');
   row.innerHTML = `
     <div class="col-span-5"><select class="em-prod select select-bordered select-xs w-full bg-white" onchange="cambiarProdEm(this)">${optsProd}</select></div>
     <div class="col-span-2">
@@ -339,6 +339,13 @@ function aplicarCantidadProd(cod, nuevaQty) {
 function corregirTodosMinimos(violaciones) {
   (violaciones || []).forEach(v => aplicarCantidadProd(v.producto, v.min_cantidad));
 }
+let _ULTIMAS_VIOLACIONES = [];
+document.addEventListener('click', (e) => {
+  const btnMin = e.target.closest('.btn-corregir-minimos');
+  if (btnMin) { corregirTodosMinimos(_ULTIMAS_VIOLACIONES); return; }
+  const btnQty = e.target.closest('.btn-aplicar-qty-em');
+  if (btnQty) { aplicarCantidadProd(btnQty.dataset.cod, Number(btnQty.dataset.qty)); }
+});
 
 function toggleEmisorModo() {
   const isCot = document.getElementById('em-tipo').value === 'COT';
@@ -402,12 +409,12 @@ function renderRecomendador(rec) {
   // 1. Mínimos por producto
   const minEl = document.getElementById('em-rec-minprod');
   const viol = rec.violaciones_min_producto || [];
+  _ULTIMAS_VIOLACIONES = viol;
   if (viol.length) {
     minEl.classList.remove('hidden');
-    const violJson = JSON.stringify(viol).replace(/'/g, '&#39;');
     minEl.innerHTML = `<div class="p-2 rounded-lg bg-red-50 border border-red-200 text-red-900 flex flex-wrap items-center justify-between gap-2">
-      <div><strong>Debajo del mínimo por producto:</strong> ${viol.map(v => `${v.nombre} (${v.qty_actual}/${v.min_cantidad} u.)`).join(' · ')}</div>
-      <button type="button" onclick='corregirTodosMinimos(${violJson})' class="btn btn-xs btn-error text-white">Corregir mínimos</button>
+      <div><strong>Debajo del mínimo por producto:</strong> ${viol.map(v => `${escapeHtml(v.nombre)} (${Number(v.qty_actual)}/${Number(v.min_cantidad)} u.)`).join(' · ')}</div>
+      <button type="button" class="btn-corregir-minimos btn btn-xs btn-error text-white">Corregir mínimos</button>
     </div>`;
   } else {
     minEl.classList.add('hidden');
@@ -422,28 +429,28 @@ function renderRecomendador(rec) {
   if (ev.estado === 'recojo_en_planta') {
     badge = `<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900"><strong>Recojo en planta:</strong> Sin mínimo de monto. Solo aplica el mínimo por producto.</div>`;
   } else if (ev.estado === 'envio_inmediato') {
-    badge = `<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900"><strong>Cumple envío inmediato (${ev.distrito}):</strong> Supera el mínimo de S/ ${ev.minimo_inmediato.toFixed(2)} (y también día de ruta S/ ${ev.minimo_ruta.toFixed(2)}).</div>`;
+    badge = `<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900"><strong>Cumple envío inmediato (${escapeHtml(ev.distrito)}):</strong> Supera el mínimo de S/ ${Number(ev.minimo_inmediato).toFixed(2)} (y también día de ruta S/ ${Number(ev.minimo_ruta).toFixed(2)}).</div>`;
   } else if (ev.estado === 'dia_de_ruta') {
-    badge = `<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900"><strong>Cumple día de ruta (${ev.distrito} — ${ev.zona}):</strong> Mín. ruta S/ ${ev.minimo_ruta.toFixed(2)} OK. Faltan <strong>S/ ${ev.falta_inmediato.toFixed(2)}</strong> para envío inmediato (S/ ${ev.minimo_inmediato.toFixed(2)}).</div>`;
+    badge = `<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900"><strong>Cumple día de ruta (${escapeHtml(ev.distrito)} — ${escapeHtml(ev.zona)}):</strong> Mín. ruta S/ ${Number(ev.minimo_ruta).toFixed(2)} OK. Faltan <strong>S/ ${Number(ev.falta_inmediato).toFixed(2)}</strong> para envío inmediato (S/ ${Number(ev.minimo_inmediato).toFixed(2)}).</div>`;
     if (rec.ajuste_inmediato) {
       const ai = rec.ajuste_inmediato;
-      btns = `<button type="button" onclick="aplicarCantidadProd('${ai.producto}', ${ai.qty_sugerida})" class="btn btn-xs btn-outline border-amber-500 text-amber-900">Subir a envío inmediato (${ai.nombre} → ${ai.qty_sugerida} u.)</button>`;
+      btns = `<button type="button" data-cod="${escapeHtml(ai.producto)}" data-qty="${Number(ai.qty_sugerida)}" class="btn-aplicar-qty-em btn btn-xs btn-outline border-amber-500 text-amber-900">Subir a envío inmediato (${escapeHtml(ai.nombre)} → ${Number(ai.qty_sugerida)} u.)</button>`;
     }
   } else if (ev.estado === 'bajo_minimo') {
-    badge = `<div class="p-2 rounded-lg bg-orange-50 border border-orange-300 text-orange-950"><strong>Bajo el mínimo en ${ev.distrito} (${ev.zona}):</strong> Faltan <strong>S/ ${ev.falta_ruta.toFixed(2)}</strong> para día de ruta (S/ ${ev.minimo_ruta.toFixed(2)}) · Faltan S/ ${ev.falta_inmediato.toFixed(2)} para inmediato (S/ ${ev.minimo_inmediato.toFixed(2)}).${ev.recargo_movilidad > 0 ? ` Recargo ref.: S/ ${ev.recargo_movilidad.toFixed(2)}.` : ''}</div>`;
+    badge = `<div class="p-2 rounded-lg bg-orange-50 border border-orange-300 text-orange-950"><strong>Bajo el mínimo en ${escapeHtml(ev.distrito)} (${escapeHtml(ev.zona)}):</strong> Faltan <strong>S/ ${Number(ev.falta_ruta).toFixed(2)}</strong> para día de ruta (S/ ${Number(ev.minimo_ruta).toFixed(2)}) · Faltan S/ ${Number(ev.falta_inmediato).toFixed(2)} para inmediato (S/ ${Number(ev.minimo_inmediato).toFixed(2)}).${ev.recargo_movilidad > 0 ? ` Recargo ref.: S/ ${Number(ev.recargo_movilidad).toFixed(2)}.` : ''}</div>`;
     const parts = [];
     if (rec.ajuste_ruta) {
       const ar = rec.ajuste_ruta;
-      parts.push(`<button type="button" onclick="aplicarCantidadProd('${ar.producto}', ${ar.qty_sugerida})" class="btn btn-xs btn-primary">Ajustar al mínimo recomendado (${ar.nombre}: ${ar.qty_sugerida} u. · S/ ${ar.subtotal_total_nuevo.toFixed(2)})</button>`);
+      parts.push(`<button type="button" data-cod="${escapeHtml(ar.producto)}" data-qty="${Number(ar.qty_sugerida)}" class="btn-aplicar-qty-em btn btn-xs btn-primary">Ajustar al mínimo recomendado (${escapeHtml(ar.nombre)}: ${Number(ar.qty_sugerida)} u. · S/ ${Number(ar.subtotal_total_nuevo).toFixed(2)})</button>`);
     }
     if (rec.opcion_optima) {
       const oo = rec.opcion_optima;
-      const bTxt = oo.bono_unidades > 0 ? ` +${oo.bono_unidades} ${oo.bono_nombre} gratis` : '';
-      parts.push(`<button type="button" onclick="aplicarCantidadProd('${oo.producto}', ${oo.qty_sugerida})" class="btn btn-xs btn-secondary">Mejor valor (${oo.nombre}: ${oo.qty_sugerida} u. a S/ ${oo.precio_nuevo.toFixed(2)}${bTxt})</button>`);
+      const bTxt = oo.bono_unidades > 0 ? ` +${Number(oo.bono_unidades)} ${escapeHtml(oo.bono_nombre)} gratis` : '';
+      parts.push(`<button type="button" data-cod="${escapeHtml(oo.producto)}" data-qty="${Number(oo.qty_sugerida)}" class="btn-aplicar-qty-em btn btn-xs btn-secondary">Mejor valor (${escapeHtml(oo.nombre)}: ${Number(oo.qty_sugerida)} u. a S/ ${Number(oo.precio_nuevo).toFixed(2)}${bTxt})</button>`);
     }
     if (rec.ajuste_inmediato) {
       const ai = rec.ajuste_inmediato;
-      parts.push(`<button type="button" onclick="aplicarCantidadProd('${ai.producto}', ${ai.qty_sugerida})" class="btn btn-xs btn-outline border-indigo-400 text-indigo-900">Envío inmediato (${ai.qty_sugerida} u.)</button>`);
+      parts.push(`<button type="button" data-cod="${escapeHtml(ai.producto)}" data-qty="${Number(ai.qty_sugerida)}" class="btn-aplicar-qty-em btn btn-xs btn-outline border-indigo-400 text-indigo-900">Envío inmediato (${Number(ai.qty_sugerida)} u.)</button>`);
     }
     btns = parts.join(' ');
   } else {
@@ -458,10 +465,10 @@ function renderRecomendador(rec) {
     upEl.classList.remove('hidden');
     upEl.innerHTML = `<div class="font-semibold text-indigo-950">Mejor cantidad de compra (próximo tramo / bono):</div>` +
       ops.map(o => {
-        const bTxt = o.bono_unidades > 0 ? ` y gana <strong>+${o.bono_unidades} ${o.bono_nombre} gratis</strong>` : '';
+        const bTxt = o.bono_unidades > 0 ? ` y gana <strong>+${Number(o.bono_unidades)} ${escapeHtml(o.bono_nombre)} gratis</strong>` : '';
         return `<div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-indigo-100 rounded-lg px-2.5 py-1.5">
-          <span><strong>${o.nombre}:</strong> de ${o.qty_actual} → <strong>${o.qty_sugerida} u.</strong> (+${o.diferencia_qty}) · baja a S/ ${o.precio_nuevo.toFixed(2)}/u${bTxt} (costo ef.: S/ ${o.costo_efectivo_nuevo.toFixed(2)}/u)</span>
-          <button type="button" onclick="aplicarCantidadProd('${o.producto}', ${o.qty_sugerida})" class="btn btn-xs btn-outline border-indigo-400 text-indigo-800">Aplicar</button>
+          <span><strong>${escapeHtml(o.nombre)}:</strong> de ${Number(o.qty_actual)} → <strong>${Number(o.qty_sugerida)} u.</strong> (+${Number(o.diferencia_qty)}) · baja a S/ ${Number(o.precio_nuevo).toFixed(2)}/u${bTxt} (costo ef.: S/ ${Number(o.costo_efectivo_nuevo).toFixed(2)}/u)</span>
+          <button type="button" data-cod="${escapeHtml(o.producto)}" data-qty="${Number(o.qty_sugerida)}" class="btn-aplicar-qty-em btn btn-xs btn-outline border-indigo-400 text-indigo-800">Aplicar</button>
         </div>`;
       }).join('');
   } else {
@@ -476,10 +483,10 @@ function renderRecomendador(rec) {
   if (equiv.length) {
     eqWrap.classList.remove('hidden');
     eqEl.innerHTML = equiv.map(e => {
-      const bTxt = e.bono_unidades > 0 ? ` (+${e.bono_unidades} bono)` : '';
+      const bTxt = e.bono_unidades > 0 ? ` (+${Number(e.bono_unidades)} bono)` : '';
       return `<div class="bg-white border border-indigo-100 rounded-lg px-2.5 py-1.5 flex justify-between items-center gap-2">
-        <span><strong>${e.qty_ruta} u.</strong> ${e.nombre}${bTxt}</span>
-        <span class="tabular-nums text-indigo-900 font-semibold">S/ ${e.subtotal_ruta.toFixed(2)}</span>
+        <span><strong>${Number(e.qty_ruta)} u.</strong> ${escapeHtml(e.nombre)}${bTxt}</span>
+        <span class="tabular-nums text-indigo-900 font-semibold">S/ ${Number(e.subtotal_ruta).toFixed(2)}</span>
       </div>`;
     }).join('');
   } else {
@@ -509,7 +516,7 @@ async function cotizarEmisor() {
     if (d.items_bonificacion && d.items_bonificacion.length) {
       bBox.classList.remove('hidden');
       document.getElementById('em-bonos-txt').innerHTML = d.items_bonificacion.map(b =>
-        `• <strong>${b.cantidad}x ${b.nombre_prod}</strong> (${b.detalle_origen}) — Cód. Afectación ${b.tipo_afectacion_igv} · Val. Ref.: S/ ${b.valor_ref_total.toFixed(2)} · <strong>A cobrar: S/ 0.00</strong>`
+        `• <strong>${Number(b.cantidad)}x ${escapeHtml(b.nombre_prod)}</strong> (${escapeHtml(b.detalle_origen)}) — Cód. Afectación ${escapeHtml(b.tipo_afectacion_igv)} · Val. Ref.: S/ ${Number(b.valor_ref_total).toFixed(2)} · <strong>A cobrar: S/ 0.00</strong>`
       ).join('<br>');
     } else {
       bBox.classList.add('hidden');

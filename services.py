@@ -781,6 +781,8 @@ def ajustar_inventario(conn, item_id: int, fecha: str, cantidad: float, tipo: st
 
 def _revertir_movimientos(conn, campo: str, ref_id: int) -> None:
     """Reversa salidas/ingresos de inventario vinculados a lote/venta/compra."""
+    if campo not in ("lote_id", "venta_id", "compra_id"):
+        raise ValueError(f"Campo de referencia inválido: {campo}")
     for m in rows(conn.execute(f"SELECT * FROM movimientos_inv WHERE {campo}=?", (ref_id,))):
         it = conn.execute("SELECT * FROM items WHERE id=?", (m["item_id"],)).fetchone()
         if m["cantidad"] > 0 and it["stock"] + 1e-9 < m["cantidad"]:
@@ -1228,12 +1230,18 @@ def guardar_cliente(conn, data: Dict[str, Any], cliente_id: Optional[int] = None
         raise BusinessError("El RUC debe tener 11 dígitos.")
     if doc_tipo == "1" and doc and (len(doc) != 8 or not doc.isdigit()):
         raise BusinessError("El DNI debe tener 8 dígitos.")
+    maps_url = (data.get("maps_url") or "").strip()
+    if maps_url:
+        from urllib.parse import urlparse
+        parsed_maps = urlparse(maps_url)
+        if parsed_maps.scheme.lower() not in ("http", "https") or not parsed_maps.netloc:
+            raise BusinessError("La URL de Google Maps debe iniciar con https:// o http://")
     vals = (
         nombre, doc_tipo, doc, data.get("telefono"), data.get("direccion"),
         data.get("zona") or "General",
         data.get("frecuencia_estimada_dias") or None,
         data.get("meta_mensual") or None,
-        (data.get("maps_url") or "").strip(),
+        maps_url,
         (data.get("comentario") or "").strip(),
     )
     if cliente_id:

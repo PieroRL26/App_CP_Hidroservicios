@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# deploy/deploy_server.sh - Despliega o actualiza ACQUA Nova ERP en el servidor Linux (pieco-ts)
+# deploy/deploy_server.sh - Despliega o actualiza ACQUA Nova ERP en el servidor Linux (systemd)
 set -euo pipefail
 
 REPO_URL="https://github.com/PieroRL26/App_CP_Hidroservicios.git"
@@ -18,14 +18,15 @@ cd "${APP_DIR}"
 
 echo "==> [2/4] Configurando entorno virtual Python..."
 if [ ! -x ".venv_erp/bin/python" ]; then
-  python3 -m venv .venv_erp || (python3 -m venv --without-pip .venv_erp && curl -sS https://bootstrap.pypa.io/get-pip.py | .venv_erp/bin/python)
+  python3 -m venv .venv_erp
 fi
 .venv_erp/bin/pip install --upgrade pip -q
 .venv_erp/bin/pip install -r requirements.txt -q
 
-echo "==> [3/4] Inicializando base de datos si no existe..."
-if [ ! -f "erp_acqua.db" ]; then
-  .venv_erp/bin/python seed.py
+echo "==> [3/4] Verificando archivo .env..."
+if [ ! -f ".env" ]; then
+  echo "AVISO: No existe .env. Copia .env.example a .env y define ERP_SESSION_SECRET antes de iniciar."
+  exit 1
 fi
 
 echo "==> [4/4] Configurando servicio systemd erp-acqua..."
@@ -37,12 +38,12 @@ if command -v sudo >/dev/null 2>&1; then
   sudo systemctl restart erp-acqua
   sudo systemctl status erp-acqua --no-pager -l | head -n 15
 else
-  echo "systemd/sudo no disponible; iniciando con nohup..."
+  echo "systemd/sudo no disponible; iniciando con nohup en 127.0.0.1:8000..."
   pkill -f "uvicorn app:app" || true
-  nohup .venv_erp/bin/uvicorn app:app --host 0.0.0.0 --port 8000 > erp.log 2>&1 &
+  nohup .venv_erp/bin/uvicorn app:app --host 127.0.0.1 --port 8000 --no-server-header > erp.log 2>&1 &
 fi
 
 echo ""
 echo "Despliegue completado."
-echo " - Tailscale: http://100.116.127.124:8000"
-echo " - Local:     http://127.0.0.1:8000"
+echo " - Loopback local: http://127.0.0.1:8000"
+echo " - Configura Tailscale Funnel / reverse proxy hacia http://127.0.0.1:8000"

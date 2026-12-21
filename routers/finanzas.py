@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 import security
 from database import DOCS_DIR, db_session, rows
 from models import CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, MEDIOS_PAGO_COMPRA, TIPOS_DOC_COMPRA
-from routers.deps import base_ctx, redir, require_module, sanitize_filename, templates, to_float
+from routers.deps import base_ctx, read_upload_limited, redir, require_module, safe_mime_for_filename, sanitize_filename, templates, to_float, validate_file_magic
 from services import (
     BusinessError,
     actualizar_compra,
@@ -285,9 +285,13 @@ async def post_subir_documento(
     ext = Path(archivo.filename or "").suffix.lower()
     if ext not in ALLOWED_DOC_EXT:
         return redir("/finanzas", err="Formato no soportado. Suba PDF, PNG, JPG o WEBP.")
-    data = await archivo.read()
-    if len(data) > 15 * 1024 * 1024:
-        return redir("/finanzas", err="El archivo supera 15 MB.")
+    if (user.get("rol") or "").upper() != "ADMIN" and categoria.strip().upper() != "CERT_SANITARIO":
+        raise HTTPException(403, "Solo un Administrador puede subir documentos financieros o contratos.")
+    data = await read_upload_limited(archivo, 15 * 1024 * 1024)
+    try:
+        safe_mime = validate_file_magic(data, ext)
+    except ValueError as e:
+        return redir("/finanzas", err=str(e))
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     safe_name = sanitize_filename(archivo.filename or f"doc{ext}")
     (DOCS_DIR / safe_name).write_bytes(data)
@@ -296,8 +300,8 @@ async def post_subir_documento(
         did = conn.execute(
             "INSERT INTO documentos_digitales(fecha, categoria, titulo, filename, nombre_original, mime_type, "
             "tamano_bytes, compra_id, lote_id, notas, subido_por) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (fecha, categoria, titulo.strip(), safe_name, archivo.filename or safe_name,
-             archivo.content_type or "application/octet-stream", len(data),
+            (fecha, categoria, titulo.strip(), safe_name, Path(archivo.filename or safe_name).name,
+             safe_mime, len(data),
              int(compra_id) if compra_id else None, int(lote_id) if lote_id else None,
              notas.strip(), user["usuario"]),
         ).lastrowid
@@ -309,15 +313,19 @@ async def post_subir_documento(
 @router.get("/finanzas/documentos/{doc_id}/ver")
 def ver_documento_digital(request: Request, doc_id: int):
     with db_session() as conn:
-        require_module(request, conn, "documentos")
+        user = require_module(request, conn, "documentos")
         doc = conn.execute("SELECT * FROM documentos_digitales WHERE id=?", (doc_id,)).fetchone()
         if not doc:
             raise HTTPException(404, "Documento no encontrado.")
-        path = DOCS_DIR / doc["filename"]
-        if not path.exists():
+        if (user.get("rol") or "").upper() != "ADMIN":
+            if (doc["categoria"] or "").upper() != "CERT_SANITARIO" and doc["subido_por"] != user.get("usuario"):
+                raise HTTPException(403, "No tienes permiso para ver este documento financiero.")
+        docs_root = DOCS_DIR.resolve()
+        path = (docs_root / Path(doc["filename"]).name).resolve()
+        if not path.is_relative_to(docs_root) or not path.exists():
             raise HTTPException(404, "Archivo físico no encontrado.")
-        return FileResponse(path, media_type=doc["mime_type"] or "application/octet-stream",
-                            filename=doc["nombre_original"] or doc["filename"])
+        return FileResponse(path, media_type=safe_mime_for_filename(doc["filename"]),
+                            filename=Path(doc["nombre_original"] or doc["filename"]).name)
 
 
 @router.post("/finanzas/documentos/{doc_id}/eliminar")
@@ -326,8 +334,12 @@ def post_eliminar_documento(request: Request, doc_id: int):
         user = require_module(request, conn, "documentos")
         doc = conn.execute("SELECT * FROM documentos_digitales WHERE id=?", (doc_id,)).fetchone()
         if doc:
-            f = DOCS_DIR / doc["filename"]
-            if f.exists():
+            if (user.get("rol") or "").upper() != "ADMIN":
+                if (doc["categoria"] or "").upper() != "CERT_SANITARIO" and doc["subido_por"] != user.get("usuario"):
+                    raise HTTPException(403, "No tienes permiso para eliminar este documento.")
+            docs_root = DOCS_DIR.resolve()
+            f = (docs_root / Path(doc["filename"]).name).resolve()
+            if f.is_relative_to(docs_root) and f.exists():
                 f.unlink()
             conn.execute("DELETE FROM documentos_digitales WHERE id=?", (doc_id,))
             security.log_audit(conn, user, "finanzas", "ELIMINAR", "documento_digital", doc_id,

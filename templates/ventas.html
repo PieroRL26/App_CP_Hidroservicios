@@ -244,7 +244,7 @@ function agregarLineaVenta(prodDef = 'BID20R', qtyDef = null, preLoteId = null, 
   row.className = 'v-row grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded-lg border border-slate-200';
   const baseMap = actKeys.includes(prod) ? PROD_ACTIVOS : PROD_MAP;
   const prodOpts = Object.entries(baseMap).map(([cod, info]) =>
-    `<option value="${cod}" ${prod===cod?'selected':''}>${info.nombre}</option>`
+    `<option value="${escapeHtml(cod)}" ${prod===cod?'selected':''}>${escapeHtml(info.nombre)}</option>`
   ).join('');
   row.innerHTML = `
     <div class="col-span-4">
@@ -275,6 +275,10 @@ function aplicarQtyVenta(cod, nuevaQty) {
   if (t) t.querySelector('.v-qty').value = nuevaQty;
   cotizarVentaUI();
 }
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('.btn-aplicar-qty-v');
+  if (btn) aplicarQtyVenta(btn.dataset.cod, Number(btn.dataset.qty));
+});
 
 function payloadVenta() {
   const items = [];
@@ -361,16 +365,16 @@ async function cotizarVentaUI() {
     const viol = rec.violaciones_min_producto || [];
     if (viol.length) {
       tipBox.classList.remove('hidden');
-      tipTxt.innerHTML = `<strong>Mínimo por producto:</strong> ${viol.map(v => `${v.nombre} (${v.qty_actual}/${v.min_cantidad} u.)`).join(' · ')}`;
-      tipBtns.innerHTML = viol.map(v => `<button type="button" onclick="aplicarQtyVenta('${v.producto}', ${v.min_cantidad})" class="btn btn-xs btn-error text-white">Ajustar ${v.nombre} a ${v.min_cantidad}</button>`).join('');
+      tipTxt.innerHTML = `<strong>Mínimo por producto:</strong> ${viol.map(v => `${escapeHtml(v.nombre)} (${Number(v.qty_actual)}/${Number(v.min_cantidad)} u.)`).join(' · ')}`;
+      tipBtns.innerHTML = viol.map(v => `<button type="button" data-cod="${escapeHtml(v.producto)}" data-qty="${Number(v.min_cantidad)}" class="btn-aplicar-qty-v btn btn-xs btn-error text-white">Ajustar ${escapeHtml(v.nombre)} a ${Number(v.min_cantidad)}</button>`).join('');
     } else if (ev.estado === 'bajo_minimo' && rec.ajuste_ruta) {
       const ar = rec.ajuste_ruta;
       tipBox.classList.remove('hidden');
-      tipTxt.innerHTML = `<strong>Bajo mínimo (${ev.distrito}):</strong> Faltan S/ ${ev.falta_ruta.toFixed(2)} para ruta (S/ ${ev.minimo_ruta.toFixed(2)}).`;
-      tipBtns.innerHTML = `<button type="button" onclick="aplicarQtyVenta('${ar.producto}', ${ar.qty_sugerida})" class="btn btn-xs btn-primary">Ajustar ${ar.nombre} a ${ar.qty_sugerida} u.</button>`;
+      tipTxt.innerHTML = `<strong>Bajo mínimo (${escapeHtml(ev.distrito)}):</strong> Faltan S/ ${Number(ev.falta_ruta).toFixed(2)} para ruta (S/ ${Number(ev.minimo_ruta).toFixed(2)}).`;
+      tipBtns.innerHTML = `<button type="button" data-cod="${escapeHtml(ar.producto)}" data-qty="${Number(ar.qty_sugerida)}" class="btn-aplicar-qty-v btn btn-xs btn-primary">Ajustar ${escapeHtml(ar.nombre)} a ${Number(ar.qty_sugerida)} u.</button>`;
     } else if (ev.estado === 'dia_de_ruta') {
       tipBox.classList.remove('hidden');
-      tipTxt.innerHTML = `<strong>Día de ruta OK (${ev.distrito}):</strong> Faltan S/ ${ev.falta_inmediato.toFixed(2)} para envío inmediato (S/ ${ev.minimo_inmediato.toFixed(2)}).`;
+      tipTxt.innerHTML = `<strong>Día de ruta OK (${escapeHtml(ev.distrito)}):</strong> Faltan S/ ${Number(ev.falta_inmediato).toFixed(2)} para envío inmediato (S/ ${Number(ev.minimo_inmediato).toFixed(2)}).`;
       tipBtns.innerHTML = '';
     } else {
       tipBox.classList.add('hidden');

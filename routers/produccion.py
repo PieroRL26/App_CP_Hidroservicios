@@ -243,10 +243,14 @@ def exportar_kardex_csv(request: Request, item_id: Optional[str] = None):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["Fecha", "Codigo", "Insumo", "Tipo", "Entrada", "Salida", "Saldo Cant.", "Unidad", "Costo Unit. (S/)", "Valor Mov. (S/)", "Saldo Valorizado (S/)", "Referencia"])
+    def _csv_safe(val):
+        if isinstance(val, str) and val.startswith(("=", "+", "-", "@", "\t", "\r")):
+            return "'" + val
+        return val
     for r in data:
-        w.writerow([r["fecha"], r["codigo"], r["nombre"], r["tipo"], f"{r['entrada']:.2f}", f"{r['salida']:.2f}",
-                    f"{r['saldo_cant']:.2f}", r["unidad"], f"{r['costo_unit']:.4f}", f"{r['valor_mov']:.2f}",
-                    f"{r['saldo_valor']:.2f}", r["referencia"]])
+        w.writerow([_csv_safe(r["fecha"]), _csv_safe(r["codigo"]), _csv_safe(r["nombre"]), _csv_safe(r["tipo"]), f"{r['entrada']:.2f}", f"{r['salida']:.2f}",
+                    f"{r['saldo_cant']:.2f}", _csv_safe(r["unidad"]), f"{r['costo_unit']:.4f}", f"{r['valor_mov']:.2f}",
+                    f"{r['saldo_valor']:.2f}", _csv_safe(r["referencia"])])
     return Response(
         content=b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8"),
         media_type="text/csv; charset=utf-8",

@@ -4,17 +4,37 @@ services:
     container_name: erp-cp-hidroservicios
     restart: unless-stopped
     ports:
-      - "5002:8000"
+      - "127.0.0.1:5002:8000"
     env_file:
       - .env
     environment:
       - ERP_ENV=${ERP_ENV:-production}
       - ERP_DB_PATH=${ERP_DB_PATH:-/app/data/erp_acqua.db}
       - ERP_AUTO_SEED=${ERP_AUTO_SEED:-0}
+      - ERP_SESSION_SECRET=${ERP_SESSION_SECRET:-}
+      - ERP_ADMIN_PASSWORD=${ERP_ADMIN_PASSWORD:-}
+      - ERP_PUBLIC_BASE_URL=${ERP_PUBLIC_BASE_URL:-}
+      - ERP_PUBLIC_CORS_ORIGIN=${ERP_PUBLIC_CORS_ORIGIN:-*}
+      - ERP_CATALOGO_TOKEN=${ERP_CATALOGO_TOKEN:-}
+      - ERP_TRUSTED_HOSTS=${ERP_TRUSTED_HOSTS:-}
       - TZ=${TZ:-America/Lima}
     volumes:
       - ./data:/app/data
       - ./uploads:/app/uploads
       - ./static/promos:/app/static/promos
       - ./backups:/app/backups
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cpus: "1.0"
+    pids_limit: 128
     mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -8,9 +8,16 @@ Type=simple
 User=pieco
 WorkingDirectory=/home/pieco/App_CP_Hidroservicios
 Environment="PATH=/home/pieco/App_CP_Hidroservicios/.venv_erp/bin:/usr/local/bin:/usr/bin:/bin"
-ExecStart=/home/pieco/App_CP_Hidroservicios/.venv_erp/bin/uvicorn app:app --host 0.0.0.0 --port 8000
+Environment="ERP_ENV=production"
+Environment="ERP_AUTO_SEED=0"
+EnvironmentFile=-/home/pieco/App_CP_Hidroservicios/.env
+ExecStart=/home/pieco/App_CP_Hidroservicios/.venv_erp/bin/uvicorn app:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header
 Restart=always
 RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/pieco/App_CP_Hidroservicios/data /home/pieco/App_CP_Hidroservicios/uploads /home/pieco/App_CP_Hidroservicios/backups /home/pieco/App_CP_Hidroservicios/static/promos
 
 [Install]
 WantedBy=multi-user.target

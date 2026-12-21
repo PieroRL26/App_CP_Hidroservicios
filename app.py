@@ -1,27 +1,30 @@
 """
 app.py - Punto de entrada FastAPI modularizado (v2.0) para ACQUA Nova ERP.
 
-Registra los 8 módulos mediante `APIRouter` en `routers/`:
-  * dashboard, produccion (Prod/Inv/Calidad), activos, ventas, crm (Clientes/Radar/Logística/WhatsApp),
-    finanzas (Compras/Capital/Préstamos/Personal/Docs), tributario (SUNAT TXT/Excel), admin (Login/Config/Audit/Backups).
+Registra los 8 módulos mediante `APIRouter` en `routers/` y endurece cabeceras HTTP,
+CSRF, OpenAPI (desactivado en producción) y TrustedHostMiddleware.
 """
 from __future__ import annotations
 
 import os
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+import security
 import seed
 from database import PROMOS_DIR, db_session, get_config, init_db, verificar_auto_backup
 from models import APP_VERSION
 from routers import activos, admin, backups, comprobantes, crm, dashboard, finanzas, produccion, productos, tributario, ventas
-from routers.deps import AuthRequiredRedirect, templates
+from routers.deps import AuthRequiredRedirect, templates, verify_csrf
 
 BASE_DIR = Path(__file__).resolve().parent
+_IS_PROD = security.is_production()
 
 
 @asynccontextmanager
@@ -36,7 +39,85 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title=f"ACQUA Nova ERP v{APP_VERSION} · Planta Agua 300 LPH", version=APP_VERSION, lifespan=lifespan)
+app = FastAPI(
+    title=f"ACQUA Nova ERP v{APP_VERSION} · Planta Agua 300 LPH",
+    version=APP_VERSION,
+    lifespan=lifespan,
+    docs_url=None if _IS_PROD else "/docs",
+    redoc_url=None if _IS_PROD else "/redoc",
+    openapi_url=None if _IS_PROD else "/openapi.json",
+    dependencies=[Depends(verify_csrf)],
+)
+
+_trusted_hosts_env = os.environ.get("ERP_TRUSTED_HOSTS", "").strip()
+if _trusted_hosts_env:
+    _hosts = [h.strip() for h in _trusted_hosts_env.split(",") if h.strip()]
+    if _hosts:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=_hosts)
+
+
+@app.middleware("http")
+async def security_headers_and_csrf_cookie(request: Request, call_next):
+    csrf_cookie = request.cookies.get(security.CSRF_COOKIE)
+    new_csrf = False
+    if not csrf_cookie or len(csrf_cookie) < 32:
+        csrf_cookie = secrets.token_hex(32)
+        new_csrf = True
+    request.state.csrf_token = csrf_cookie
+
+    response = await call_next(request)
+
+    is_https = (
+        request.url.scheme == "https"
+        or (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower() == "https"
+    )
+    if new_csrf:
+        response.set_cookie(
+            security.CSRF_COOKIE,
+            csrf_cookie,
+            httponly=False,
+            samesite="lax",
+            secure=(security.is_production() or is_https),
+            path="/",
+        )
+
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy",
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    )
+    if is_https:
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains",
+        )
+
+    path = request.url.path
+    if path.startswith("/static/promos/"):
+        response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        if path.lower().endswith(".pdf"):
+            response.headers["Content-Disposition"] = "attachment"
+    elif not path.startswith("/static/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; "
+            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+            "img-src 'self' data: blob:; "
+            "font-src 'self' data:; "
+            "connect-src 'self'; "
+            "object-src 'none'; "
+            "base-uri 'self'; "
+            "frame-ancestors 'none'; "
+            "form-action 'self'",
+        )
+
+    return response
+
+
 PROMOS_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 

@@ -543,7 +543,7 @@ CONFIG_DEFAULT: Dict[str, str] = {
     "descuento_fidelidad_monto": "2.00",
     "serie_factura": "F001",
     "serie_boleta": "B001",
-    "auth_requerida": "0",
+    "auth_requerida": "1",
     "backup_auto_activo": "1",
     "backup_auto_horas": "24",
     "backup_ultimo_auto": "",
@@ -589,6 +589,7 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
 
     add_col("clientes", "maps_url", "TEXT DEFAULT ''")
     add_col("clientes", "comentario", "TEXT DEFAULT ''")
+    add_col("usuarios", "session_version", "INTEGER DEFAULT 1")
     add_col("tarifas", "bonificacion_unidades", "INTEGER DEFAULT 0")
     add_col("tarifas", "bonificacion_producto", "TEXT DEFAULT ''")
     add_col("venta_items", "bonificacion_unidades", "INTEGER DEFAULT 0")
@@ -730,9 +731,13 @@ def init_db(db_path: Path | None = None) -> None:
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:
-    bdir = Path(backups_dir or BACKUPS_DIR)
+    bdir = Path(backups_dir or BACKUPS_DIR).resolve()
     safe = Path(filename).name
-    target = bdir / safe
+    if not safe.endswith(".db"):
+        raise ValueError("Nombre de archivo de respaldo inválido.")
+    target = (bdir / safe).resolve()
+    if not target.is_relative_to(bdir):
+        raise ValueError("Ruta de respaldo fuera del directorio permitido.")
     if target.exists() and target.is_file():
         target.unlink()
 
@@ -836,8 +841,11 @@ def listar_backups(backups_dir: Path | None = None) -> List[Dict[str, Any]]:
 
 
 def restaurar_backup(src_path: Path, db_path: Path | None = None, backups_dir: Path | None = None) -> Path:
+    max_backup_bytes = 50 * 1024 * 1024
     if not src_path.exists() or src_path.stat().st_size < 100:
         raise ValueError("El archivo de respaldo está vacío o no existe.")
+    if src_path.stat().st_size > max_backup_bytes:
+        raise ValueError("El archivo de respaldo supera el límite máximo de 50 MB.")
     with open(src_path, "rb") as fh:
         header = fh.read(16)
     if header != b"SQLite format 3\x00":

@@ -1,28 +1,55 @@
 """routers/admin.py - Login/Logout, Configuración de Empresa, Usuarios/Roles, Auditoría y Backups."""
 from __future__ import annotations
 
+import logging
+import os
 import tempfile
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from starlette.background import BackgroundTask
 
 import security
-from database import BACKUPS_DIR, DB_PATH, crear_backup, db_session, get_config, listar_backups, restaurar_backup, rows
-from routers.deps import base_ctx, redir, require_module, templates
+from database import BACKUPS_DIR, crear_backup, db_session, get_config, listar_backups, restaurar_backup, rows
+from routers.deps import base_ctx, read_upload_limited, redir, require_module, templates
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
+
+_MAX_BACKUP_BYTES = 50 * 1024 * 1024
+
+
+def _client_ip(request: Request) -> str:
+    return (request.client.host if request.client else "unknown")[:64]
+
+
+def _is_https(request: Request) -> bool:
+    return (
+        request.url.scheme == "https"
+        or (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower() == "https"
+    )
+
+
+def _unlink_quiet(path: Path) -> None:
+    try:
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
 
 
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request):
+    csrf_token = getattr(request.state, "csrf_token", "") or request.cookies.get(security.CSRF_COOKIE, "")
     with db_session() as conn:
         cfg = get_config(conn)
         return templates.TemplateResponse(request, "login.html", {
             "request": request,
             "cfg": cfg,
             "title": "Iniciar Sesión",
+            "csrf_token": csrf_token,
             "err": request.query_params.get("err", ""),
             "msg": request.query_params.get("msg", ""),
         })
@@ -30,23 +57,80 @@ def login_page(request: Request):
 
 @router.post("/login")
 def post_login(request: Request, usuario: str = Form(...), password: str = Form(...)):
+    ip = _client_ip(request)
+    usr_clean = (usuario or "").strip()[:64]
+    if security.is_login_rate_limited(ip, usr_clean):
+        with db_session() as conn:
+            security.log_audit(
+                conn,
+                {"usuario": usr_clean or "desconocido", "rol": "ANON"},
+                "configuracion",
+                "LOGIN_BLOQUEADO",
+                "usuario",
+                usr_clean,
+                f"Bloqueo temporal por intentos fallidos desde {ip}",
+            )
+        return redir("/login", err="Demasiados intentos fallidos. Espera 5 minutos antes de volver a intentar.")
+
     with db_session() as conn:
-        u = security.authenticate_user(conn, usuario, password)
+        u = security.authenticate_user(conn, usr_clean, password)
         if not u:
+            security.record_login_failure(ip, usr_clean)
+            security.log_audit(
+                conn,
+                {"usuario": usr_clean or "desconocido", "rol": "ANON"},
+                "configuracion",
+                "LOGIN_FALLIDO",
+                "usuario",
+                usr_clean,
+                f"Intento fallido de inicio de sesión desde {ip}",
+            )
             return redir("/login", err="Usuario o contraseña incorrectos.")
-        token = security.sign_session(conn, {"id": u["id"], "usuario": u["usuario"], "rol": u["rol"]})
+        security.clear_login_failures(ip, usr_clean)
+        token = security.sign_session(conn, {
+            "id": u["id"],
+            "usuario": u["usuario"],
+            "rol": u["rol"],
+            "sv": u.get("session_version", 1),
+        })
         security.log_audit(conn, u, "configuracion", "LOGIN", "usuario", u["id"],
-                           f"Inicio de sesión de {u['usuario']} ({u['rol']})")
+                           f"Inicio de sesión de {u['usuario']} ({u['rol']}) desde {ip}")
     resp = RedirectResponse(url="/", status_code=303)
-    resp.set_cookie(security.SESSION_COOKIE, token, httponly=True, samesite="lax", max_age=86400 * 7)
+    resp.set_cookie(
+        security.SESSION_COOKIE,
+        token,
+        httponly=True,
+        samesite="lax",
+        secure=(security.is_production() or _is_https(request)),
+        max_age=security.SESSION_TTL_SECONDS,
+        path="/",
+    )
     return resp
+
+
+def _perform_logout(request: Request) -> RedirectResponse:
+    token = request.cookies.get(security.SESSION_COOKIE)
+    with db_session() as conn:
+        sess = security.unsign_session(conn, token)
+        if sess and sess.get("id"):
+            conn.execute(
+                "UPDATE usuarios SET session_version = COALESCE(session_version, 1) + 1 WHERE id=?",
+                (sess["id"],),
+            )
+    resp = RedirectResponse(url="/login?msg=Sesión+cerrada", status_code=303)
+    resp.delete_cookie(security.SESSION_COOKIE, path="/")
+    return resp
+
+
+@router.post("/logout")
+def logout_post(request: Request):
+    return _perform_logout(request)
 
 
 @router.get("/logout")
-def logout():
-    resp = RedirectResponse(url="/login?msg=Sesión+cerrada", status_code=303)
-    resp.delete_cookie(security.SESSION_COOKIE)
-    return resp
+def logout_get():
+    # Evita Logout CSRF por GET; el menú usa POST /logout.
+    return RedirectResponse(url="/", status_code=303)
 
 
 @router.get("/configuracion", response_class=HTMLResponse)
@@ -91,6 +175,7 @@ def post_config_empresa(
 ):
     if len(ruc.strip()) != 11 or not ruc.strip().isdigit():
         return redir("/configuracion", err="El RUC debe tener exactamente 11 dígitos numéricos.")
+    auth_val = "1" if security.is_production() else ("1" if auth_requerida else "0")
     updates = {
         "nombre_comercial": nombre_comercial.strip(),
         "razon_social": razon_social.strip(),
@@ -103,7 +188,7 @@ def post_config_empresa(
         "capacidad_lph": capacidad_lph.strip() or "300",
         "vida_util_dias": vida_util_dias.strip() or "180",
         "uit": uit.strip() or "5500",
-        "auth_requerida": "1" if auth_requerida else "0",
+        "auth_requerida": auth_val,
     }
     with db_session() as conn:
         user = require_module(request, conn, "configuracion")
@@ -119,16 +204,19 @@ def post_crear_usuario(
     request: Request, usuario: str = Form(...), nombre: str = Form(...),
     rol: str = Form(...), password: str = Form(...),
 ):
-    if rol not in security.ROLES:
-        return redir("/configuracion", err="Rol inválido.")
-    if len(password) < 4:
-        return redir("/configuracion", err="La contraseña debe tener al menos 4 caracteres.")
     with db_session() as conn:
         user = require_module(request, conn, "configuracion")
+        if (user.get("rol") or "").upper() != "ADMIN":
+            raise HTTPException(status_code=403, detail="Solo un Administrador puede crear usuarios.")
+        if rol not in security.ROLES:
+            return redir("/configuracion", err="Rol inválido.")
+        min_len = 8
+        if len(password) < min_len or len(password) > 128:
+            return redir("/configuracion", err=f"La contraseña debe tener entre {min_len} y 128 caracteres.")
         if conn.execute("SELECT id FROM usuarios WHERE usuario=?", (usuario.strip(),)).fetchone():
             return redir("/configuracion", err="Ese nombre de usuario ya existe.")
         uid = conn.execute(
-            "INSERT INTO usuarios(usuario, nombre, hash, rol, activo) VALUES (?,?,?,?,1)",
+            "INSERT INTO usuarios(usuario, nombre, hash, rol, activo, session_version) VALUES (?,?,?,?,1,1)",
             (usuario.strip(), nombre.strip(), security.hash_password(password), rol),
         ).lastrowid
         security.log_audit(conn, user, "configuracion", "CREAR", "usuario", uid,
@@ -150,7 +238,10 @@ def post_toggle_usuario(request: Request, uid: int):
         if row["id"] == user.get("id"):
             return redir("/configuracion", err="No puedes desactivar tu propio usuario mientras estás conectado.")
         nuevo = 0 if row["activo"] else 1
-        conn.execute("UPDATE usuarios SET activo=? WHERE id=?", (nuevo, uid))
+        conn.execute(
+            "UPDATE usuarios SET activo=?, session_version=COALESCE(session_version, 1)+1 WHERE id=?",
+            (nuevo, uid),
+        )
         security.log_audit(conn, user, "configuracion", "EDITAR", "usuario", uid,
                            f"{'Activó' if nuevo else 'Desactivó'} usuario {row['usuario']}")
     return redir("/configuracion", msg="Estado de usuario actualizado.")
@@ -163,20 +254,23 @@ def post_cambiar_password_usuario(
     new_password: str = Form(...),
     confirm_password: str = Form(""),
 ):
-    if len(new_password) < 4:
-        return redir("/configuracion", err="La nueva contraseña debe tener al menos 4 caracteres.")
-    if confirm_password and new_password != confirm_password:
-        return redir("/configuracion", err="Las contraseñas no coinciden.")
     with db_session() as conn:
         user = require_module(request, conn, "configuracion")
         if (user.get("rol") or "").upper() != "ADMIN":
             raise HTTPException(status_code=403, detail="Solo un Administrador puede cambiar contraseñas.")
+        if len(new_password) < 8 or len(new_password) > 128:
+            return redir("/configuracion", err="La nueva contraseña debe tener entre 8 y 128 caracteres.")
+        if confirm_password != new_password:
+            return redir("/configuracion", err="Las contraseñas no coinciden.")
         row = conn.execute("SELECT id, usuario FROM usuarios WHERE id=?", (uid,)).fetchone()
         if not row:
             return redir("/configuracion", err="Usuario no encontrado.")
-        conn.execute("UPDATE usuarios SET hash=? WHERE id=?", (security.hash_password(new_password), uid))
+        conn.execute(
+            "UPDATE usuarios SET hash=?, session_version=COALESCE(session_version, 1)+1 WHERE id=?",
+            (security.hash_password(new_password), uid),
+        )
         security.log_audit(conn, user, "configuracion", "EDITAR", "usuario", uid,
-                           f"Cambió la contraseña del usuario {row['usuario']}")
+                           f"Cambió la contraseña del usuario {row['usuario']} (sesiones anteriores revocadas)")
     return redir("/configuracion", msg=f"Contraseña actualizada para el usuario {row['usuario']}.")
 
 
@@ -219,20 +313,41 @@ def post_crear_backup(request: Request, etiqueta: str = Form("manual")):
 def descargar_db_actual(request: Request):
     with db_session() as conn:
         user = require_module(request, conn, "configuracion")
-        snap = crear_backup("descarga")
-        security.log_audit(conn, user, "configuracion", "DESCARGAR", "database", snap.name,
-                           "Descargó copia completa de erp_acqua.db")
-    return FileResponse(snap, media_type="application/octet-stream", filename="erp_acqua_backup.db")
+        with tempfile.TemporaryDirectory() as _td:
+            pass
+        fd, tmp_name = tempfile.mkstemp(suffix=".db", prefix="acqua_dl_")
+        os.close(fd)
+        tmp_dir = Path(tmp_name).parent
+        tmp_path = Path(tmp_name)
+        try:
+            snap = crear_backup("descarga", backups_dir=tmp_dir)
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            _unlink_quiet(tmp_path)
+            raise
+        security.log_audit(conn, user, "configuracion", "DESCARGAR", "database", "actual",
+                           "Descargó copia completa de la base de datos")
+    return FileResponse(
+        snap,
+        media_type="application/octet-stream",
+        filename="erp_acqua_backup.db",
+        background=BackgroundTask(_unlink_quiet, snap),
+    )
 
 
 @router.get("/configuracion/backup/descargar/{filename}")
 def descargar_backup(request: Request, filename: str):
     with db_session() as conn:
-        require_module(request, conn, "configuracion")
+        user = require_module(request, conn, "configuracion")
+    bdir = BACKUPS_DIR.resolve()
     safe = Path(filename).name
-    target = BACKUPS_DIR / safe
-    if not target.exists():
+    if not safe.endswith(".db"):
+        raise HTTPException(400, "Nombre de respaldo inválido.")
+    target = (bdir / safe).resolve()
+    if not target.is_relative_to(bdir) or not target.exists():
         raise HTTPException(404, "Respaldo no encontrado.")
+    with db_session() as conn:
+        security.log_audit(conn, user, "configuracion", "DESCARGAR", "backup", safe, f"Descargó respaldo {safe}")
     return FileResponse(target, media_type="application/octet-stream", filename=safe)
 
 
@@ -245,19 +360,23 @@ async def post_restaurar_backup(
 
     try:
         if archivo and archivo.filename:
-            raw = await archivo.read()
+            raw = await read_upload_limited(archivo, _MAX_BACKUP_BYTES)
             with tempfile.NamedTemporaryFile(delete=False, suffix=".db") as tmp:
                 tmp.write(raw)
                 tmp_path = Path(tmp.name)
             try:
                 pre = restaurar_backup(tmp_path)
             finally:
-                if tmp_path.exists():
-                    tmp_path.unlink()
-            origen = archivo.filename
+                _unlink_quiet(tmp_path)
+            origen = Path(archivo.filename).name
         elif filename:
+            bdir = BACKUPS_DIR.resolve()
             safe = Path(filename).name
-            src = BACKUPS_DIR / safe
+            if not safe.endswith(".db"):
+                return redir("/configuracion", err="Nombre de respaldo inválido.")
+            src = (bdir / safe).resolve()
+            if not src.is_relative_to(bdir):
+                return redir("/configuracion", err="Ruta de respaldo inválida.")
             pre = restaurar_backup(src)
             origen = safe
         else:
@@ -267,8 +386,13 @@ async def post_restaurar_backup(
             security.log_audit(conn, user, "configuracion", "RESTAURAR", "database", origen,
                                f"Restauró BD desde {origen} (respaldo previo: {pre.name})")
         return redir("/configuracion", msg=f"Base de datos restaurada desde {origen}. Respaldo previo: {pre.name}")
-    except Exception as e:
+    except HTTPException:
+        raise
+    except ValueError as e:
         return redir("/configuracion", err=f"Error al restaurar respaldo: {e}")
+    except Exception:
+        logger.exception("Error interno al restaurar respaldo en /configuracion/backup/restaurar")
+        return redir("/configuracion", err="No se pudo restaurar el respaldo. Verifica que sea un archivo .db válido.")
 
 
 @router.post("/configuracion/auditoria/limpiar")

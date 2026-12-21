@@ -1,4 +1,56 @@
-/* app.js - Utilidades Clean UI, Sidebar Colapsable y Catálogos Dinámicos */
+/* app.js - Utilidades Clean UI, Escape HTML, CSRF, Sidebar Colapsable y Catálogos Dinámicos */
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getCsrfToken() {
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  if (meta && meta.content) return meta.content;
+  const m = document.cookie.match(/(?:^|;\s*)acqua_csrf=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+// Adjunta X-CSRF-Token automáticamente a peticiones fetch mutantes del mismo origen
+if (!window.__acquaFetchWrapped && typeof window.fetch === 'function') {
+  const _nativeFetch = window.fetch.bind(window);
+  window.__acquaFetchWrapped = true;
+  window.fetch = function (input, init) {
+    const opts = Object.assign({}, init || {});
+    const method = (opts.method || (input && input.method) || 'GET').toUpperCase();
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+      const headers = new Headers(opts.headers || {});
+      const tok = getCsrfToken();
+      if (tok && !headers.has('X-CSRF-Token')) {
+        headers.set('X-CSRF-Token', tok);
+      }
+      opts.headers = headers;
+    }
+    return _nativeFetch(input, opts);
+  };
+}
+
+// Adjunta _csrf_token automáticamente a todos los formularios POST
+document.addEventListener('submit', (e) => {
+  const form = e.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  if ((form.method || 'GET').toUpperCase() !== 'POST') return;
+  const tok = getCsrfToken();
+  if (!tok) return;
+  let inp = form.querySelector('input[name="_csrf_token"]');
+  if (!inp) {
+    inp = document.createElement('input');
+    inp.type = 'hidden';
+    inp.name = '_csrf_token';
+    form.appendChild(inp);
+  }
+  inp.value = tok;
+}, true);
+
 function fmtSoles(n) {
   return 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }

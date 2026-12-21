@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token }}" />
   <title>{{ title }} · {{ cfg.nombre_comercial }} ERP</title>
   <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -127,7 +128,12 @@
             <li class="menu-title text-[10px]">{{ user.nombre }}</li>
             <li><a href="/login">🔄 Cambiar usuario / Rol</a></li>
             {% if not user.get('local_bypass') %}
-            <li><a href="/logout" class="text-error">🚪 Cerrar sesión</a></li>
+            <li>
+              <form method="post" action="/logout" class="p-0">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                <button type="submit" class="w-full text-left px-4 py-2 text-error">🚪 Cerrar sesión</button>
+              </form>
+            </li>
             {% endif %}
           </ul>
         </div>

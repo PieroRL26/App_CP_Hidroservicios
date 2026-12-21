@@ -12,7 +12,7 @@ from pydantic import BaseModel
 import prediction_engine
 import security
 from database import PROMOS_DIR, db_session, rows
-from routers.deps import base_ctx, redir, require_module, sanitize_filename, templates, to_float
+from routers.deps import base_ctx, read_upload_limited, redir, require_module, safe_next_url, sanitize_filename, templates, to_float, validate_file_magic
 from services import (
     BusinessError,
     clientes_listado,
@@ -94,9 +94,9 @@ def post_guardar_cliente(
             }, cliente_id=int(cliente_id) if cliente_id else None)
             accion = "EDITAR" if cliente_id else "CREAR"
             security.log_audit(conn, user, "clientes", accion, "cliente", cid, f"{accion.title()} cliente {nombre} [{zona}]")
-        return redir(next_url or "/clientes", msg="Cliente guardado correctamente.")
+        return redir(safe_next_url(next_url, "/clientes"), msg="Cliente guardado correctamente.")
     except BusinessError as e:
-        return redir(next_url or "/clientes", err=str(e))
+        return redir(safe_next_url(next_url, "/clientes"), err=str(e))
 
 
 @router.post("/clientes/{cliente_id}/frecuencia")
@@ -249,10 +249,10 @@ def post_toggle_entrega_item(request: Request, item_id: int):
 # WHATSAPP BOOSTER & MEDIA MANAGER (/static/promos)
 # =============================================================================
 def _public_base_url(request: Request) -> str:
-    proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
-    if host:
-        return f"{proto.split(',')[0].strip()}://{host.split(',')[0].strip()}".rstrip("/")
+    import os
+    configured = (os.environ.get("ERP_PUBLIC_BASE_URL") or "").strip().rstrip("/")
+    if configured:
+        return configured
     return str(request.base_url).rstrip("/")
 
 
@@ -305,16 +305,18 @@ async def post_subir_promo(
     ext = Path(archivo.filename or "").suffix.lower()
     if ext not in ALLOWED_PROMO_EXT:
         return redir("/crm-whatsapp", err="Formato no permitido. Use PNG, JPG, WEBP, GIF o PDF.")
-    data = await archivo.read()
-    if len(data) > 10 * 1024 * 1024:
-        return redir("/crm-whatsapp", err="El archivo supera el límite de 10 MB.")
+    data = await read_upload_limited(archivo, 10 * 1024 * 1024)
+    try:
+        safe_mime = validate_file_magic(data, ext)
+    except ValueError as e:
+        return redir("/crm-whatsapp", err=str(e))
     PROMOS_DIR.mkdir(parents=True, exist_ok=True)
     safe_name = sanitize_filename(archivo.filename or "promo" + ext)
     (PROMOS_DIR / safe_name).write_bytes(data)
     with db_session() as conn:
         mid = conn.execute(
             "INSERT INTO media_promos(titulo, descripcion, filename, mime_type, tamano_bytes) VALUES (?,?,?,?,?)",
-            (titulo.strip(), descripcion.strip(), safe_name, archivo.content_type or "", len(data)),
+            (titulo.strip(), descripcion.strip(), safe_name, safe_mime, len(data)),
         ).lastrowid
         security.log_audit(conn, user, "whatsapp", "CREAR", "media_promo", mid, f"Subió flyer {titulo} ({safe_name})")
     return redir("/crm-whatsapp", msg="Flyer promocional guardado en el servidor (/static/promos).")

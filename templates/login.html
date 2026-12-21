@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token }}" />
   <title>Iniciar Sesión · {{ cfg.nombre_comercial }} ERP</title>
   <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
   <script src="https://cdn.tailwindcss.com"></script>
@@ -26,25 +27,19 @@
       {% endif %}
 
       <form method="post" action="/login" class="space-y-3">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
         <div class="form-control">
           <label class="label py-1"><span class="label-text text-xs font-semibold">Usuario</span></label>
-          <input type="text" name="usuario" required autofocus placeholder="admin / operador / ventas" class="input input-bordered input-sm w-full bg-white" />
+          <input type="text" name="usuario" required autofocus autocomplete="username" placeholder="Tu usuario" class="input input-bordered input-sm w-full bg-white" />
         </div>
         <div class="form-control">
           <label class="label py-1"><span class="label-text text-xs font-semibold">Contraseña</span></label>
-          <input type="password" name="password" required placeholder="••••••••" class="input input-bordered input-sm w-full bg-white" />
+          <input type="password" name="password" required autocomplete="current-password" placeholder="••••••••" class="input input-bordered input-sm w-full bg-white" />
         </div>
         <button type="submit" class="btn btn-primary btn-sm w-full text-white">Ingresar al Sistema</button>
       </form>
 
-      <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-600 space-y-1">
-        <div class="font-bold text-slate-700">Accesos iniciales por Rol:</div>
-        <div>• <strong>ADMIN:</strong> <code>admin</code> / <code>admin123</code> (acceso total + SUNAT + Backups)</div>
-        <div>• <strong>OPERADOR:</strong> <code>operador</code> / <code>operador123</code> (Producción, Calidad, Activos)</div>
-        <div>• <strong>VENTAS:</strong> <code>ventas</code> / <code>ventas123</code> (Ventas, CRM, Radar, Logística)</div>
-      </div>
-
-      <a href="/" class="text-center text-xs text-sky-600 hover:underline">← Volver al Dashboard</a>
+      <p class="text-center text-[11px] text-slate-400">Acceso protegido · Solo personal autorizado</p>
     </div>
   </div>
 </body>

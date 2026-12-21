@@ -17,13 +17,12 @@ fi
 cd "${APP_DIR}"
 mkdir -p data uploads/documentos static/promos backups
 
-echo "==> [2/3] Construyendo y levantando contenedor acqua-erp (puerto 8000)..."
+echo "==> [2/3] Construyendo y levantando contenedor erp-cp-hidroservicios (solo 127.0.0.1:5002)..."
 docker compose up -d --build
 
 echo "==> [3/3] Estado del contenedor:"
-docker ps --filter "name=acqua-erp" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+docker ps --filter "name=erp-cp-hidroservicios" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 echo ""
 echo "Accesos:"
-echo "  - Red local Wi-Fi : http://192.168.0.200:8000"
-echo "  - Tailscale       : http://100.116.127.124:8000"
-echo "  - Para Cloudflare : apunta el servicio en Zero Trust a http://192.168.0.200:8000 (o http://host.docker.internal:8000)"
+echo "  - Loopback local  : http://127.0.0.1:5002"
+echo "  - Tailscale Funnel: apunta el servicio HTTPS hacia http://127.0.0.1:5002"

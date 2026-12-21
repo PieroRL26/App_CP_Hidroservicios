@@ -14,6 +14,7 @@ node_modules/
 *.sqlite*
 .env
 .env.*
+.session_secret
 backups/
 uploads/
 data/
@@ -23,3 +24,8 @@ static/promos/*
 *.bat
 *.log
 .DS_Store
+test_erp.py
+requirements-dev.txt
+deploy/
+README.md
+acqua_nova_brandkit.md

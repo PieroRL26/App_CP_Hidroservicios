@@ -115,6 +115,13 @@ def _excel_date(iso_str: Optional[str]) -> Any:
         return str(iso_str)
 
 
+def _xls_safe(val):
+    """Mitiga Excel Formula Injection en texto proveniente de usuarios."""
+    if isinstance(val, str) and val.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + val
+    return val
+
+
 def export_erp_workbook(conn: sqlite3.Connection, anio: Optional[int] = None) -> bytes:
     """Genera el libro Excel completo con 6 pestañas interconectadas por fórmulas."""
     cfg = get_config(conn)
@@ -144,9 +151,9 @@ def export_erp_workbook(conn: sqlite3.Connection, anio: Optional[int] = None) ->
         caps = [{"fecha": f"{anio}-01-01", "concepto": "Sin aportes registrados", "medio": "-", "nro_operacion": "-", "monto": 0.0}]
     for cap in caps:
         ws_inv.cell(r, 1, _excel_date(cap["fecha"])).number_format = FMT_DATE
-        ws_inv.cell(r, 2, cap["concepto"] or "")
-        ws_inv.cell(r, 3, cap["medio"] or "")
-        ws_inv.cell(r, 4, cap["nro_operacion"] or "")
+        ws_inv.cell(r, 2, _xls_safe(cap["concepto"] or ""))
+        ws_inv.cell(r, 3, _xls_safe(cap["medio"] or ""))
+        ws_inv.cell(r, 4, _xls_safe(cap["nro_operacion"] or ""))
         c_m = ws_inv.cell(r, 5, float(cap["monto"] or 0))
         c_m.number_format = FMT_SOLES
         for c in range(1, 6):
@@ -180,9 +187,9 @@ def export_erp_workbook(conn: sqlite3.Connection, anio: Optional[int] = None) ->
     af_start = af_hdr_row + 1
     r = af_start
     for a in activos:
-        ws_inv.cell(r, 1, a["codigo"])
-        ws_inv.cell(r, 2, a["nombre"])
-        ws_inv.cell(r, 3, a["categoria_nombre"])
+        ws_inv.cell(r, 1, _xls_safe(a["codigo"]))
+        ws_inv.cell(r, 2, _xls_safe(a["nombre"]))
+        ws_inv.cell(r, 3, _xls_safe(a["categoria_nombre"]))
         c_d = ws_inv.cell(r, 4, _excel_date(a["fecha_adquisicion"]))
         c_d.number_format = FMT_DATE
         c_q = ws_inv.cell(r, 5, int(a["cantidad"] or 1))
@@ -267,9 +274,9 @@ def export_erp_workbook(conn: sqlite3.Connection, anio: Optional[int] = None) ->
             ws_ven.cell(r, 2, _excel_date(v["fecha"])).number_format = FMT_DATE
             ws_ven.cell(r, 3, v["tipo_doc"])
             ws_ven.cell(r, 4, f"{v['serie']}-{int(v['numero']):08d}")
-            ws_ven.cell(r, 5, v["doc_num"] or "-")
-            ws_ven.cell(r, 6, v["cliente"])
-            ws_ven.cell(r, 7, v["zona"] or "General")
+            ws_ven.cell(r, 5, _xls_safe(v["doc_num"] or "-"))
+            ws_ven.cell(r, 6, _xls_safe(v["cliente"]))
+            ws_ven.cell(r, 7, _xls_safe(v["zona"] or "General"))
             ws_ven.cell(r, 8, f"=ROUND(J{r}/1.18, 2)").number_format = FMT_SOLES
             ws_ven.cell(r, 9, f"=ROUND(J{r}-H{r}, 2)").number_format = FMT_SOLES
             ws_ven.cell(r, 10, float(v["total"] or 0)).number_format = FMT_SOLES
@@ -564,7 +571,7 @@ def export_erp_workbook(conn: sqlite3.Connection, anio: Optional[int] = None) ->
     for _, row_s in df_lotes.iterrows():
         for c_idx, col_name in enumerate(cols_prd, start=1):
             val = row_s[col_name]
-            cell = ws_prd.cell(r, c_idx, val)
+            cell = ws_prd.cell(r, c_idx, _xls_safe(val))
             cell.border = THIN_BORDER
             cell.font = REG_FONT
             if c_idx in (6, 7, 8, 9, 10):

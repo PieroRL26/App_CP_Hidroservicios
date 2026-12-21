@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import csv
+import hmac
 import io
 import json
+import os
 from typing import Optional
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -29,6 +31,14 @@ from services import (
 )
 
 router = APIRouter()
+
+_CATALOGOS_PERMITIDOS = {"ZONA", "TURNO", "TIPO_INSUMO", "UNIDAD_INSUMO", "CAT_ACTIVO", "MEDIO_PAGO", "GRUPO_COMPRA"}
+
+
+def _csv_safe(val):
+    if isinstance(val, str) and val.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + val
+    return val
 
 
 class CatalogoIn(BaseModel):
@@ -63,7 +73,7 @@ def post_guardar_producto(
 ):
     try:
         with db_session() as conn:
-            user = require_module(request, conn, "productos")
+            user = require_module(request, conn, "productos_admin")
             cod = guardar_producto(conn, {
                 "codigo": codigo, "nombre": nombre, "litros": litros,
                 "producible": bool(producible), "cuenta_bidones": bool(cuenta_bidones),
@@ -80,7 +90,7 @@ def post_guardar_producto(
 def post_eliminar_producto(request: Request, codigo: str):
     try:
         with db_session() as conn:
-            user = require_module(request, conn, "productos")
+            user = require_module(request, conn, "productos_admin")
             res = eliminar_producto(conn, codigo)
             security.log_audit(conn, user, "productos", "ELIMINAR", "producto", codigo,
                                f"Producto {codigo} {res}")
@@ -102,7 +112,7 @@ def post_guardar_tarifa(
 ):
     try:
         with db_session() as conn:
-            user = require_module(request, conn, "productos")
+            user = require_module(request, conn, "productos_admin")
             tid = guardar_tarifa(conn, {
                 "producto": producto, "min_qty": min_qty, "max_qty": max_qty,
                 "precio": precio, "bonificacion_unidades": bonificacion_unidades,
@@ -118,7 +128,7 @@ def post_guardar_tarifa(
 @router.post("/productos/tarifa/{tarifa_id}/eliminar")
 def post_eliminar_tarifa(request: Request, tarifa_id: int):
     with db_session() as conn:
-        user = require_module(request, conn, "productos")
+        user = require_module(request, conn, "productos_admin")
         eliminar_tarifa(conn, tarifa_id)
         security.log_audit(conn, user, "productos", "ELIMINAR", "tarifa", tarifa_id, f"Eliminó tramo tarifa #{tarifa_id}")
     return redir("/productos", msg="Tramo de tarifa eliminado.")
@@ -138,7 +148,7 @@ def post_guardar_zona_entrega(
 ):
     try:
         with db_session() as conn:
-            user = require_module(request, conn, "productos")
+            user = require_module(request, conn, "productos_admin")
             zid = guardar_zona_entrega(conn, {
                 "distrito": distrito,
                 "zona": zona,
@@ -160,7 +170,7 @@ def post_guardar_zona_entrega(
 @router.post("/productos/zona-entrega/{zona_id}/eliminar")
 def post_eliminar_zona_entrega(request: Request, zona_id: int):
     with db_session() as conn:
-        user = require_module(request, conn, "productos")
+        user = require_module(request, conn, "productos_admin")
         eliminar_zona_entrega(conn, zona_id)
         security.log_audit(conn, user, "productos", "ELIMINAR", "zona_entrega", zona_id, f"Eliminó distrito #{zona_id}")
     return redir("/productos", msg="Regla de distrito eliminada.")
@@ -168,25 +178,37 @@ def post_eliminar_zona_entrega(request: Request, zona_id: int):
 
 @router.post("/api/catalogos")
 def api_agregar_catalogo(request: Request, payload: CatalogoIn):
+    tipo_norm = (payload.tipo or "").strip().upper()
+    if tipo_norm not in _CATALOGOS_PERMITIDOS:
+        raise HTTPException(400, "Tipo de catálogo no permitido.")
     try:
         with db_session() as conn:
-            user = require_module(request, conn, "dashboard")
-            val = agregar_catalogo(conn, payload.tipo, payload.valor)
-            security.log_audit(conn, user, "configuracion", "CREAR", "catalogo", payload.tipo,
-                               f"Agregó '{val}' a {payload.tipo}")
-            return {"ok": True, "tipo": payload.tipo.upper(), "valor": val}
+            user = require_module(request, conn, "productos_admin" if tipo_norm == "ZONA" else "dashboard")
+            val = agregar_catalogo(conn, tipo_norm, payload.valor)
+            security.log_audit(conn, user, "configuracion", "CREAR", "catalogo", tipo_norm,
+                               f"Agregó '{val}' a {tipo_norm}")
+            return {"ok": True, "tipo": tipo_norm, "valor": val}
     except BusinessError as e:
         raise HTTPException(400, str(e))
 
 
 @router.get("/api/public/catalogo.json")
-def api_public_catalogo():
-    """Endpoint JSON público (con CORS) para consumir catálogo y tarifario desde otro proyecto web."""
+def api_public_catalogo(request: Request):
+    """Endpoint JSON público (con rate limit y token opcional X-Catalog-Token) para catálogo web."""
+    client_ip = (request.client.host if request.client else "unknown")[:64]
+    if not security.check_public_api_rate_limit(client_ip):
+        raise HTTPException(429, "Demasiadas solicitudes. Intenta nuevamente en un minuto.")
+    expected_token = (os.environ.get("ERP_CATALOGO_TOKEN") or "").strip()
+    if expected_token:
+        sent_token = (request.headers.get("x-catalog-token") or "").strip()
+        if not sent_token or not hmac.compare_digest(sent_token, expected_token):
+            raise HTTPException(403, "Token de acceso al catálogo inválido.")
+    cors_origin = (os.environ.get("ERP_PUBLIC_CORS_ORIGIN") or "*").strip() or "*"
     with db_session() as conn:
         data = exportar_catalogo_web(conn)
     return JSONResponse(
         content=data,
-        headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"},
+        headers={"Access-Control-Allow-Origin": cors_origin, "Cache-Control": "no-store"},
     )
 
 
@@ -255,10 +277,10 @@ def export_catalogo_csv(request: Request):
         for t in p["tarifas"]:
             bono = t.get("bonificacion") or {}
             w.writerow([
-                p["codigo"], p["nombre"], p["litros"], t["min_cantidad"],
+                _csv_safe(p["codigo"]), _csv_safe(p["nombre"]), p["litros"], t["min_cantidad"],
                 t["max_cantidad"] if t["max_cantidad"] is not None else "SIN_LIMITE",
                 f"{t['precio_unitario']:.2f}", f"{t['precio_sin_igv']:.2f}",
-                bono.get("unidades", 0), bono.get("producto", ""),
+                bono.get("unidades", 0), _csv_safe(bono.get("producto", "")),
             ])
     return Response(
         content=b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8"),

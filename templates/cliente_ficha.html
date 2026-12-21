@@ -54,7 +54,7 @@
       <div><strong>Documento:</strong> {{ 'RUC' if cli.doc_tipo=='6' else 'DNI' }} {{ cli.doc_num or '-' }} · <strong>Teléfono:</strong> {{ cli.telefono or '-' }}</div>
       <div>
         <strong>Dirección:</strong> {{ cli.direccion or '-' }}
-        {% if cli.maps_url %} · <a href="{{ cli.maps_url }}" target="_blank" class="text-emerald-700 font-semibold hover:underline">🗺️ Abrir en Google Maps</a>{% endif %}
+        {% if cli.maps_url and cli.maps_url.startswith(('http://', 'https://')) %} · <a href="{{ cli.maps_url }}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 font-semibold hover:underline">🗺️ Abrir en Google Maps</a>{% endif %}
       </div>
       {% if cli.comentario %}<div><strong>Comentario:</strong> <span class="italic text-slate-500">{{ cli.comentario }}</span></div>{% endif %}
     </div>

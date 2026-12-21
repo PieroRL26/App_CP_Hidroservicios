@@ -130,7 +130,7 @@ function agregarLineaWB(prodDef = 'BID20R', qtyDef = null) {
   const wrap = document.getElementById('wb-lineas');
   const row = document.createElement('div');
   row.className = 'wb-row grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded-lg border border-slate-200';
-  const opts = Object.entries(WB_PRODS).map(([k, v]) => `<option value="${k}" ${k===prod?'selected':''}>${v.nombre}</option>`).join('');
+  const opts = Object.entries(WB_PRODS).map(([k, v]) => `<option value="${escapeHtml(k)}" ${k===prod?'selected':''}>${escapeHtml(v.nombre)}</option>`).join('');
   row.innerHTML = `
     <div class="col-span-7"><select class="wb-prod select select-bordered select-xs w-full bg-white" onchange="onProdChangeWB(this)">${opts}</select></div>
     <div class="col-span-3"><input type="number" min="1" value="${qty}" class="wb-cant input input-bordered input-xs w-full bg-white" /></div>

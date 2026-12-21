@@ -117,9 +117,12 @@ def post_guardar_plantilla_doc(
     doc_mostrar_lotes: Optional[str] = Form(None),
     doc_mostrar_bonos: Optional[str] = Form(None),
 ):
+    import re
+    color_raw = (doc_color or "").strip()
+    color_safe = color_raw if re.fullmatch(r"#[0-9a-fA-F]{6}", color_raw) else "#0f2942"
     updates = {
         "doc_formato": "TICKET80" if doc_formato == "TICKET80" else "A4",
-        "doc_color": doc_color.strip() or "#0f2942",
+        "doc_color": color_safe,
         "doc_subtitulo": doc_subtitulo.strip(),
         "doc_cuentas_pago": doc_cuentas_pago.strip(),
         "doc_pie_pagina": doc_pie_pagina.strip(),

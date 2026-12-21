@@ -59,7 +59,13 @@ def seeded_env(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(r_fin, "DOCS_DIR", docs_dir)
     monkeypatch.setattr(r_admin, "BACKUPS_DIR", bkps_dir)
     monkeypatch.setenv("ERP_DB_PATH", str(db_file))
+    monkeypatch.setenv("ERP_ENV", "development")
+    monkeypatch.setenv("ERP_CSRF_ENABLED", "0")
+    import security
+    security.reset_rate_limits()
     seed.seed_data(db_path=db_file, reset=True, ref_date=date(2026, 12, 13))
+    with database.db_session(db_file) as conn:
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
     return db_file
 
 
@@ -333,7 +339,7 @@ def test_prediction_engine_radar_and_whatsapp(seeded_env):
 
 def test_http_routes_all_modules(seeded_env):
     import app as erp_app
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         for route in [
             "/", "/produccion", "/inventario", "/calidad", "/activos",
             "/ventas", "/clientes", "/radar-reposicion", "/logistica",
@@ -353,7 +359,7 @@ def test_http_routes_all_modules(seeded_env):
 
 def test_v2_security_rbac_config_and_audit(seeded_env):
     import app as erp_app
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         # Login como OPERADOR: accede a producción, bloqueado en tributario (403)
         r_login = client.post("/login", data={"usuario": "operador", "password": "operador123"}, follow_redirects=False)
         assert r_login.status_code == 303
@@ -430,7 +436,7 @@ def test_v2_crud_edit_lote_venta_compra(seeded_env):
         cli_id = conn.execute("SELECT id FROM clientes LIMIT 1").fetchone()[0]
 
     # 3) Crear y editar venta vía API
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         r_post = client.post("/api/ventas", json={
             "fecha": "2026-12-13", "tipo_doc": "03", "cliente_id": cli_id,
             "items": [{"producto": "AGUA10", "cantidad": 2, "lote_linea_id": ll_id}],
@@ -452,7 +458,7 @@ def test_v2_crm_logistica_whatsapp_y_finanzas(seeded_env, tmp_path):
     import app as erp_app
     from services import crear_prestamo, estado_resultados_y_flujo, listar_prestamos, pagar_cuota_prestamo
 
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         # Ficha CRM + ajuste frecuencia
         with database.db_session(seeded_env) as conn:
             cli = conn.execute("SELECT id FROM clientes LIMIT 1").fetchone()
@@ -545,7 +551,7 @@ def test_v2_crm_logistica_whatsapp_y_finanzas(seeded_env, tmp_path):
 def test_v21_productos_bonos_y_comprobantes(seeded_env):
     import app as erp_app
 
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         assert client.get("/productos").status_code == 200
         assert client.get("/comprobantes").status_code == 200
 
@@ -625,7 +631,7 @@ def test_v21_productos_bonos_y_comprobantes(seeded_env):
 def test_v21_backups_edicion_y_catalogos(seeded_env):
     import app as erp_app
 
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         assert client.get("/backups").status_code == 200
 
         # Guardar config de backup automático
@@ -712,7 +718,7 @@ def test_v22_alertas_ubl_kardex_y_export_web(seeded_env):
         ll_20 = conn.execute("SELECT id FROM lote_lineas WHERE lote_id=? AND producto='BID20R'", (lid,)).fetchone()[0]
         ll_10 = conn.execute("SELECT id FROM lote_lineas WHERE lote_id=? AND producto='AGUA10'", (lid,)).fetchone()[0]
 
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         # 2) Bonificaciones consolidadas como ítems propios SUNAT UBL 2.1 (20x BID20R -> +1 + 20x AGUA10 -> +2 = 3 AGUA10)
         rv = client.post("/api/ventas", json={
             "fecha": "2026-12-13", "tipo_doc": "01", "cliente_id": cli_id,
@@ -801,7 +807,7 @@ def test_v23_datos_reales_y_rentabilidad(seeded_env):
     import app as erp_app
     from services import estado_resultados_y_flujo, liquidacion_621
 
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         # 1) Configurar empresa real con inicio en 2027-01-01 y ejecutar reinicio DATOS_REALES
         rcfg = client.post("/configuracion/empresa", data={
             "nombre_comercial": "ACQUA NOVA",
@@ -868,6 +874,8 @@ def test_v23_datos_reales_y_rentabilidad(seeded_env):
 
         # 3) Restaurar DEMO y validar actualización evolutiva con costos reales de lotes, Kardex, CIF y OPEX
         assert client.post("/backups/reiniciar", data={"modo": "DEMO", "confirmacion": "CONFIRMAR"}, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
         r_ren1 = client.get("/rentabilidad")
         assert r_ren1.status_code == 200
         assert "BID20R" in r_ren1.text
@@ -889,10 +897,10 @@ def test_v24_version_sunat_y_auditoria(seeded_env):
 
     assert erp_app.app.version == APP_VERSION
 
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         rh = client.get("/health")
         assert rh.status_code == 200
-        assert rh.json()["version"] == APP_VERSION
+        assert rh.json() == {"status": "ok"}
 
         # 1) Validación estricta de estructura SUNAT (35, 42 y 21 campos) + cobro en mes posterior + DNI tipo 1
         with database.db_session(seeded_env) as conn:
@@ -991,7 +999,7 @@ def test_v241_rentabilidad_sin_tarifa_y_media_servidor(seeded_env):
     import routers.crm as r_crm
     from services import cotizar_venta
 
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         # 1) Producto personalizado sin tarifa (ej. ICE15KG) y ACC eliminado no debe romper /rentabilidad
         assert client.post("/backups/reiniciar", data={"modo": "DATOS_REALES", "confirmacion": "CONFIRMAR"}, follow_redirects=False).status_code == 303
         with database.db_session(seeded_env) as conn:
@@ -1046,16 +1054,19 @@ def test_v241_rentabilidad_sin_tarifa_y_media_servidor(seeded_env):
                 "telefono": "999888777", "zona": "Ancón Centro",
             })
 
-        r_prev = client.post(
-            "/api/whatsapp/preview",
-            json={
-                "template_id": tpl_id, "cliente_id": cli_id, "producto": "BID20R", "cantidad": 2,
-                "promo_url": f"/static/promos/{promo['filename']}",
-            },
-            headers={"x-forwarded-proto": "https", "x-forwarded-host": "pieco-server.tail382be7.ts.net"},
-        )
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setenv("ERP_PUBLIC_BASE_URL", "https://erp-ejemplo.ts.net")
+            r_prev = client.post(
+                "/api/whatsapp/preview",
+                json={
+                    "template_id": tpl_id, "cliente_id": cli_id, "producto": "BID20R", "cantidad": 2,
+                    "promo_url": f"/static/promos/{promo['filename']}",
+                },
+                headers={"x-forwarded-proto": "https", "x-forwarded-host": "malicioso.example"},
+            )
         assert r_prev.status_code == 200
-        assert f"https://pieco-server.tail382be7.ts.net/static/promos/{promo['filename']}" in r_prev.json()["mensaje"]
+        assert f"https://erp-ejemplo.ts.net/static/promos/{promo['filename']}" in r_prev.json()["mensaje"]
+        assert "malicioso.example" not in r_prev.json()["mensaje"]
 
         r_del = client.post(f"/crm-whatsapp/promo/{promo['id']}/eliminar", follow_redirects=False)
         assert r_del.status_code == 303
@@ -1156,7 +1167,7 @@ def test_v25_categorias_gastos_y_edicion_compras(seeded_env):
         assert stock_fin == pytest.approx(stock_ini + 10)
         assert conn.execute("SELECT compra_id FROM documentos_digitales WHERE id=?", (did,)).fetchone()[0] == new_cid_inv
 
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         rc = client.get("/compras")
         assert rc.status_code == 200
         assert "COGS - Otros costos directos de producción" in rc.text
@@ -1175,7 +1186,7 @@ def test_v26_venta_y_precio_equilibrio(seeded_env):
         guardar_cliente,
     )
 
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         # Escenario controlado en limpio (2027-02):
         # BID20R a S/ 7.08 c/IGV (S/ 6.00 s/IGV), costo_mat = 1.00, COGS = 500, OPEX = 1000 => CF = 1500
         # 200 unidades vendidas => MCu = 5.00, PE_und = 300, VentaEq = 1800 neto / 2124 c/IGV, PrecioEq = 8.50 neto / 10.03 c/IGV
@@ -1273,7 +1284,7 @@ def test_v26_venta_y_precio_equilibrio(seeded_env):
 def test_v27_admin_cambiar_clave_y_eliminar_usuario(seeded_env):
     import app as erp_app
 
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '1')")
             op_id = conn.execute("SELECT id FROM usuarios WHERE usuario='operador'").fetchone()[0]
@@ -1321,7 +1332,7 @@ def test_v27_admin_cambiar_clave_y_eliminar_usuario(seeded_env):
         # 3) ADMIN crea un usuario temporal y luego lo elimina; no puede eliminar a 'admin' ni a sí mismo
         client.post("/login", data={"usuario": "admin", "password": "admin123"}, follow_redirects=False)
         assert client.post("/configuracion/usuario", data={
-            "usuario": "temp_user", "nombre": "Temporal", "rol": "VENTAS", "password": "temp123",
+            "usuario": "temp_user", "nombre": "Temporal", "rol": "VENTAS", "password": "temp12345",
         }, follow_redirects=False).status_code == 303
         with database.db_session(seeded_env) as conn:
             temp_id = conn.execute("SELECT id FROM usuarios WHERE usuario='temp_user'").fetchone()[0]
@@ -1429,7 +1440,7 @@ def test_v28_cotizacion_prospecto_distritos_minimos_impresion(seeded_env, tmp_pa
         mins = minimos_por_producto(conn)
         assert mins["AGUA10"] == 10 and mins["ICE15KG"] == 15 and mins["ICE3KG"] == 6 and mins["BID20R"] == 1
 
-    with TestClient(erp_app.app) as client:
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
         # 3) /api/cotizar con AGUA10 x 5 (bajo mínimo) NO falla, devuelve alerta y ajuste dinámico
         r_prev = client.post("/api/cotizar", json={
             "fecha": "2027-01-05", "tipo_doc": "03", "es_cliente_nuevo": True,
@@ -1516,6 +1527,111 @@ def test_v28_cotizacion_prospecto_distritos_minimos_impresion(seeded_env, tmp_pa
             assert eliminar_cliente(conn, cid_temp) == "eliminado"
             q_pres = conn.execute("SELECT cliente_id, prospecto_nombre FROM cotizaciones WHERE id=?", (ct_id,)).fetchone()
             assert q_pres["cliente_id"] is None and q_pres["prospecto_nombre"] == "Prospecto Con Cot"
+
+
+def test_security_hardening_production(seeded_env, monkeypatch):
+    import app as erp_app
+    import security
+
+    security.reset_rate_limits()
+    monkeypatch.setenv("ERP_ENV", "production")
+    monkeypatch.setenv("ERP_CSRF_ENABLED", "1")
+    monkeypatch.setenv("ERP_CATALOGO_TOKEN", "tok-secreto-test-12345")
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        # 1) Fail-closed en producción incluso si auth_requerida='0' en BD
+        r_dash = client.get("/", follow_redirects=False)
+        assert r_dash.status_code == 303 and "/login" in r_dash.headers["location"]
+
+        # 2) Cabeceras de seguridad presentes y /login NO expone credenciales por defecto
+        r_login_page = client.get("/login")
+        assert r_login_page.status_code == 200
+        assert "admin123" not in r_login_page.text
+        assert "operador123" not in r_login_page.text
+        assert r_login_page.headers["x-content-type-options"] == "nosniff"
+        assert r_login_page.headers["x-frame-options"] == "DENY"
+        assert "content-security-policy" in r_login_page.headers
+        csrf = client.cookies.get(security.CSRF_COOKIE)
+        assert csrf and len(csrf) >= 32
+
+        # 3) /health minimalista
+        r_health = client.get("/health")
+        assert r_health.status_code == 200 and r_health.json() == {"status": "ok"}
+
+        # 4) CSRF bloquea POST sin token
+        r_no_csrf = client.post("/login", data={"usuario": "admin", "password": "wrong"})
+        assert r_no_csrf.status_code == 403
+
+        # 5) Login válido con CSRF + cookie Secure + HttpOnly + SameSite=lax
+        r_ok = client.post(
+            "/login",
+            data={"usuario": "admin", "password": "admin123", "_csrf_token": csrf},
+            follow_redirects=False,
+        )
+        assert r_ok.status_code == 303
+        set_cookie_hdr = r_ok.headers.get("set-cookie", "").lower()
+        assert "httponly" in set_cookie_hdr and "secure" in set_cookie_hdr and "samesite=lax" in set_cookie_hdr
+
+        # 6) Rate limit /api/public/catalogo.json + token secreto X-Catalog-Token
+        assert client.get("/api/public/catalogo.json").status_code == 403
+        assert client.get("/api/public/catalogo.json", headers={"X-Catalog-Token": "malo"}).status_code == 403
+        assert client.get("/api/public/catalogo.json", headers={"X-Catalog-Token": "tok-secreto-test-12345"}).status_code == 200
+
+        # 7) Open Redirect bloqueado y maps_url javascript: rechazado
+        r_cli_bad = client.post(
+            "/clientes/guardar",
+            data={
+                "nombre": "Cliente XSS",
+                "zona": "Ancón",
+                "maps_url": "javascript:alert(1)",
+                "next_url": "https://evil.example/phish",
+                "_csrf_token": csrf,
+            },
+            follow_redirects=False,
+        )
+        assert r_cli_bad.status_code == 303
+        assert "evil.example" not in r_cli_bad.headers["location"]
+        assert "err=" in r_cli_bad.headers["location"]
+
+        # 8) Logout por POST revoca session_version en BD (cookie vieja deja de servir)
+        old_sess = client.cookies.get(security.SESSION_COOKIE)
+        r_out = client.post("/logout", data={"_csrf_token": csrf}, follow_redirects=False)
+        assert r_out.status_code == 303
+        client.cookies.set(security.SESSION_COOKIE, old_sess)
+        r_after = client.get("/", follow_redirects=False)
+        assert r_after.status_code == 303 and "/login" in r_after.headers["location"]
+
+        # 9) Rate limiting por intentos fallidos en /login
+        security.reset_rate_limits()
+        for _ in range(6):
+            client.post("/login", data={"usuario": "admin", "password": "malapassword", "_csrf_token": csrf}, follow_redirects=False)
+        r_blk = client.post("/login", data={"usuario": "admin", "password": "admin123", "_csrf_token": csrf}, follow_redirects=False)
+        assert r_blk.status_code == 303 and "Demasiados+intentos" in r_blk.headers["location"]
+
+        # 10) RBAC: OPERADOR no puede editar precios/productos ni ver facturas de proveedor
+        security.reset_rate_limits()
+        client.cookies.delete(security.SESSION_COOKIE)
+        r_op = client.post("/login", data={"usuario": "operador", "password": "operador123", "_csrf_token": csrf}, follow_redirects=False)
+        assert r_op.status_code == 303 and r_op.headers["location"] == "/"
+        r_prod = client.post(
+            "/productos/guardar",
+            data={"codigo": "HACK", "nombre": "Hack", "litros": "1", "_csrf_token": csrf},
+            follow_redirects=False,
+        )
+        assert r_prod.status_code == 403
+
+        # 11) Upload > 10 MB en promo rechazado con 413
+        big_bytes = b"%PDF-1.4\n" + b"A" * (10 * 1024 * 1024 + 10)
+        client.cookies.delete(security.SESSION_COOKIE)
+        r_big = client.post("/login", data={"usuario": "admin", "password": "admin123", "_csrf_token": csrf}, follow_redirects=False)
+        assert r_big.status_code == 303 and r_big.headers["location"] == "/"
+        r_up = client.post(
+            "/crm-whatsapp/promo",
+            data={"titulo": "Grande", "_csrf_token": csrf},
+            files={"archivo": ("grande.pdf", big_bytes, "application/pdf")},
+        )
+        assert r_up.status_code == 413
+
 
 
 

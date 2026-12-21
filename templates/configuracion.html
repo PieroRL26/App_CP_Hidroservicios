@@ -55,12 +55,12 @@
         <td><span class="pill pill-sky">{{ u.rol }}</span></td>
         <td><span class="pill {{ 'pill-green' if u.activo else 'pill-slate' }}">{{ 'Activo' if u.activo else 'Inactivo' }}</span></td>
         <td class="whitespace-nowrap space-x-1">
-          <button type="button" onclick="abrirCambiarClave({{ u.id }}, '{{ u.usuario }}')" class="btn btn-xs btn-ghost border border-slate-200" title="Cambiar contraseña (solo ADMIN)">🔑 Clave</button>
+          <button type="button" data-uid="{{ u.id }}" data-usuario="{{ u.usuario }}" class="btn-cambiar-clave btn btn-xs btn-ghost border border-slate-200" title="Cambiar contraseña (solo ADMIN)">🔑 Clave</button>
           {% if u.usuario != 'admin' and u.id != user.id %}
           <form method="post" action="/configuracion/usuario/{{ u.id }}/toggle" class="inline">
             <button type="submit" class="btn btn-xs btn-ghost">{{ 'Desactivar' if u.activo else 'Activar' }}</button>
           </form>
-          <form method="post" action="/configuracion/usuario/{{ u.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar permanentemente al usuario {{ u.usuario }}?')">
+          <form method="post" action="/configuracion/usuario/{{ u.id }}/eliminar" class="form-eliminar-usuario inline" data-usuario="{{ u.usuario }}">
             <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Eliminar usuario (solo ADMIN)">🗑️ Eliminar</button>
           </form>
           {% endif %}
@@ -77,12 +77,12 @@
     <h3 class="font-bold text-sm text-slate-900 mb-2">🔑 Cambiar Contraseña · <span id="pw-user-lbl" class="font-mono text-sky-700"></span></h3>
     <form id="pw-form" method="post" class="space-y-3 text-xs">
       <div>
-        <label class="text-[11px] text-slate-500">Nueva contraseña (mínimo 4 caracteres)</label>
-        <input type="password" name="new_password" id="pw-new" minlength="4" required class="input input-bordered input-sm w-full bg-white" />
+        <label class="text-[11px] text-slate-500">Nueva contraseña (mínimo 8 caracteres)</label>
+        <input type="password" name="new_password" id="pw-new" minlength="8" maxlength="128" required class="input input-bordered input-sm w-full bg-white" />
       </div>
       <div>
         <label class="text-[11px] text-slate-500">Confirmar nueva contraseña</label>
-        <input type="password" name="confirm_password" id="pw-conf" minlength="4" required class="input input-bordered input-sm w-full bg-white" />
+        <input type="password" name="confirm_password" id="pw-conf" minlength="8" maxlength="128" required class="input input-bordered input-sm w-full bg-white" />
       </div>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-pass-usuario')" class="btn btn-ghost btn-sm">Cancelar</button>
@@ -148,5 +148,17 @@ function abrirCambiarClave(uid, usuario) {
   document.getElementById('pw-conf').value = '';
   openModal('modal-pass-usuario');
 }
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('.btn-cambiar-clave');
+  if (btn) {
+    abrirCambiarClave(btn.dataset.uid, btn.dataset.usuario);
+  }
+});
+document.addEventListener('submit', (e) => {
+  const form = e.target.closest('.form-eliminar-usuario');
+  if (form && !confirm(`¿Eliminar permanentemente al usuario ${form.dataset.usuario}?`)) {
+    e.preventDefault();
+  }
+});
 </script>
 {% endblock %}
