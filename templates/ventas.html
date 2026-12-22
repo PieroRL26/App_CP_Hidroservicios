@@ -1,6 +1,15 @@
 {% extends "base.html" %}
 {% block content %}
 
+<nav aria-label="Flujo comercial" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    <a href="/cotizaciones" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 📋 Cotizaciones</a>
+    <a href="/ventas" class="btn btn-xs btn-primary text-white">2. 🧾 Ventas y Envases</a>
+    <a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🖨️ Boletas y Plantilla</a>
+  </div>
+  <a href="/productos" class="btn btn-xs btn-outline border-sky-300 text-sky-700">🏷️ Tarifas y Web →</a>
+</nav>
+
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
   <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -12,8 +21,6 @@
       </div>
       <div class="flex items-center gap-2">
         <span class="pill pill-sky">Flota Bidones disp: {{ flota_bidon.disponible }}/{{ flota_bidon.total }}</span>
-        <a href="/cotizaciones" class="btn btn-xs btn-outline border-sky-300 text-sky-700">📋 Módulo de Cotizaciones →</a>
-        <a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200">🖨️ Boletas</a>
         <button id="v-cancel-edit" type="button" onclick="cancelarEdicionVenta()" class="hidden btn btn-xs btn-ghost">Cancelar edición</button>
       </div>
     </div>
@@ -163,11 +170,11 @@
           </form>
           {% endif %}
         </td>
-        <td class="whitespace-nowrap">
-          <a href="/comprobantes/venta/{{ v.id }}" target="_blank" class="btn btn-xs btn-ghost border border-slate-200" title="Imprimir Boleta/Factura">🖨️</a>
-          <button type="button" onclick='editarVenta({{ v|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+        <td class="whitespace-nowrap space-x-1">
+          <a href="/comprobantes/venta/{{ v.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700" title="Imprimir Boleta/Factura">🖨️ Imprimir</a>
+          <button type="button" onclick='editarVenta({{ v|tojson }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar venta">✏️ Editar</button>
           <form method="post" action="/ventas/{{ v.id }}/anular" class="inline" onsubmit="return confirm('¿Anular venta y restaurar stock?')">
-            <button type="submit" class="btn btn-xs btn-ghost text-red-600">Anular</button>
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Anular venta">Anular</button>
           </form>
         </td>
       </tr>

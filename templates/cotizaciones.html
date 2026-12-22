@@ -1,6 +1,15 @@
 {% extends "base.html" %}
 {% block content %}
 
+<nav aria-label="Flujo comercial" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    <a href="/cotizaciones" class="btn btn-xs btn-primary text-white">1. 📋 Cotizaciones</a>
+    <a href="/ventas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 🧾 Ventas y Envases</a>
+    <a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🖨️ Boletas y Plantilla</a>
+  </div>
+  <a href="/productos" class="btn btn-xs btn-outline border-sky-300 text-sky-700">🏷️ Tarifas y Web →</a>
+</nav>
+
 <!-- KPIs DE COTIZACIONES -->
 <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
   <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
@@ -32,10 +41,6 @@
       <h2 class="text-sm font-bold text-slate-900">Nueva Cotización Comercial (Minorista y Mayorista)</h2>
       <p class="text-xs text-slate-500">No descuenta stock ni afecta SUNAT hasta convertirla en Venta (Boleta o Factura). Permite cliente registrado o prospecto nuevo.</p>
     </div>
-    <div class="flex gap-2">
-      <a href="/ventas" class="btn btn-outline btn-xs border-emerald-400 text-emerald-700">🧾 Ir a Ventas →</a>
-      <a href="/productos" class="btn btn-ghost btn-xs text-sky-700">Precios y Bonos →</a>
-    </div>
   </div>
 
   <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
@@ -62,7 +67,7 @@
 
   <div id="cot-cli-reg-wrap" class="text-xs">
     <label class="block text-slate-500 mb-1">Seleccionar Cliente Registrado</label>
-    <select id="cot-cliente" onchange="recalcularCot()" class="select select-bordered select-sm w-full bg-white">
+    <select id="cot-cliente" onchange="onChangeCotCliente()" class="select select-bordered select-sm w-full bg-white">
       {% for c in clientes %}
       <option value="{{ c.id }}" data-zona="{{ c.zona }}">{{ c.nombre }} [{{ c.zona }}] ({{ 'RUC ' if c.doc_tipo == '6' else 'DNI ' }}{{ c.doc_num or '-' }})</option>
       {% else %}
@@ -188,15 +193,15 @@
         </td>
         <td class="font-bold tabular-nums whitespace-nowrap">S/ {{ "%.2f"|format(q.total) }}</td>
         <td class="whitespace-nowrap space-x-1">
-          <a href="/comprobantes/cotizacion/{{ q.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver / PDF</a>
+          <a href="/comprobantes/cotizacion/{{ q.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-sky-300 text-sky-700" title="Ver o imprimir PDF">🖨️ PDF</a>
           {% if q.estado == 'PENDIENTE' %}
-          <button type="button" data-cot-id="{{ q.id }}" data-cot-cod="{{ q.codigo }}" data-cot-total="{{ "%.2f"|format(q.total) }}" data-cot-doctipo="{{ q.doc_tipo }}" class="btn-convertir-cot btn btn-xs btn-success text-white">→ A Venta</button>
+          <button type="button" data-cot-id="{{ q.id }}" data-cot-cod="{{ q.codigo }}" data-cot-total="{{ "%.2f"|format(q.total) }}" data-cot-doctipo="{{ q.doc_tipo }}" class="btn-convertir-cot btn btn-xs btn-success text-white">✅ A Venta</button>
           <form method="post" action="/cotizaciones/{{ q.id }}/anular" class="inline">
-            <button type="submit" class="btn btn-xs btn-ghost text-amber-700" title="Anular cotización">⊘</button>
+            <button type="submit" class="btn btn-xs btn-ghost text-amber-700" title="Anular cotización">Anular</button>
           </form>
           {% endif %}
           <form method="post" action="/cotizaciones/{{ q.id }}/eliminar" class="inline form-del-cot" data-cod="{{ q.codigo }}">
-            <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Eliminar">✕</button>
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Eliminar cotización">Eliminar</button>
           </form>
         </td>
       </tr>
@@ -267,6 +272,29 @@ function toggleCotRecojo() {
   recalcularCot();
 }
 
+function syncDistritoCotFromCliente() {
+  if (esCotNuevo()) return;
+  const sel = document.getElementById('cot-cliente');
+  const opt = sel && sel.options[sel.selectedIndex];
+  if (!opt || !opt.dataset.zona) return;
+  const zonaLow = opt.dataset.zona.trim().toLowerCase();
+  const distSel = document.getElementById('cot-distrito');
+  for (let i = 0; i < distSel.options.length; i++) {
+    if (distSel.options[i].value.toLowerCase() === zonaLow) {
+      distSel.selectedIndex = i;
+      return;
+    }
+  }
+  if (zonaLow.includes('ancón') || zonaLow.includes('ancon')) {
+    distSel.value = 'Ancón';
+  }
+}
+
+function onChangeCotCliente() {
+  syncDistritoCotFromCliente();
+  recalcularCot();
+}
+
 function agregarLineaCot(prodDef = 'BID20R', qtyDef = 1) {
   const cods = Object.keys(COT_PRODS);
   if (!cods.length) return;
@@ -322,6 +350,12 @@ document.addEventListener('click', (e) => {
     document.getElementById('conv-tipodoc').value = conv.dataset.cotDoctipo === '6' ? '01' : '03';
     document.getElementById('conv-form').action = `/cotizaciones/${conv.dataset.cotId}/convertir-venta`;
     openModal('modal-convertir-cot');
+    return;
+  }
+  const btnRecojo = e.target.closest('.btn-cot-recojo-planta');
+  if (btnRecojo) {
+    document.getElementById('cot-recojo').checked = true;
+    toggleCotRecojo();
   }
 });
 document.addEventListener('submit', (e) => {
@@ -402,8 +436,9 @@ async function recalcularCot() {
       evTxt.textContent = `✅ Cumple ruta en ${ev.distrito} (S/ ${Number(ev.minimo_ruta).toFixed(2)}). Faltan S/ ${Number(ev.falta_inmediato).toFixed(2)} para envío inmediato.`;
     } else {
       const esGratis = Number(ev.minimo_ruta) <= 40;
-      evBox.className = 'rounded-xl border border-orange-300 bg-orange-50 p-3 text-xs text-orange-950 space-y-1.5';
-      evTxt.textContent = `Te faltan S/ ${Number(ev.falta_ruta).toFixed(2)} para ${esGratis ? 'envío gratis' : 'el mínimo de envío'} en ${ev.distrito} (S/ ${Number(ev.minimo_ruta).toFixed(2)}).`;
+      evBox.className = 'rounded-xl border border-orange-300 bg-orange-50 p-3 text-xs text-orange-950 space-y-2';
+      evTxt.innerHTML = `<div>Te faltan <strong>S/ ${Number(ev.falta_ruta).toFixed(2)}</strong> para ${esGratis ? 'envío gratis' : 'el mínimo de envío'} en ${escapeHtml(ev.distrito)} (S/ ${Number(ev.minimo_ruta).toFixed(2)}).</div>` +
+        `<button type="button" class="btn-cot-recojo-planta btn btn-xs btn-outline border-orange-400 text-orange-900 mt-1.5">Cambiar a Recojo en Planta (sin mínimo)</button>`;
     }
   } else {
     evBox.classList.add('hidden');
@@ -426,6 +461,9 @@ async function guardarCotizacion() {
   window.location.href = `/cotizaciones?msg=${encodeURIComponent('Cotización ' + d.codigo + ' guardada correctamente.')}`;
 }
 
-document.addEventListener('DOMContentLoaded', () => agregarLineaCot('BID20R', 1));
+document.addEventListener('DOMContentLoaded', () => {
+  syncDistritoCotFromCliente();
+  agregarLineaCot('BID20R', 1);
+});
 </script>
 {% endblock %}

@@ -1,159 +1,123 @@
 {% extends "base.html" %}
 {% block content %}
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-  <!-- EMISOR DE BOLETA / FACTURA / COTIZACIÓN -->
-  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div>
-        <h2 class="text-sm font-bold text-slate-900">Emisor de Boleta, Factura o Cotización (Multi-producto + Bonos)</h2>
-        <p class="text-xs text-slate-500">Las cotizaciones no descuentan stock ni afectan SUNAT; permiten cliente nuevo (prospecto) y validan mínimos por producto.</p>
-      </div>
-      <a href="/productos" class="btn btn-ghost btn-xs text-sky-700">Configurar Precios, Bonos y Distritos →</a>
-    </div>
+<nav aria-label="Flujo comercial" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    <a href="/cotizaciones" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 📋 Cotizaciones</a>
+    <a href="/ventas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 🧾 Ventas y Envases</a>
+    <a href="/comprobantes" class="btn btn-xs btn-primary text-white">3. 🖨️ Boletas y Plantilla</a>
+  </div>
+  <a href="/productos" class="btn btn-xs btn-outline border-sky-300 text-sky-700">🏷️ Tarifas y Web →</a>
+</nav>
 
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-      <div>
-        <label class="block text-slate-500 mb-1">Documento</label>
-        <select id="em-tipo" onchange="toggleEmisorModo()" class="select select-bordered select-sm w-full bg-white font-semibold">
-          <option value="COT">Cotización (COT)</option>
-          <option value="03">Boleta de Venta (03)</option>
-          <option value="01">Factura (01 - RUC)</option>
-        </select>
-      </div>
-      <div>
-        <label class="block text-slate-500 mb-1">Fecha</label>
-        <input type="date" id="em-fecha" value="{{ hoy }}" onchange="cotizarEmisor()" class="input input-bordered input-sm w-full bg-white" />
-      </div>
-      <div class="col-span-2" id="em-modo-cli-wrap">
-        <label class="block text-slate-500 mb-1">Tipo de Cliente (Cotización)</label>
-        <div class="flex gap-4 items-center h-8 bg-slate-50 border border-slate-200 rounded-lg px-3">
-          <label class="flex items-center gap-1.5 cursor-pointer font-semibold text-slate-700">
-            <input type="radio" name="em-modo-cli" value="registrado" checked onchange="toggleClienteMode()" class="radio radio-xs radio-primary" /> Registrado
-          </label>
-          <label class="flex items-center gap-1.5 cursor-pointer font-semibold text-sky-700">
-            <input type="radio" name="em-modo-cli" value="nuevo" onchange="toggleClienteMode()" class="radio radio-xs radio-info" /> Cliente nuevo (prospecto)
-          </label>
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <!-- COLUMNA IZQUIERDA: BOLETAS/FACTURAS Y COTIZACIONES PARA IMPRIMIR -->
+  <div class="lg:col-span-2 space-y-4">
+    <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900">Boletas y Facturas Emitidas</h2>
+          <p class="text-xs text-slate-500">Imprime tus comprobantes en A4 o Ticket 80mm, o descarga el archivo JSON UBL 2.1.</p>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <a href="/ventas" class="btn btn-xs btn-success text-white">+ Nueva Venta</a>
+          <a href="/cotizaciones" class="btn btn-xs btn-outline border-sky-300 text-sky-700">+ Nueva Cotización</a>
         </div>
       </div>
-    </div>
 
-    <!-- Selector cliente registrado -->
-    <div id="em-cli-reg-wrap" class="text-xs">
-      <label class="block text-slate-500 mb-1">Cliente Registrado</label>
-      <select id="em-cliente" onchange="onChangeClienteReg()" class="select select-bordered select-sm w-full bg-white">
-        {% for c in clientes %}
-        <option value="{{ c.id }}" data-doctipo="{{ c.doc_tipo }}" data-zona="{{ c.zona }}">
-          {{ c.nombre }} [{{ c.zona }}] ({{ 'RUC ' if c.doc_tipo == '6' else 'DNI ' }}{{ c.doc_num or '-' }})
-        </option>
-        {% else %}
-        <option value="">— Sin clientes registrados (usa "Cliente nuevo" para cotizar) —</option>
-        {% endfor %}
-      </select>
-    </div>
-
-    <!-- Formulario rápido cliente nuevo (solo cotización) -->
-    <div id="em-cli-nuevo-wrap" class="hidden grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs bg-sky-50/70 border border-sky-200 rounded-xl p-3">
-      <div class="sm:col-span-2">
-        <label class="block text-[11px] font-semibold text-sky-900 mb-0.5">Nombre / Razón Social *</label>
-        <input type="text" id="em-prosp-nombre" placeholder="Ej. Bodega San José / Juan Pérez" class="input input-bordered input-xs w-full bg-white" />
-      </div>
-      <div>
-        <label class="block text-[11px] text-sky-900 mb-0.5">Tipo Doc. (opc.)</label>
-        <select id="em-prosp-doctipo" class="select select-bordered select-xs w-full bg-white">
-          <option value="1">DNI</option>
-          <option value="6">RUC</option>
-          <option value="0">Sin doc.</option>
-        </select>
-      </div>
-      <div>
-        <label class="block text-[11px] text-sky-900 mb-0.5">N° Documento (opc.)</label>
-        <input type="text" id="em-prosp-docnum" placeholder="DNI / RUC" class="input input-bordered input-xs w-full bg-white" />
-      </div>
-      <div>
-        <label class="block text-[11px] text-sky-900 mb-0.5">Teléfono / WhatsApp</label>
-        <input type="text" id="em-prosp-tel" placeholder="9xxxxxxxx" class="input input-bordered input-xs w-full bg-white" />
-      </div>
-      <div class="sm:col-span-3">
-        <label class="block text-[11px] text-sky-900 mb-0.5">Dirección / Referencia (opc.)</label>
-        <input type="text" id="em-prosp-dir" placeholder="Mz. / Lt. / Av. / Referencia de entrega" class="input input-bordered input-xs w-full bg-white" />
-      </div>
-    </div>
-
-    <!-- Selector de Distrito / Sector y Recojo en Planta -->
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 items-end">
-      <div class="sm:col-span-2">
-        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Distrito / Sector de Entrega</label>
-        <select id="em-distrito" onchange="cotizarEmisor()" class="select select-bordered select-xs w-full bg-white">
-          <option value="">— Seleccionar distrito —</option>
-          {% for z in zonas_entrega %}
-          <option value="{{ z.distrito }}">{{ z.distrito }} — {{ z.zona }} [Ruta S/ {{ "%.0f"|format(z.minimo_ruta) }} · Inm. S/ {{ "%.0f"|format(z.minimo_inmediato) }}]</option>
+      <table class="table table-xs w-full">
+        <thead>
+          <tr class="text-slate-500">
+            <th>Comprobante</th>
+            <th>Fecha</th>
+            <th>Cliente</th>
+            <th class="text-right">Total</th>
+            <th class="text-right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for v in ventas %}
+          <tr class="hover">
+            <td class="font-mono font-bold text-emerald-700 whitespace-nowrap">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
+            <td class="whitespace-nowrap">{{ v.fecha }}</td>
+            <td>{{ v.cliente }}</td>
+            <td class="text-right font-bold tabular-nums whitespace-nowrap">S/ {{ "%.2f"|format(v.total) }}</td>
+            <td class="text-right whitespace-nowrap space-x-1">
+              <a href="/comprobantes/venta/{{ v.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700">🖨️ Imprimir</a>
+              <a href="/comprobantes/venta/{{ v.id }}/ubl-json" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700" title="Descargar JSON UBL 2.1">📄 UBL</a>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5" class="text-center text-slate-400 py-5">Aún no hay boletas ni facturas emitidas.</td>
+          </tr>
           {% endfor %}
-        </select>
-      </div>
-      <label class="flex items-center gap-2 h-6 cursor-pointer font-semibold text-slate-700 pb-0.5">
-        <input type="checkbox" id="em-recojo" onchange="toggleRecojo()" class="checkbox checkbox-xs checkbox-primary" />
-        Recojo en planta (sin mínimo)
-      </label>
-    </div>
+        </tbody>
+      </table>
+    </section>
 
-    <div id="em-fidelidad" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-center justify-between">
-      <span>Cliente califica a descuento mensual de fidelidad (-S/ {{ cfg.descuento_fidelidad_monto }}).</span>
-      <label class="flex items-center gap-1.5 font-semibold cursor-pointer">
-        <input type="checkbox" id="em-desc" onchange="cotizarEmisor()" class="checkbox checkbox-xs checkbox-warning" /> Aplicar descuento
-      </label>
-    </div>
-
-    <div class="space-y-2">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-semibold text-slate-700">Productos del Pedido</span>
-        <button type="button" onclick="agregarLineaEm()" class="btn btn-xs btn-outline border-sky-300 text-sky-700">+ Agregar Producto</button>
-      </div>
-      <div id="em-lineas" class="space-y-2"></div>
-    </div>
-
-    <!-- RECUADRO INTERNO PARA EL VENDEDOR (NO SE IMPRIME EN COTIZACIÓN NI BOLETA) -->
-    <div id="em-recomendador" class="hidden rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs space-y-2.5">
+    <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="font-bold text-indigo-950">Asistente Comercial — Recomendación de Compra y Mínimos</div>
-        <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">
-          Solo visible para ti · NO aparece en la cotización ni boleta
-        </span>
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Cotizaciones Recientes (Vista / PDF)</h3>
+          <p class="text-xs text-slate-500">Para crear, filtrar, anular o convertir cotizaciones a venta, usa el módulo de Cotizaciones.</p>
+        </div>
+        <a href="/cotizaciones" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Gestionar / Convertir →</a>
       </div>
-      <div id="em-rec-minprod" class="hidden space-y-1"></div>
-      <div id="em-rec-distrito" class="space-y-1.5"></div>
-      <div id="em-rec-upsell" class="hidden space-y-1 pt-1 border-t border-indigo-200/70"></div>
-      <details id="em-rec-equiv-wrap" class="hidden pt-1 border-t border-indigo-200/70">
-        <summary class="cursor-pointer font-semibold text-indigo-900 hover:underline">Ver equivalentes mínimos en día de ruta para este distrito</summary>
-        <div id="em-rec-equiv" class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]"></div>
-      </details>
-    </div>
 
-    <div id="em-bonos-box" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
-      <div class="font-bold">Bonificaciones incluidas automáticamente por volumen:</div>
-      <div id="em-bonos-txt"></div>
-    </div>
+      <table class="table table-xs w-full">
+        <thead>
+          <tr class="text-slate-500">
+            <th>Código</th>
+            <th>Fecha</th>
+            <th>Cliente / Distrito</th>
+            <th>Estado</th>
+            <th class="text-right">Total</th>
+            <th class="text-right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for q in cotizaciones %}
+          <tr class="hover">
+            <td class="font-mono font-bold text-sky-700 whitespace-nowrap">{{ q.codigo }}</td>
+            <td class="whitespace-nowrap">{{ q.fecha }} ({{ q.vigencia_dias }}d)</td>
+            <td>
+              <div class="font-medium">{{ q.cliente }}
+                {% if q.es_prospecto %}<span class="pill pill-sky ml-1">Prospecto</span>{% endif %}
+              </div>
+              <div class="text-[10px] text-slate-500">{% if q.es_recojo_planta %}Recojo en planta{% else %}{{ q.zona }}{% endif %}</div>
+            </td>
+            <td class="whitespace-nowrap">
+              {% if q.estado == 'CONVERTIDA' %}
+                <span class="pill pill-green">✅ Convertida</span>
+              {% elif q.estado == 'ANULADA' %}
+                <span class="pill pill-slate">Anulada</span>
+              {% else %}
+                <span class="pill pill-amber">Pendiente</span>
+              {% endif %}
+            </td>
+            <td class="text-right font-bold tabular-nums whitespace-nowrap">S/ {{ "%.2f"|format(q.total) }}</td>
+            <td class="text-right whitespace-nowrap space-x-1">
+              <a href="/comprobantes/cotizacion/{{ q.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-sky-300 text-sky-700">🖨️ Ver / PDF</a>
+              <form method="post" action="/comprobantes/cotizacion/{{ q.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar esta cotización?')">
+                <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Eliminar cotización">Eliminar</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="6" class="text-center text-slate-400 py-5">Aún no hay cotizaciones emitidas.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </div>
 
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
-      <div id="em-vig-wrap"><label class="text-[11px] text-slate-500">Vigencia Cotización (días)</label><input type="number" id="em-vig" value="7" min="1" class="input input-bordered input-xs w-full bg-white" /></div>
-      <div id="em-med-wrap" class="hidden"><label class="text-[11px] text-slate-500">Medio de Pago</label><select id="em-medio" class="select select-bordered select-xs w-full bg-white">{% for m in MEDIOS_PAGO_VENTA %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select></div>
-      <div class="sm:col-span-2"><label class="text-[11px] text-slate-500">Observaciones / Notas del documento</label><input type="text" id="em-obs" placeholder="Entrega coordinada, horario..." class="input input-bordered input-xs w-full bg-white" /></div>
-    </div>
-
-    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
-      <div class="flex gap-5 text-xs">
-        <div>Base: <strong id="em-base" class="tabular-nums">S/ 0.00</strong></div>
-        <div>IGV 18%: <strong id="em-igv" class="text-sky-700 tabular-nums">S/ 0.00</strong></div>
-        <div>Total: <strong id="em-total" class="text-lg text-emerald-700 tabular-nums">S/ 0.00</strong></div>
-      </div>
-      <button type="button" onclick="emitirDocumento()" class="btn btn-primary btn-sm">Emitir e Imprimir</button>
-    </div>
-    <div id="em-err" class="hidden alert alert-error text-xs py-2 bg-red-50 border-red-200 text-red-800"></div>
-  </section>
-
-  <!-- EDITOR DE PLANTILLA (FORMA, FORMATO Y ASPECTO) -->
+  <!-- COLUMNA DERECHA: EDITOR DE PLANTILLA (FORMA, FORMATO Y ASPECTO) -->
   <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5 h-fit">
     <h3 class="text-sm font-bold text-slate-900">Personalizar Plantilla (Boleta / Factura / Cotización)</h3>
+    <p class="text-[11px] text-slate-500">Estos ajustes se aplican automáticamente al imprimir cualquier Boleta, Factura o Cotización.</p>
     <form method="post" action="/comprobantes/plantilla" class="space-y-2 text-xs">
       <div class="grid grid-cols-2 gap-2">
         <div>
@@ -180,401 +144,4 @@
     </form>
   </section>
 </div>
-
-<!-- LISTADO DE COTIZACIONES Y COMPROBANTES PARA IMPRIMIR -->
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-    <h3 class="text-sm font-bold text-slate-900 mb-2">Cotizaciones Emitidas</h3>
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Código</th><th>Fecha</th><th>Cliente / Distrito</th><th>Total</th><th>Acciones</th></tr></thead>
-      <tbody>
-        {% for q in cotizaciones %}
-        <tr class="hover">
-          <td class="font-mono font-bold text-sky-700">{{ q.codigo }}</td>
-          <td>{{ q.fecha }} ({{ q.vigencia_dias }}d)</td>
-          <td>
-            <div class="font-medium">{{ q.cliente }}
-              {% if q.es_prospecto %}<span class="pill pill-sky ml-1">Nuevo</span>{% endif %}
-            </div>
-            <div class="text-[10px] text-slate-500">{% if q.es_recojo_planta %}Recojo en planta{% else %}{{ q.zona }}{% endif %}</div>
-          </td>
-          <td class="font-bold tabular-nums">S/ {{ "%.2f"|format(q.total) }}</td>
-          <td class="whitespace-nowrap space-x-1">
-            <a href="/comprobantes/cotizacion/{{ q.id }}" target="_blank" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver / PDF</a>
-            <form method="post" action="/comprobantes/cotizacion/{{ q.id }}/eliminar" class="inline"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form>
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="5" class="text-center text-slate-400 py-4">Aún no hay cotizaciones emitidas.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </section>
-
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-    <h3 class="text-sm font-bold text-slate-900 mb-2">Boletas y Facturas Recientes</h3>
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Comprobante</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Acción</th></tr></thead>
-      <tbody>
-        {% for v in ventas %}
-        <tr class="hover">
-          <td class="font-mono font-bold text-emerald-700">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
-          <td>{{ v.fecha }}</td><td>{{ v.cliente }}</td>
-          <td class="font-bold tabular-nums">S/ {{ "%.2f"|format(v.total) }}</td>
-          <td><a href="/comprobantes/venta/{{ v.id }}" target="_blank" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700">Imprimir</a></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </section>
-</div>
-{% endblock %}
-
-{% block scripts %}
-<script>
-const EM_PRODS = {{ PRODUCTOS_ACTIVOS | tojson }};
-const EM_LOTES = {{ lotes_disp | tojson }};
-const EM_MINS = {{ minimos_producto | tojson }};
-const EM_ZONAS = {{ zonas_entrega | tojson }};
-
-function getMinProd(cod) {
-  return Math.max(1, parseInt(EM_MINS[cod] || 1, 10));
-}
-
-function esClienteNuevoEm() {
-  const checked = document.querySelector('input[name="em-modo-cli"]:checked');
-  return checked && checked.value === 'nuevo';
-}
-
-function toggleClienteMode() {
-  const isNew = esClienteNuevoEm();
-  document.getElementById('em-cli-reg-wrap').classList.toggle('hidden', isNew);
-  document.getElementById('em-cli-nuevo-wrap').classList.toggle('hidden', !isNew);
-  cotizarEmisor();
-}
-
-function toggleRecojo() {
-  const rec = document.getElementById('em-recojo').checked;
-  document.getElementById('em-distrito').disabled = rec;
-  cotizarEmisor();
-}
-
-function syncDistritoFromCliente() {
-  const sel = document.getElementById('em-cliente');
-  const opt = sel.options[sel.selectedIndex];
-  if (!opt || !opt.dataset.zona) return;
-  const zonaLow = opt.dataset.zona.trim().toLowerCase();
-  const distSel = document.getElementById('em-distrito');
-  for (let i = 0; i < distSel.options.length; i++) {
-    if (distSel.options[i].value.toLowerCase() === zonaLow) {
-      distSel.selectedIndex = i;
-      return;
-    }
-  }
-  if (zonaLow.includes('ancón') || zonaLow.includes('ancon')) {
-    distSel.value = 'Ancón';
-  }
-}
-
-function onChangeClienteReg() {
-  syncDistritoFromCliente();
-  cotizarEmisor();
-}
-
-function selectLoteEm(prod) {
-  const info = EM_PRODS[prod] || {};
-  if (!info.requiere_lote) {
-    return `<input type="number" step="0.01" placeholder="Precio manual (opc)" class="em-precio input input-bordered input-xs w-full bg-white" onchange="cotizarEmisor()" />`;
-  }
-  const opts = EM_LOTES.filter(l => l.producto === prod);
-  if (!opts.length) return `<select class="em-lote select select-bordered select-xs w-full bg-red-50 text-red-700"><option value="">Sin lote LIBERADO</option></select>`;
-  return `<select class="em-lote select select-bordered select-xs w-full bg-white" onchange="cotizarEmisor()">` +
-    opts.map(l => `<option value="${l.id}">${l.codigo} (disp: ${l.disponible})</option>`).join('') + `</select>`;
-}
-
-function agregarLineaEm(prodDef = null, qtyDef = null) {
-  const cods = Object.keys(EM_PRODS);
-  if (!cods.length) return;
-  const prod = prodDef && EM_PRODS[prodDef] ? prodDef : cods[0];
-  const qty = qtyDef !== null ? qtyDef : getMinProd(prod);
-  const wrap = document.getElementById('em-lineas');
-  const row = document.createElement('div');
-  row.className = 'em-row grid grid-cols-12 gap-2 items-center text-xs bg-slate-50 p-2 rounded-lg border border-slate-200';
-  const optsProd = Object.values(EM_PRODS).map(p => `<option value="${escapeHtml(p.codigo)}" ${p.codigo===prod?'selected':''}>${escapeHtml(p.nombre)}</option>`).join('');
-  row.innerHTML = `
-    <div class="col-span-5"><select class="em-prod select select-bordered select-xs w-full bg-white" onchange="cambiarProdEm(this)">${optsProd}</select></div>
-    <div class="col-span-2">
-      <input type="number" min="1" value="${qty}" class="em-qty input input-bordered input-xs w-full bg-white" oninput="cotizarEmisor()" />
-      <div class="em-min-lbl text-[10px] text-slate-500 mt-0.5">Mín: ${getMinProd(prod)} u.</div>
-    </div>
-    <div class="col-span-4 em-lote-wrap">${selectLoteEm(prod)}</div>
-    <div class="col-span-1 text-right"><button type="button" onclick="this.closest('.em-row').remove(); cotizarEmisor()" class="btn btn-ghost btn-xs text-red-600">✕</button></div>
-  `;
-  wrap.appendChild(row);
-  cotizarEmisor();
-}
-
-function cambiarProdEm(sel) {
-  const row = sel.closest('.em-row');
-  const minQ = getMinProd(sel.value);
-  const qtyEl = row.querySelector('.em-qty');
-  row.querySelector('.em-lote-wrap').innerHTML = selectLoteEm(sel.value);
-  row.querySelector('.em-min-lbl').textContent = `Mín: ${minQ} u.`;
-  if (parseInt(qtyEl.value || '0', 10) < minQ) qtyEl.value = minQ;
-  cotizarEmisor();
-}
-
-function aplicarCantidadProd(cod, nuevaQty) {
-  const rows = Array.from(document.querySelectorAll('.em-row'));
-  const target = rows.find(r => r.querySelector('.em-prod').value === cod);
-  if (target) {
-    target.querySelector('.em-qty').value = nuevaQty;
-  } else {
-    agregarLineaEm(cod, nuevaQty);
-    return;
-  }
-  cotizarEmisor();
-}
-
-function corregirTodosMinimos(violaciones) {
-  (violaciones || []).forEach(v => aplicarCantidadProd(v.producto, v.min_cantidad));
-}
-let _ULTIMAS_VIOLACIONES = [];
-document.addEventListener('click', (e) => {
-  const btnMin = e.target.closest('.btn-corregir-minimos');
-  if (btnMin) { corregirTodosMinimos(_ULTIMAS_VIOLACIONES); return; }
-  const btnQty = e.target.closest('.btn-aplicar-qty-em');
-  if (btnQty) { aplicarCantidadProd(btnQty.dataset.cod, Number(btnQty.dataset.qty)); }
-});
-
-function toggleEmisorModo() {
-  const isCot = document.getElementById('em-tipo').value === 'COT';
-  document.getElementById('em-vig-wrap').classList.toggle('hidden', !isCot);
-  document.getElementById('em-med-wrap').classList.toggle('hidden', isCot);
-  document.getElementById('em-modo-cli-wrap').classList.toggle('hidden', !isCot);
-  if (!isCot) {
-    const regRadio = document.querySelector('input[name="em-modo-cli"][value="registrado"]');
-    if (regRadio) regRadio.checked = true;
-    toggleClienteMode();
-  }
-}
-
-function payloadEmisor() {
-  const items = [];
-  document.querySelectorAll('.em-row').forEach(r => {
-    const prod = r.querySelector('.em-prod').value;
-    const qty = Math.max(1, parseInt(r.querySelector('.em-qty').value || '1', 10));
-    const lEl = r.querySelector('.em-lote');
-    const pEl = r.querySelector('.em-precio');
-    items.push({
-      producto: prod, cantidad: qty,
-      lote_linea_id: lEl && lEl.value ? parseInt(lEl.value, 10) : null,
-      precio_manual: pEl && pEl.value ? parseFloat(pEl.value) : null,
-    });
-  });
-  const tipo = document.getElementById('em-tipo').value;
-  const isNew = tipo === 'COT' && esClienteNuevoEm();
-  const cliRaw = document.getElementById('em-cliente').value;
-  return {
-    fecha: document.getElementById('em-fecha').value,
-    tipo_doc: tipo === 'COT' ? '03' : tipo,
-    cliente_id: isNew ? null : (cliRaw ? parseInt(cliRaw, 10) : null),
-    medio_pago: document.getElementById('em-medio').value,
-    items,
-    aplicar_descuento: !isNew && document.getElementById('em-desc').checked,
-    observaciones: document.getElementById('em-obs').value,
-    es_cliente_nuevo: isNew,
-    prospecto_nombre: isNew ? document.getElementById('em-prosp-nombre').value.trim() : '',
-    prospecto_doc_tipo: isNew ? document.getElementById('em-prosp-doctipo').value : '1',
-    prospecto_doc_num: isNew ? document.getElementById('em-prosp-docnum').value.trim() : '',
-    prospecto_telefono: isNew ? document.getElementById('em-prosp-tel').value.trim() : '',
-    prospecto_direccion: isNew ? document.getElementById('em-prosp-dir').value.trim() : '',
-    distrito: document.getElementById('em-distrito').value,
-    es_recojo_planta: document.getElementById('em-recojo').checked,
-  };
-}
-
-function fmtEmErr(detail, fallback) {
-  if (!detail) return fallback;
-  if (typeof detail === 'string') return detail;
-  if (Array.isArray(detail)) return detail.map(x => x.msg || JSON.stringify(x)).join('; ');
-  return JSON.stringify(detail);
-}
-
-function renderRecomendador(rec) {
-  const box = document.getElementById('em-recomendador');
-  if (!rec) { box.classList.add('hidden'); return; }
-  box.classList.remove('hidden');
-
-  // 1. Mínimos por producto
-  const minEl = document.getElementById('em-rec-minprod');
-  const viol = rec.violaciones_min_producto || [];
-  _ULTIMAS_VIOLACIONES = viol;
-  if (viol.length) {
-    minEl.classList.remove('hidden');
-    minEl.innerHTML = `<div class="p-2 rounded-lg bg-red-50 border border-red-200 text-red-900 flex flex-wrap items-center justify-between gap-2">
-      <div><strong>Debajo del mínimo por producto:</strong> ${viol.map(v => `${escapeHtml(v.nombre)} (${Number(v.qty_actual)}/${Number(v.min_cantidad)} u.)`).join(' · ')}</div>
-      <button type="button" class="btn-corregir-minimos btn btn-xs btn-error text-white">Corregir mínimos</button>
-    </div>`;
-  } else {
-    minEl.classList.add('hidden');
-    minEl.innerHTML = '';
-  }
-
-  // 2. Estado por distrito
-  const ev = rec.evaluacion_distrito || {};
-  const distEl = document.getElementById('em-rec-distrito');
-  let badge = '';
-  let btns = '';
-  if (ev.estado === 'recojo_en_planta') {
-    badge = `<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900"><strong>Recojo en planta:</strong> Sin mínimo de monto. Solo aplica el mínimo por producto.</div>`;
-  } else if (ev.estado === 'envio_inmediato') {
-    badge = `<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900"><strong>Cumple envío inmediato (${escapeHtml(ev.distrito)}):</strong> Supera el mínimo de S/ ${Number(ev.minimo_inmediato).toFixed(2)} (y también día de ruta S/ ${Number(ev.minimo_ruta).toFixed(2)}).</div>`;
-  } else if (ev.estado === 'dia_de_ruta') {
-    badge = `<div class="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900"><strong>Cumple día de ruta (${escapeHtml(ev.distrito)} — ${escapeHtml(ev.zona)}):</strong> Mín. ruta S/ ${Number(ev.minimo_ruta).toFixed(2)} OK. Faltan <strong>S/ ${Number(ev.falta_inmediato).toFixed(2)}</strong> para envío inmediato (S/ ${Number(ev.minimo_inmediato).toFixed(2)}).</div>`;
-    if (rec.ajuste_inmediato) {
-      const ai = rec.ajuste_inmediato;
-      btns = `<button type="button" data-cod="${escapeHtml(ai.producto)}" data-qty="${Number(ai.qty_sugerida)}" class="btn-aplicar-qty-em btn btn-xs btn-outline border-amber-500 text-amber-900">Subir a envío inmediato (${escapeHtml(ai.nombre)} → ${Number(ai.qty_sugerida)} u.)</button>`;
-    }
-  } else if (ev.estado === 'bajo_minimo') {
-    badge = `<div class="p-2 rounded-lg bg-orange-50 border border-orange-300 text-orange-950"><strong>Bajo el mínimo en ${escapeHtml(ev.distrito)} (${escapeHtml(ev.zona)}):</strong> Faltan <strong>S/ ${Number(ev.falta_ruta).toFixed(2)}</strong> para día de ruta (S/ ${Number(ev.minimo_ruta).toFixed(2)}) · Faltan S/ ${Number(ev.falta_inmediato).toFixed(2)} para inmediato (S/ ${Number(ev.minimo_inmediato).toFixed(2)}).${ev.recargo_movilidad > 0 ? ` Recargo ref.: S/ ${Number(ev.recargo_movilidad).toFixed(2)}.` : ''}</div>`;
-    const parts = [];
-    if (rec.ajuste_ruta) {
-      const ar = rec.ajuste_ruta;
-      parts.push(`<button type="button" data-cod="${escapeHtml(ar.producto)}" data-qty="${Number(ar.qty_sugerida)}" class="btn-aplicar-qty-em btn btn-xs btn-primary">Ajustar al mínimo recomendado (${escapeHtml(ar.nombre)}: ${Number(ar.qty_sugerida)} u. · S/ ${Number(ar.subtotal_total_nuevo).toFixed(2)})</button>`);
-    }
-    if (rec.opcion_optima) {
-      const oo = rec.opcion_optima;
-      const bTxt = oo.bono_unidades > 0 ? ` +${Number(oo.bono_unidades)} ${escapeHtml(oo.bono_nombre)} gratis` : '';
-      parts.push(`<button type="button" data-cod="${escapeHtml(oo.producto)}" data-qty="${Number(oo.qty_sugerida)}" class="btn-aplicar-qty-em btn btn-xs btn-secondary">Mejor valor (${escapeHtml(oo.nombre)}: ${Number(oo.qty_sugerida)} u. a S/ ${Number(oo.precio_nuevo).toFixed(2)}${bTxt})</button>`);
-    }
-    if (rec.ajuste_inmediato) {
-      const ai = rec.ajuste_inmediato;
-      parts.push(`<button type="button" data-cod="${escapeHtml(ai.producto)}" data-qty="${Number(ai.qty_sugerida)}" class="btn-aplicar-qty-em btn btn-xs btn-outline border-indigo-400 text-indigo-900">Envío inmediato (${Number(ai.qty_sugerida)} u.)</button>`);
-    }
-    btns = parts.join(' ');
-  } else {
-    badge = `<div class="p-2 rounded-lg bg-white border border-indigo-200 text-indigo-900">Selecciona un distrito (o marca <strong>Recojo en planta</strong>) para validar el monto mínimo de entrega.</div>`;
-  }
-  distEl.innerHTML = badge + (btns ? `<div class="flex flex-wrap gap-1.5 pt-0.5">${btns}</div>` : '');
-
-  // 3. Oportunidades de escala y bonificación
-  const upEl = document.getElementById('em-rec-upsell');
-  const ops = rec.oportunidades_escala || [];
-  if (ops.length) {
-    upEl.classList.remove('hidden');
-    upEl.innerHTML = `<div class="font-semibold text-indigo-950">Mejor cantidad de compra (próximo tramo / bono):</div>` +
-      ops.map(o => {
-        const bTxt = o.bono_unidades > 0 ? ` y gana <strong>+${Number(o.bono_unidades)} ${escapeHtml(o.bono_nombre)} gratis</strong>` : '';
-        return `<div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-indigo-100 rounded-lg px-2.5 py-1.5">
-          <span><strong>${escapeHtml(o.nombre)}:</strong> de ${Number(o.qty_actual)} → <strong>${Number(o.qty_sugerida)} u.</strong> (+${Number(o.diferencia_qty)}) · baja a S/ ${Number(o.precio_nuevo).toFixed(2)}/u${bTxt} (costo ef.: S/ ${Number(o.costo_efectivo_nuevo).toFixed(2)}/u)</span>
-          <button type="button" data-cod="${escapeHtml(o.producto)}" data-qty="${Number(o.qty_sugerida)}" class="btn-aplicar-qty-em btn btn-xs btn-outline border-indigo-400 text-indigo-800">Aplicar</button>
-        </div>`;
-      }).join('');
-  } else {
-    upEl.classList.add('hidden');
-    upEl.innerHTML = '';
-  }
-
-  // 4. Equivalentes dinámicos del distrito
-  const eqWrap = document.getElementById('em-rec-equiv-wrap');
-  const eqEl = document.getElementById('em-rec-equiv');
-  const equiv = rec.equivalentes_distrito || [];
-  if (equiv.length) {
-    eqWrap.classList.remove('hidden');
-    eqEl.innerHTML = equiv.map(e => {
-      const bTxt = e.bono_unidades > 0 ? ` (+${Number(e.bono_unidades)} bono)` : '';
-      return `<div class="bg-white border border-indigo-100 rounded-lg px-2.5 py-1.5 flex justify-between items-center gap-2">
-        <span><strong>${Number(e.qty_ruta)} u.</strong> ${escapeHtml(e.nombre)}${bTxt}</span>
-        <span class="tabular-nums text-indigo-900 font-semibold">S/ ${Number(e.subtotal_ruta).toFixed(2)}</span>
-      </div>`;
-    }).join('');
-  } else {
-    eqWrap.classList.add('hidden');
-    eqEl.innerHTML = '';
-  }
-}
-
-async function cotizarEmisor() {
-  const p = payloadEmisor();
-  if (!p.items.length) {
-    document.getElementById('em-recomendador').classList.add('hidden');
-    return;
-  }
-  const err = document.getElementById('em-err');
-  const res = await fetch('/api/cotizar', {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(p)
-  });
-  const d = await res.json();
-  if (res.ok) {
-    err.classList.add('hidden');
-    document.getElementById('em-base').textContent = fmtSoles(d.base);
-    document.getElementById('em-igv').textContent = fmtSoles(d.igv);
-    document.getElementById('em-total').textContent = fmtSoles(d.total);
-    renderRecomendador(d.recomendaciones);
-    const bBox = document.getElementById('em-bonos-box');
-    if (d.items_bonificacion && d.items_bonificacion.length) {
-      bBox.classList.remove('hidden');
-      document.getElementById('em-bonos-txt').innerHTML = d.items_bonificacion.map(b =>
-        `• <strong>${Number(b.cantidad)}x ${escapeHtml(b.nombre_prod)}</strong> (${escapeHtml(b.detalle_origen)}) — Cód. Afectación ${escapeHtml(b.tipo_afectacion_igv)} · Val. Ref.: S/ ${Number(b.valor_ref_total).toFixed(2)} · <strong>A cobrar: S/ 0.00</strong>`
-      ).join('<br>');
-    } else {
-      bBox.classList.add('hidden');
-    }
-    const fBox = document.getElementById('em-fidelidad');
-    if (d.fidelizacion && d.fidelizacion.aplica_descuento_fin_mes) fBox.classList.remove('hidden');
-    else { fBox.classList.add('hidden'); document.getElementById('em-desc').checked = false; }
-  } else {
-    err.textContent = fmtEmErr(d.detail, 'Revise los productos y tarifas.');
-    err.classList.remove('hidden');
-  }
-}
-
-async function emitirDocumento() {
-  const err = document.getElementById('em-err');
-  err.classList.add('hidden');
-  const tipo = document.getElementById('em-tipo').value;
-  const p = payloadEmisor();
-  if (tipo === 'COT') {
-    if (p.es_cliente_nuevo && !p.prospecto_nombre) {
-      err.textContent = 'Ingresa el nombre o razón social del cliente nuevo.';
-      err.classList.remove('hidden');
-      return;
-    }
-    if (!p.es_cliente_nuevo && !p.cliente_id) {
-      err.textContent = 'Selecciona un cliente registrado o marca "Cliente nuevo (prospecto)".';
-      err.classList.remove('hidden');
-      return;
-    }
-    const vig = parseInt(document.getElementById('em-vig').value || '7', 10);
-    const res = await fetch(`/api/cotizaciones?vigencia_dias=${vig}`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(p)
-    });
-    const d = await res.json();
-    if (res.ok) window.open(`/comprobantes/cotizacion/${d.cotizacion_id}`, '_blank');
-    else { err.textContent = fmtEmErr(d.detail, 'Error al emitir cotización.'); err.classList.remove('hidden'); }
-  } else {
-    if (!p.cliente_id) {
-      err.textContent = 'Para emitir Boleta o Factura debes registrar y seleccionar un cliente.';
-      err.classList.remove('hidden');
-      return;
-    }
-    const res = await fetch('/api/ventas', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(p)
-    });
-    const d = await res.json();
-    if (res.ok) window.open(`/comprobantes/venta/${d.venta_id}`, '_blank');
-    else { err.textContent = fmtEmErr(d.detail, 'Error al emitir comprobante.'); err.classList.remove('hidden'); }
-  }
-}
-
-syncDistritoFromCliente();
-if (!document.getElementById('em-cliente').value) {
-  const nw = document.querySelector('input[name="em-modo-cli"][value="nuevo"]');
-  if (nw) { nw.checked = true; toggleClienteMode(); }
-}
-const prodKeys = Object.keys(EM_PRODS);
-if (EM_PRODS['BID20R']) agregarLineaEm('BID20R', getMinProd('BID20R'));
-else if (prodKeys.length) agregarLineaEm(prodKeys[0], getMinProd(prodKeys[0]));
-</script>
 {% endblock %}

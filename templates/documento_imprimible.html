@@ -32,7 +32,14 @@
 </style>
 <div class="{{ 'max-w-xs' if cfg.doc_formato == 'TICKET80' else 'max-w-3xl' }} mx-auto space-y-4">
   <div class="no-print flex flex-wrap justify-between items-center gap-2">
-    <a href="/comprobantes" class="btn btn-ghost btn-sm text-sky-700">← Volver al Emisor</a>
+    <div class="flex flex-wrap items-center gap-2">
+      {% if tipo_vista == 'COTIZACION' %}
+      <a href="/cotizaciones" class="btn btn-ghost btn-sm text-sky-700">← Volver a Cotizaciones</a>
+      {% else %}
+      <a href="/ventas" class="btn btn-ghost btn-sm text-sky-700">← Volver a Ventas</a>
+      {% endif %}
+      <a href="/comprobantes" class="btn btn-ghost btn-sm border border-slate-200 text-slate-600">🖨️ Boletas y Plantilla</a>
+    </div>
     <div class="flex gap-2">
       <a href="{{ '/comprobantes/cotizacion/' ~ doc.id ~ '/ubl-json' if tipo_vista == 'COTIZACION' else '/comprobantes/venta/' ~ doc.id ~ '/ubl-json' }}" class="btn btn-outline btn-sm border-slate-300 text-slate-700">📄 JSON UBL 2.1</a>
       <button onclick="window.print()" class="btn btn-primary btn-sm">🖨️ Imprimir / Guardar PDF</button>

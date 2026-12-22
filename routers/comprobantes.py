@@ -36,7 +36,7 @@ def comprobantes_page(request: Request):
         user = require_module(request, conn, "comprobantes")
         clientes = clientes_listado(conn)
         fidelizacion = {c["id"]: prediction_engine.estado_fidelizacion(conn, c["id"]) for c in clientes}
-        ctx = base_ctx(request, "comprobantes", "Emisor de Boletas, Facturas y Cotizaciones", conn, user)
+        ctx = base_ctx(request, "comprobantes", "Boletas, Facturas y Plantilla", conn, user)
         ctx.update({
             "clientes": clientes,
             "fidelizacion": fidelizacion,
