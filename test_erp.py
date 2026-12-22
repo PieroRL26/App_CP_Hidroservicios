@@ -211,7 +211,8 @@ def test_tiered_pricing_and_igv_breakdown(seeded_env):
         assert precio_unitario(conn, "BID20C", 5)[0] == 22.00
         assert precio_unitario(conn, "BID20C", 10)[0] == 20.00
         assert precio_unitario(conn, "BID20C", 20)[0] == 19.50
-        assert precio_unitario(conn, "BID20R", 1)[0] == 11.00
+        assert precio_unitario(conn, "BID20R", 1)[0] == 14.00
+        assert precio_unitario(conn, "BID20R", 2)[0] == 11.50
         assert precio_unitario(conn, "BID20R", 3)[0] == 8.50
         assert precio_unitario(conn, "BID20R", 5)[0] == 7.00
         assert precio_unitario(conn, "BID20R", 12)[0] == 6.50
@@ -801,7 +802,7 @@ def test_v22_alertas_ubl_kardex_y_export_web(seeded_env):
         assert r_pub.headers.get("access-control-allow-origin") == "*"
         cat = r_pub.json()
         assert len(cat["productos"]) >= 4
-        assert any(p["codigo"] == "BID20R" and len(p["tarifas"]) == 7 for p in cat["productos"])
+        assert any(p["codigo"] == "BID20R" and len(p["tarifas"]) == 8 for p in cat["productos"])
 
         # Volver a desactivar auth_requerida y probar descargas administrativas
         with database.db_session(seeded_env) as conn:
@@ -935,7 +936,7 @@ def test_v24_version_sunat_y_auditoria(seeded_env):
                 monto_pagado=0.0,
                 items=[VentaItemIn(producto="BID20R", cantidad=2, lote_linea_id=ll_id)],
             ))
-            registrar_cobro(conn, vid_cred, f_cobro, 22.0, "TRANSFERENCIA", "OP-SIG-MES")
+            registrar_cobro(conn, vid_cred, f_cobro, 23.0, "TRANSFERENCIA", "OP-SIG-MES")
 
             # Cambiar tipo de comprobante de Boleta (03) a Factura (01) asigna serie de Factura
             vid_nuevo = actualizar_venta(conn, vid_cred, VentaIn(
@@ -965,7 +966,7 @@ def test_v24_version_sunat_y_auditoria(seeded_env):
                 monto_pagado=0.0,
                 items=[VentaItemIn(producto="BID20R", cantidad=1, lote_linea_id=ll_id)],
             ))
-            registrar_cobro(conn, conn.execute("SELECT MAX(id) FROM ventas").fetchone()[0], f_cobro, 11.0, "YAPE_PLIN", "YP-99")
+            registrar_cobro(conn, conn.execute("SELECT MAX(id) FROM ventas").fetchone()[0], f_cobro, 14.0, "YAPE_PLIN", "YP-99")
             _, txt_dia2, ent_dia2 = sunat_exporter.generar_diario_ple5_3(conn, per_venta)
             assert any(e["doc_tipo_tercero"] == "1" for e in ent_dia2)
             _, txt_cob_sig, ent_cob_sig = sunat_exporter.generar_diario_ple5_3(conn, per_cobro)
@@ -1666,8 +1667,8 @@ def test_tarifario_35_tramos_estrategia_minorista_mayorista(seeded_env):
         ("BID20C", 5, 22.00, 0, ""), ("BID20C", 9, 22.00, 0, ""),
         ("BID20C", 10, 20.00, 1, "AGUA10"), ("BID20C", 19, 20.00, 1, "AGUA10"),
         ("BID20C", 20, 19.50, 2, "AGUA10"),
-        # BID20R (7)
-        ("BID20R", 1, 11.00, 0, ""), ("BID20R", 2, 11.00, 0, ""),
+        # BID20R (8)
+        ("BID20R", 1, 14.00, 0, ""), ("BID20R", 2, 11.50, 0, ""),
         ("BID20R", 3, 8.50, 0, ""), ("BID20R", 4, 8.50, 0, ""),
         ("BID20R", 5, 7.00, 0, ""), ("BID20R", 11, 7.00, 0, ""),
         ("BID20R", 12, 6.50, 0, ""), ("BID20R", 15, 6.50, 0, ""),
@@ -1707,7 +1708,7 @@ def test_tarifario_35_tramos_estrategia_minorista_mayorista(seeded_env):
         for cod, pb, pd in [
             ("AGUA10", 5.5, 3.8),
             ("BID20C", 25.0, 19.5),
-            ("BID20R", 11.0, 6.0),
+            ("BID20R", 14.0, 6.0),
             ("ICE15KG", 3.5, 2.0),
             ("ICE3KG", 6.0, 4.0),
         ]:

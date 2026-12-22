@@ -88,8 +88,9 @@ TARIFAS_DEFAULT: List[Tuple[str, int, Optional[int], float, int, str]] = [
     ("BID20C", 5, 9, 22.00, 0, ""),
     ("BID20C", 10, 19, 20.00, 1, "AGUA10"),
     ("BID20C", 20, None, 19.50, 2, "AGUA10"),
-    # Bidón 20L Solo Recarga (7 tramos)
-    ("BID20R", 1, 2, 11.00, 0, ""),
+    # Bidón 20L Solo Recarga (8 tramos — sin inversión de precio, 1 u. respeta PVP bodega)
+    ("BID20R", 1, 1, 14.00, 0, ""),
+    ("BID20R", 2, 2, 11.50, 0, ""),
     ("BID20R", 3, 4, 8.50, 0, ""),
     ("BID20R", 5, 11, 7.00, 0, ""),
     ("BID20R", 12, 15, 6.50, 0, ""),

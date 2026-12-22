@@ -752,6 +752,7 @@ def init_db(db_path: Path | None = None) -> None:
                     )
         security.ensure_default_users(conn)
         _migrar_tarifario_v29(conn)
+        _migrar_bid20r_v291(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -798,6 +799,23 @@ def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
                 (orden, zona, distrito, min_r, min_i, recargo),
             )
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('tarifario_estrategia_v29', '1')")
+
+
+def _migrar_bid20r_v291(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v2.9.1: BID20R 1 u.=S/14.00 y 2 u.=S/11.50 sin inversión de precio."""
+    from models import TARIFAS_DEFAULT
+
+    flag = conn.execute("SELECT valor FROM config WHERE clave='tarifario_bid20r_v291'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+    conn.execute("DELETE FROM tarifas WHERE producto='BID20R'")
+    tramos_bid20r = [t for t in TARIFAS_DEFAULT if t[0] == "BID20R"]
+    conn.executemany(
+        "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
+        "VALUES (?,?,?,?,?,?)",
+        tramos_bid20r,
+    )
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('tarifario_bid20r_v291', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:
