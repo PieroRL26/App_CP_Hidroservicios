@@ -5,8 +5,11 @@ import csv
 import hmac
 import io
 import json
+import logging
 import os
-from typing import Optional
+import urllib.error
+import urllib.request
+from typing import Optional, Tuple
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -31,8 +34,37 @@ from services import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 _CATALOGOS_PERMITIDOS = {"ZONA", "TURNO", "TIPO_INSUMO", "UNIDAD_INSUMO", "CAT_ACTIVO", "MEDIO_PAGO", "GRUPO_COMPRA"}
+
+
+def _disparar_sync_web_github(repo: str, token: str) -> Tuple[bool, str]:
+    """Envía repository_dispatch a GitHub Actions para actualizar la web al instante."""
+    url = f"https://api.github.com/repos/{repo}/dispatches"
+    body = json.dumps({"event_type": "erp-catalogo-update"}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        method="POST",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json",
+            "User-Agent": "ACQUA-Nova-ERP",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            if 200 <= resp.status < 300:
+                return True, f"HTTP {resp.status}"
+            return False, f"GitHub respondió HTTP {resp.status}"
+    except urllib.error.HTTPError as e:
+        return False, f"GitHub respondió HTTP {e.code}"
+    except Exception:
+        logger.exception("Error disparando repository_dispatch hacia %s", repo)
+        return False, "No se pudo conectar con la API de GitHub."
 
 
 def _csv_safe(val):
@@ -56,8 +88,36 @@ def productos_page(request: Request):
             "productos_lista": list(prods.values()),
             "tarifas_lista": tarifas(conn),
             "zonas_entrega_lista": zonas_entrega_listado(conn, solo_activos=False),
+            "github_sync_configurado": bool((os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()),
+            "github_web_repo": (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip(),
         })
         return templates.TemplateResponse(request, "productos.html", ctx)
+
+
+@router.post("/productos/publicar-web")
+def post_publicar_tarifario_web(request: Request):
+    with db_session() as conn:
+        user = require_module(request, conn, "productos_admin")
+        if not security.check_web_publish_rate_limit(str(user.get("id") or user.get("usuario"))):
+            return redir("/productos", err="Espera unos minutos antes de volver a publicar (máx. 5 veces cada 5 min).")
+        token = (os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()
+        repo = (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip()
+        if not token:
+            return redir(
+                "/productos",
+                err="Falta configurar ERP_GITHUB_DISPATCH_TOKEN en el archivo .env del servidor para publicar al instante (el ciclo automático cada 2h sigue activo).",
+            )
+        ok, detalle = _disparar_sync_web_github(repo, token)
+        if not ok:
+            security.log_audit(conn, user, "productos", "PUBLICAR_WEB_ERROR", "catalogo", repo,
+                               f"Falló publicación web: {detalle}")
+            return redir("/productos", err=f"No se pudo disparar la actualización web ({detalle}).")
+        security.log_audit(conn, user, "productos", "PUBLICAR_WEB", "catalogo", repo,
+                           f"Disparó actualización inmediata de tarifario en {repo}")
+    return redir(
+        "/productos",
+        msg="¡Tarifario enviado a la Web! En ~1 minuto los precios y bonos actualizados estarán en línea en acqua-nova.pages.dev.",
+    )
 
 
 @router.post("/productos/guardar")

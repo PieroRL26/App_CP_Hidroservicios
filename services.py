@@ -28,7 +28,7 @@ from models import (
     LIMITE_BOLETAS_RUS_UIT, LIMITES_MICRO, LIMITES_VMA, MEDIOS_BANCARIZADOS, MEDIOS_PAGO_VENTA,
     PARAMETROS_QC, PRODUCTOS, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
     TIPOS_DOC_COMPRA, UMBRAL_BANCARIZACION_PEN, UMBRAL_BANCARIZACION_USD, UMBRAL_BOLETA_DNI,
-    UMBRAL_RETENCION_4TA, VENTA_DIRECTA_ITEM, ZONAS, LoteIn, VentaIn,
+    UMBRAL_RETENCION_4TA, VENTA_DIRECTA_ITEM, ZONAS, LoteIn, VentaIn, VentaItemIn,
 )
 
 
@@ -2612,25 +2612,133 @@ def crear_cotizacion(conn, v: VentaIn, vigencia_dias: int = 7) -> int:
     return cid
 
 
-def cotizaciones_listado(conn) -> List[Dict[str, Any]]:
+def cotizaciones_listado(conn, estado_filtro: str = "TODAS") -> List[Dict[str, Any]]:
+    where_sql = ""
+    params: list[Any] = []
+    ef = (estado_filtro or "TODAS").strip().upper()
+    if ef in ("PENDIENTE", "CONVERTIDA", "ANULADA"):
+        where_sql = "WHERE COALESCE(NULLIF(q.estado, ''), 'PENDIENTE') = ?"
+        params.append(ef)
     data = rows(conn.execute(
-        "SELECT q.*, "
+        f"SELECT q.*, "
+        "COALESCE(NULLIF(q.estado, ''), 'PENDIENTE') AS estado, "
         "COALESCE(c.nombre, NULLIF(q.prospecto_nombre, ''), 'Cliente nuevo') AS cliente, "
         "COALESCE(c.doc_num, q.prospecto_doc_num, '') AS doc_num, "
+        "COALESCE(c.doc_tipo, NULLIF(q.prospecto_doc_tipo, ''), '1') AS doc_tipo, "
+        "COALESCE(NULLIF(q.prospecto_telefono, ''), c.telefono, '') AS telefono, "
         "COALESCE(NULLIF(q.distrito, ''), c.zona, 'General') AS zona, "
-        "CASE WHEN q.cliente_id IS NULL THEN 1 ELSE 0 END AS es_prospecto "
+        "CASE WHEN q.cliente_id IS NULL THEN 1 ELSE 0 END AS es_prospecto, "
+        "CASE WHEN v.id IS NOT NULL THEN v.serie || '-' || printf('%08d', v.numero) ELSE '' END AS venta_comprobante "
         "FROM cotizaciones q "
         "LEFT JOIN clientes c ON c.id=q.cliente_id "
-        "ORDER BY q.fecha DESC, q.id DESC LIMIT 60"
+        "LEFT JOIN ventas v ON v.id=q.venta_id "
+        f"{where_sql} "
+        "ORDER BY q.fecha DESC, q.id DESC LIMIT 120",
+        params,
     ))
     prods = productos_map(conn)
     items = defaultdict(list)
     for it in rows(conn.execute("SELECT * FROM cotizacion_items")):
         it["nombre_prod"] = prods.get(it["producto"], {}).get("nombre", it["producto"])
         items[it["cotizacion_id"]].append(it)
+    hoy_d = date.today()
     for d in data:
         d["items"] = items.get(d["id"], [])
+        try:
+            fv = parse_date(d["fecha"]) + timedelta(days=int(d.get("vigencia_dias") or 7))
+            d["fecha_vence"] = fv.isoformat()
+            d["vencida"] = (d["estado"] == "PENDIENTE" and fv < hoy_d)
+        except Exception:
+            d["fecha_vence"] = d["fecha"]
+            d["vencida"] = False
     return data
+
+
+def convertir_cotizacion_a_venta(
+    conn,
+    cot_id: int,
+    tipo_doc: str = "03",
+    medio_pago: str = "EFECTIVO",
+    monto_pagado: Optional[float] = None,
+    fecha_venta: Optional[str] = None,
+) -> int:
+    """Convierte una cotización pendiente en una venta real (Boleta 03 / Factura 01)."""
+    q = conn.execute("SELECT * FROM cotizaciones WHERE id=?", (cot_id,)).fetchone()
+    if not q:
+        raise BusinessError("Cotización no encontrada.")
+    estado = (q["estado"] or "PENDIENTE").upper()
+    if estado == "CONVERTIDA":
+        raise BusinessError("Esta cotización ya fue convertida en una venta.")
+    if estado == "ANULADA":
+        raise BusinessError("No se puede convertir una cotización anulada.")
+
+    items_cot = rows(conn.execute("SELECT * FROM cotizacion_items WHERE cotizacion_id=?", (cot_id,)))
+    if not items_cot:
+        raise BusinessError("La cotización no tiene productos.")
+
+    cliente_id = q["cliente_id"]
+    if not cliente_id:
+        cliente_id = guardar_cliente(conn, {
+            "nombre": (q["prospecto_nombre"] or "Cliente Cotización").strip(),
+            "doc_tipo": (q["prospecto_doc_tipo"] or "1").strip() or "1",
+            "doc_num": (q["prospecto_doc_num"] or "").strip(),
+            "telefono": (q["prospecto_telefono"] or "").strip(),
+            "direccion": (q["prospecto_direccion"] or "").strip(),
+            "zona": (q["distrito"] or "Ancón").strip() or "Ancón",
+        })
+        conn.execute("UPDATE cotizaciones SET cliente_id=? WHERE id=?", (cliente_id, cot_id))
+
+    cli = conn.execute("SELECT id, doc_tipo, doc_num FROM clientes WHERE id=?", (cliente_id,)).fetchone()
+    td = "01" if str(tipo_doc).strip() == "01" else "03"
+    if td == "01" and (not cli or len((cli["doc_num"] or "").strip()) != 11 or not (cli["doc_num"] or "").strip().isdigit()):
+        raise BusinessError("Para emitir Factura (01), el cliente debe tener un RUC válido de 11 dígitos.")
+
+    prods = productos_map(conn)
+    lotes_disp = lineas_disponibles(conn)
+    venta_items: List[VentaItemIn] = []
+    for it in items_cot:
+        prod_cod = it["producto"]
+        qty = int(it["cantidad"])
+        lote_id = None
+        if prods.get(prod_cod, {}).get("requiere_lote"):
+            for ll in lotes_disp:
+                if ll["producto"] == prod_cod and int(ll["disponible"]) >= qty:
+                    lote_id = int(ll["id"])
+                    ll["disponible"] = int(ll["disponible"]) - qty
+                    break
+        venta_items.append(VentaItemIn(
+            producto=prod_cod,
+            cantidad=qty,
+            lote_linea_id=lote_id,
+            precio_manual=float(it["precio_unit"]),
+        ))
+
+    fv = (fecha_venta or date.today().isoformat()).strip()
+    parse_date(fv)
+    v_in = VentaIn(
+        fecha=fv,
+        tipo_doc=td,
+        cliente_id=int(cliente_id),
+        medio_pago=(medio_pago or "EFECTIVO").strip().upper(),
+        monto_pagado=monto_pagado,
+        items=venta_items,
+        aplicar_descuento=float(q["descuento_monto"] or 0) > 0,
+        observaciones=f"Generada desde {q['codigo']}" + (f" · {q['observaciones']}" if q["observaciones"] else ""),
+        distrito=q["distrito"] or "",
+        es_recojo_planta=bool(q["es_recojo_planta"]),
+    )
+    venta_id = crear_venta(conn, v_in)
+    conn.execute("UPDATE cotizaciones SET estado='CONVERTIDA', venta_id=? WHERE id=?", (venta_id, cot_id))
+    return venta_id
+
+
+def anular_cotizacion(conn, cot_id: int) -> None:
+    q = conn.execute("SELECT estado FROM cotizaciones WHERE id=?", (cot_id,)).fetchone()
+    if not q:
+        raise BusinessError("Cotización no encontrada.")
+    if (q["estado"] or "PENDIENTE").upper() == "CONVERTIDA":
+        raise BusinessError("No se puede anular una cotización que ya fue convertida en venta.")
+    conn.execute("UPDATE cotizaciones SET estado='ANULADA' WHERE id=?", (cot_id,))
 
 
 def cotizacion_detalle(conn, cot_id: int) -> Dict[str, Any]:

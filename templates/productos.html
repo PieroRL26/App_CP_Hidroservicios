@@ -7,11 +7,23 @@
     <h2 class="text-sm font-bold text-sky-900">🌐 Exportar Productos y Tarifario para Página Web</h2>
     <p class="text-slate-600">Descarga tu catálogo actualizado (precios escalonados, zonas y bonos) o conéctalo en vivo mediante API JSON pública con CORS.</p>
     <div class="text-[11px] text-slate-500 font-mono">
-      API Pública: <a href="/api/public/catalogo.json" target="_blank" class="text-sky-700 underline">/api/public/catalogo.json</a>
+      API Pública: <a href="/api/public/catalogo.json" target="_blank" rel="noopener noreferrer" class="text-sky-700 underline">/api/public/catalogo.json</a>
       · Uso JS: <code>ACQUA_CATALOGO.cotizar('BID20R', 10)</code>
+      {% if github_sync_configurado %}
+      · <span class="text-emerald-700 font-sans font-semibold">✅ Publicación instantánea conectada ({{ github_web_repo }})</span>
+      {% else %}
+      · <span class="text-amber-700 font-sans font-semibold">⏳ Sincronización automática cada 2h (configura <code>ERP_GITHUB_DISPATCH_TOKEN</code> en .env para publicación instantánea)</span>
+      {% endif %}
     </div>
   </div>
-  <div class="flex flex-wrap gap-2">
+  <div class="flex flex-wrap gap-2 items-center">
+    {% if can('productos_admin') %}
+    <form method="post" action="/productos/publicar-web" class="inline">
+      <button type="submit" class="btn btn-success btn-xs text-white shadow-sm" title="Envía los precios y bonificaciones actuales a acqua-nova.pages.dev">
+        🚀 Publicar tarifario en la Web
+      </button>
+    </form>
+    {% endif %}
     <a href="/productos/export/json" class="btn btn-primary btn-xs">📥 Exportar JSON</a>
     <a href="/productos/export/js" class="btn btn-secondary btn-xs">⚡ Exportar Script JS</a>
     <a href="/productos/export/csv" class="btn btn-outline btn-xs border-emerald-500 text-emerald-700">📊 Exportar CSV</a>

@@ -202,13 +202,25 @@ def test_sanitary_quarantine_blocks_sales_until_released(seeded_env):
 
 def test_tiered_pricing_and_igv_breakdown(seeded_env):
     with database.db_session(seeded_env) as conn:
-        assert precio_unitario(conn, "AGUA10", 1)[0] == 3.80
+        assert precio_unitario(conn, "AGUA10", 1)[0] == 5.50
+        assert precio_unitario(conn, "AGUA10", 4)[0] == 4.30
+        assert precio_unitario(conn, "AGUA10", 10)[0] == 4.00
+        assert precio_unitario(conn, "AGUA10", 15)[0] == 3.90
+        assert precio_unitario(conn, "AGUA10", 20)[0] == 3.80
         assert precio_unitario(conn, "BID20C", 1)[0] == 25.00
         assert precio_unitario(conn, "BID20C", 5)[0] == 22.00
         assert precio_unitario(conn, "BID20C", 10)[0] == 20.00
-        assert precio_unitario(conn, "BID20R", 1)[0] == 14.00
+        assert precio_unitario(conn, "BID20C", 20)[0] == 19.50
+        assert precio_unitario(conn, "BID20R", 1)[0] == 11.00
+        assert precio_unitario(conn, "BID20R", 3)[0] == 8.50
         assert precio_unitario(conn, "BID20R", 5)[0] == 7.00
+        assert precio_unitario(conn, "BID20R", 12)[0] == 6.50
+        assert precio_unitario(conn, "BID20R", 16)[0] == 6.20
         assert precio_unitario(conn, "BID20R", 20)[0] == 6.00
+        assert precio_unitario(conn, "ICE15KG", 1)[0] == 3.50
+        assert precio_unitario(conn, "ICE15KG", 25)[0] == 2.00
+        assert precio_unitario(conn, "ICE3KG", 1)[0] == 6.00
+        assert precio_unitario(conn, "ICE3KG", 15)[0] == 4.00
         assert precio_unitario(conn, "ACC", 1)[0] == 50.00
 
         cli = conn.execute("SELECT id FROM clientes WHERE doc_tipo='6' LIMIT 1").fetchone()[0]
@@ -451,7 +463,7 @@ def test_v2_crud_edit_lote_venta_compra(seeded_env):
         })
         assert r_put.status_code == 200
         assert r_put.json()["comprobante"] == comp_num
-        assert r_put.json()["total"] == pytest.approx(15.20)
+        assert r_put.json()["total"] == pytest.approx(17.20)
 
 
 def test_v2_crm_logistica_whatsapp_y_finanzas(seeded_env, tmp_path):
@@ -736,14 +748,14 @@ def test_v22_alertas_ubl_kardex_y_export_web(seeded_env):
         ubl = ru.json()
         assert ubl["ubl_version"] == "2.1"
         assert ubl["totales"]["total_pagar"] == pytest.approx(196.00)
-        assert ubl["totales"]["op_gratuitas_valor_ref"] == pytest.approx(11.40)  # 3 * 3.80
+        assert ubl["totales"]["op_gratuitas_valor_ref"] == pytest.approx(11.00)  # 2 * 5.50 (precio base 1 unid AGUA10; 1 BID20R + 1 AGUA10)
         assert len(ubl["lineas_gratuitas_bonificacion"]) == 1
         bono_ln = ubl["lineas_gratuitas_bonificacion"][0]
-        assert bono_ln["cantidad"] == 3
+        assert bono_ln["cantidad"] == 2
         assert bono_ln["codigo_producto"] == "AGUA10"
         assert bono_ln["tipo_afectacion_igv"] == "15"
         assert bono_ln["codigo_tributo"] == "9996"
-        assert bono_ln["valor_referencial_unitario"] == pytest.approx(3.80)
+        assert bono_ln["valor_referencial_unitario"] == pytest.approx(5.50)
         assert bono_ln["importe_cobrar"] == 0.00
         assert ubl["leyendas"][0]["codigo"] == "1002"
 
@@ -789,7 +801,7 @@ def test_v22_alertas_ubl_kardex_y_export_web(seeded_env):
         assert r_pub.headers.get("access-control-allow-origin") == "*"
         cat = r_pub.json()
         assert len(cat["productos"]) >= 4
-        assert any(p["codigo"] == "BID20R" and len(p["tarifas"]) == 3 for p in cat["productos"])
+        assert any(p["codigo"] == "BID20R" and len(p["tarifas"]) == 7 for p in cat["productos"])
 
         # Volver a desactivar auth_requerida y probar descargas administrativas
         with database.db_session(seeded_env) as conn:
@@ -923,7 +935,7 @@ def test_v24_version_sunat_y_auditoria(seeded_env):
                 monto_pagado=0.0,
                 items=[VentaItemIn(producto="BID20R", cantidad=2, lote_linea_id=ll_id)],
             ))
-            registrar_cobro(conn, vid_cred, f_cobro, 28.0, "TRANSFERENCIA", "OP-SIG-MES")
+            registrar_cobro(conn, vid_cred, f_cobro, 22.0, "TRANSFERENCIA", "OP-SIG-MES")
 
             # Cambiar tipo de comprobante de Boleta (03) a Factura (01) asigna serie de Factura
             vid_nuevo = actualizar_venta(conn, vid_cred, VentaIn(
@@ -953,7 +965,7 @@ def test_v24_version_sunat_y_auditoria(seeded_env):
                 monto_pagado=0.0,
                 items=[VentaItemIn(producto="BID20R", cantidad=1, lote_linea_id=ll_id)],
             ))
-            registrar_cobro(conn, conn.execute("SELECT MAX(id) FROM ventas").fetchone()[0], f_cobro, 14.0, "YAPE_PLIN", "YP-99")
+            registrar_cobro(conn, conn.execute("SELECT MAX(id) FROM ventas").fetchone()[0], f_cobro, 11.0, "YAPE_PLIN", "YP-99")
             _, txt_dia2, ent_dia2 = sunat_exporter.generar_diario_ple5_3(conn, per_venta)
             assert any(e["doc_tipo_tercero"] == "1" for e in ent_dia2)
             _, txt_cob_sig, ent_cob_sig = sunat_exporter.generar_diario_ple5_3(conn, per_cobro)
@@ -1005,8 +1017,9 @@ def test_v241_rentabilidad_sin_tarifa_y_media_servidor(seeded_env):
         with database.db_session(seeded_env) as conn:
             conn.execute("DELETE FROM tarifas WHERE producto='ACC'")
             conn.execute("DELETE FROM productos WHERE codigo='ACC'")
+            conn.execute("DELETE FROM tarifas WHERE producto='ICE15KG'")
             conn.execute(
-                "INSERT INTO productos(codigo,nombre,litros,producible,cuenta_bidones,requiere_lote,activo,orden) "
+                "INSERT OR REPLACE INTO productos(codigo,nombre,litros,producible,cuenta_bidones,requiere_lote,activo,orden) "
                 "VALUES ('ICE15KG','Hielo bolsa 1.5 kg',0.0,0,1,0,1,50)"
             )
             cot = cotizar_venta(conn, VentaIn(
@@ -1631,6 +1644,158 @@ def test_security_hardening_production(seeded_env, monkeypatch):
             files={"archivo": ("grande.pdf", big_bytes, "application/pdf")},
         )
         assert r_up.status_code == 413
+
+
+def test_tarifario_35_tramos_estrategia_minorista_mayorista(seeded_env):
+    import app as erp_app
+    from services import tarifa_detalle
+
+    esperados = [
+        # AGUA10 (9)
+        ("AGUA10", 1, 5.50, 0, ""), ("AGUA10", 3, 5.50, 0, ""),
+        ("AGUA10", 4, 4.30, 0, ""), ("AGUA10", 9, 4.30, 0, ""),
+        ("AGUA10", 10, 4.00, 0, ""), ("AGUA10", 14, 4.00, 0, ""),
+        ("AGUA10", 15, 3.90, 1, "AGUA10"), ("AGUA10", 19, 3.90, 1, "AGUA10"),
+        ("AGUA10", 20, 3.80, 1, "AGUA10"), ("AGUA10", 39, 3.80, 1, "AGUA10"),
+        ("AGUA10", 40, 3.80, 3, "AGUA10"), ("AGUA10", 59, 3.80, 3, "AGUA10"),
+        ("AGUA10", 60, 3.80, 5, "AGUA10"), ("AGUA10", 99, 3.80, 5, "AGUA10"),
+        ("AGUA10", 100, 3.80, 9, "AGUA10"), ("AGUA10", 199, 3.80, 9, "AGUA10"),
+        ("AGUA10", 200, 3.80, 18, "AGUA10"), ("AGUA10", 500, 3.80, 18, "AGUA10"),
+        # BID20C (4)
+        ("BID20C", 1, 25.00, 0, ""), ("BID20C", 4, 25.00, 0, ""),
+        ("BID20C", 5, 22.00, 0, ""), ("BID20C", 9, 22.00, 0, ""),
+        ("BID20C", 10, 20.00, 1, "AGUA10"), ("BID20C", 19, 20.00, 1, "AGUA10"),
+        ("BID20C", 20, 19.50, 2, "AGUA10"),
+        # BID20R (7)
+        ("BID20R", 1, 11.00, 0, ""), ("BID20R", 2, 11.00, 0, ""),
+        ("BID20R", 3, 8.50, 0, ""), ("BID20R", 4, 8.50, 0, ""),
+        ("BID20R", 5, 7.00, 0, ""), ("BID20R", 11, 7.00, 0, ""),
+        ("BID20R", 12, 6.50, 0, ""), ("BID20R", 15, 6.50, 0, ""),
+        ("BID20R", 16, 6.20, 0, ""), ("BID20R", 19, 6.20, 0, ""),
+        ("BID20R", 20, 6.00, 1, "AGUA10"), ("BID20R", 39, 6.00, 1, "AGUA10"),
+        ("BID20R", 40, 6.00, 2, "AGUA10"),
+        # ICE15KG (8)
+        ("ICE15KG", 1, 3.50, 0, ""), ("ICE15KG", 2, 3.50, 0, ""),
+        ("ICE15KG", 3, 2.80, 0, ""), ("ICE15KG", 5, 2.80, 0, ""),
+        ("ICE15KG", 6, 2.40, 0, ""), ("ICE15KG", 9, 2.40, 0, ""),
+        ("ICE15KG", 10, 2.20, 0, ""), ("ICE15KG", 13, 2.20, 0, ""),
+        ("ICE15KG", 14, 2.05, 0, ""), ("ICE15KG", 24, 2.05, 0, ""),
+        ("ICE15KG", 25, 2.00, 0, ""), ("ICE15KG", 49, 2.00, 0, ""),
+        ("ICE15KG", 50, 2.00, 2, "ICE15KG"), ("ICE15KG", 99, 2.00, 2, "ICE15KG"),
+        ("ICE15KG", 100, 2.00, 5, "ICE15KG"),
+        # ICE3KG (7)
+        ("ICE3KG", 1, 6.00, 0, ""), ("ICE3KG", 3, 6.00, 0, ""),
+        ("ICE3KG", 4, 5.00, 0, ""), ("ICE3KG", 6, 5.00, 0, ""),
+        ("ICE3KG", 7, 4.50, 0, ""), ("ICE3KG", 10, 4.50, 0, ""),
+        ("ICE3KG", 11, 4.20, 0, ""), ("ICE3KG", 14, 4.20, 0, ""),
+        ("ICE3KG", 15, 4.00, 0, ""), ("ICE3KG", 29, 4.00, 0, ""),
+        ("ICE3KG", 30, 4.00, 1, "ICE3KG"), ("ICE3KG", 59, 4.00, 1, "ICE3KG"),
+        ("ICE3KG", 60, 4.00, 3, "ICE3KG"),
+    ]
+    with database.db_session(seeded_env) as conn:
+        for cod, qty, precio_esp, bono_u, bono_p in esperados:
+            det = tarifa_detalle(conn, cod, qty)
+            precio_real, bu_real, bp_real = det["precio"], det["bono_unidades"], det["bono_producto"]
+            assert precio_real == pytest.approx(precio_esp), f"{cod} x{qty}: {precio_real} != {precio_esp}"
+            assert bu_real == bono_u, f"{cod} x{qty} bono: {bu_real} != {bono_u}"
+            assert bp_real == bono_p, f"{cod} x{qty} bono prod: {bp_real} != {bono_p}"
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        r = client.get("/api/public/catalogo.json")
+        assert r.status_code == 200
+        por_cod = {p["codigo"]: p for p in r.json()["productos"]}
+        for cod, pb, pd in [
+            ("AGUA10", 5.5, 3.8),
+            ("BID20C", 25.0, 19.5),
+            ("BID20R", 11.0, 6.0),
+            ("ICE15KG", 3.5, 2.0),
+            ("ICE3KG", 6.0, 4.0),
+        ]:
+            assert por_cod[cod]["min_cantidad"] == 1
+            assert por_cod[cod]["precio_base"] == pytest.approx(pb)
+            assert por_cod[cod]["precio_desde"] == pytest.approx(pd)
+
+
+def test_modulo_cotizaciones_y_conversion_a_venta(seeded_env):
+    import app as erp_app
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        # 1) Vista independiente /cotizaciones carga correctamente
+        r_page = client.get("/cotizaciones")
+        assert r_page.status_code == 200
+        assert "Cotizaciones Comerciales" in r_page.text
+
+        # 2) Crear cotización para prospecto nuevo con hielo (sin lote obligatorio)
+        r_cot = client.post("/api/cotizaciones?vigencia_dias=7", json={
+            "fecha": "2026-12-22",
+            "es_cliente_nuevo": True,
+            "prospecto_nombre": "Bodega La Playa",
+            "prospecto_doc_tipo": "1",
+            "prospecto_doc_num": "74445556",
+            "prospecto_telefono": "988777666",
+            "distrito": "Ancón",
+            "items": [{"producto": "ICE15KG", "cantidad": 10}, {"producto": "ICE3KG", "cantidad": 4}],
+        })
+        assert r_cot.status_code == 200
+        cot_id = r_cot.json()["cotizacion_id"]
+        assert r_cot.json()["total"] == pytest.approx(10 * 2.20 + 4 * 5.00)
+
+        # 3) Convertir cotización a venta (crea cliente y marca CONVERTIDA)
+        r_conv = client.post(
+            f"/cotizaciones/{cot_id}/convertir-venta",
+            data={"tipo_doc": "03", "medio_pago": "YAPE_PLIN", "fecha_venta": "2026-12-22"},
+            follow_redirects=False,
+        )
+        assert r_conv.status_code == 303 and "convertida+en+venta" in r_conv.headers["location"]
+        with database.db_session(seeded_env) as conn:
+            q = conn.execute("SELECT estado, cliente_id, venta_id FROM cotizaciones WHERE id=?", (cot_id,)).fetchone()
+            assert q["estado"] == "CONVERTIDA"
+            assert q["cliente_id"] is not None and q["venta_id"] is not None
+
+        # 4) Segunda conversión es rechazada
+        r_dup = client.post(
+            f"/cotizaciones/{cot_id}/convertir-venta",
+            data={"tipo_doc": "03", "medio_pago": "EFECTIVO"},
+            follow_redirects=False,
+        )
+        assert r_dup.status_code == 303 and "err=" in r_dup.headers["location"]
+
+
+def test_publicar_web_boton_rbac_y_dispatch(seeded_env, monkeypatch):
+    import app as erp_app
+    import routers.productos as r_prod
+    import security
+
+    security.reset_rate_limits()
+    captured = {}
+
+    def fake_dispatch(repo, token):
+        captured["repo"] = repo
+        captured["token"] = token
+        return True, "HTTP 204"
+
+    monkeypatch.setattr(r_prod, "_disparar_sync_web_github", fake_dispatch)
+    monkeypatch.setenv("ERP_GITHUB_DISPATCH_TOKEN", "ghp_test_token_123")
+    monkeypatch.setenv("ERP_GITHUB_WEB_REPO", "PieroRL26/web-planta-de-agua")
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '1')")
+
+        # VENTAS no puede publicar tarifario (403)
+        assert client.post("/login", data={"usuario": "ventas", "password": "ventas123"}, follow_redirects=False).status_code == 303
+        assert client.post("/productos/publicar-web", follow_redirects=False).status_code == 403
+
+        # ADMIN sí puede publicar tarifario
+        client.cookies.delete(security.SESSION_COOKIE)
+        assert client.post("/login", data={"usuario": "admin", "password": "admin123"}, follow_redirects=False).status_code == 303
+        r_pub = client.post("/productos/publicar-web", follow_redirects=False)
+        assert r_pub.status_code == 303 and "Tarifario+enviado+a+la+Web" in r_pub.headers["location"]
+        assert captured == {"repo": "PieroRL26/web-planta-de-agua", "token": "ghp_test_token_123"}
+        with database.db_session(seeded_env) as conn:
+            ev = conn.execute("SELECT accion FROM audit_log WHERE accion='PUBLICAR_WEB'").fetchone()
+            assert ev is not None
+
 
 
 

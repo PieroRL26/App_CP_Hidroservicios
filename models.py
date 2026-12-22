@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "2.8.0"
+APP_VERSION = "2.9.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 UMBRAL_BANCARIZACION_PEN = 2000.0     # Ley 28194 (modif. DL 1529): desde S/ 2,000
@@ -63,21 +63,57 @@ PRODUCTOS: Dict[str, Dict] = {
                "cuenta_bidones": True, "requiere_lote": True, "orden": 2},
     "BID20R": {"nombre": "Bidón 20L Solo Recarga", "litros": 20.0, "producible": True, "cuenta_bidones": True,
                "requiere_lote": True, "orden": 3},
+    "ICE15KG": {"nombre": "Hielo bolsa 1.5 kg", "litros": 0.0, "producible": False,
+                "cuenta_bidones": False, "requiere_lote": False, "orden": 4},
+    "ICE3KG": {"nombre": "Hielo bolsa 3 kg", "litros": 0.0, "producible": False,
+               "cuenta_bidones": False, "requiere_lote": False, "orden": 5},
     "ACC":    {"nombre": "Accesorios (dispensadores / caños)", "litros": 0.0, "producible": False,
-               "cuenta_bidones": False, "requiere_lote": False, "orden": 4},
+               "cuenta_bidones": False, "requiere_lote": False, "orden": 6},
 }
 
-# Tarifario escalonado (precio unitario CON IGV + bonificación por volumen). max=None => sin límite
+# Tarifario escalonado Minorista y Mayorista (35 tramos exactos CON IGV + bonificación). max=None => sin límite
 TARIFAS_DEFAULT: List[Tuple[str, int, Optional[int], float, int, str]] = [
-    ("AGUA10", 1, 9, 3.80, 0, ""),
-    ("AGUA10", 10, 19, 3.80, 1, "AGUA10"),
-    ("AGUA10", 20, None, 3.80, 2, "AGUA10"),
+    # Botella Agua 10L (9 tramos)
+    ("AGUA10", 1, 3, 5.50, 0, ""),
+    ("AGUA10", 4, 9, 4.30, 0, ""),
+    ("AGUA10", 10, 14, 4.00, 0, ""),
+    ("AGUA10", 15, 19, 3.90, 1, "AGUA10"),
+    ("AGUA10", 20, 39, 3.80, 1, "AGUA10"),
+    ("AGUA10", 40, 59, 3.80, 3, "AGUA10"),
+    ("AGUA10", 60, 99, 3.80, 5, "AGUA10"),
+    ("AGUA10", 100, 199, 3.80, 9, "AGUA10"),
+    ("AGUA10", 200, None, 3.80, 18, "AGUA10"),
+    # Bidón 20L Completo (4 tramos)
     ("BID20C", 1, 4, 25.00, 0, ""),
     ("BID20C", 5, 9, 22.00, 0, ""),
-    ("BID20C", 10, None, 20.00, 1, "AGUA10"),
-    ("BID20R", 1, 4, 14.00, 0, ""),
-    ("BID20R", 5, 19, 7.00, 0, ""),
-    ("BID20R", 20, None, 6.00, 1, "AGUA10"),
+    ("BID20C", 10, 19, 20.00, 1, "AGUA10"),
+    ("BID20C", 20, None, 19.50, 2, "AGUA10"),
+    # Bidón 20L Solo Recarga (7 tramos)
+    ("BID20R", 1, 2, 11.00, 0, ""),
+    ("BID20R", 3, 4, 8.50, 0, ""),
+    ("BID20R", 5, 11, 7.00, 0, ""),
+    ("BID20R", 12, 15, 6.50, 0, ""),
+    ("BID20R", 16, 19, 6.20, 0, ""),
+    ("BID20R", 20, 39, 6.00, 1, "AGUA10"),
+    ("BID20R", 40, None, 6.00, 2, "AGUA10"),
+    # Hielo bolsa 1.5 kg (8 tramos)
+    ("ICE15KG", 1, 2, 3.50, 0, ""),
+    ("ICE15KG", 3, 5, 2.80, 0, ""),
+    ("ICE15KG", 6, 9, 2.40, 0, ""),
+    ("ICE15KG", 10, 13, 2.20, 0, ""),
+    ("ICE15KG", 14, 24, 2.05, 0, ""),
+    ("ICE15KG", 25, 49, 2.00, 0, ""),
+    ("ICE15KG", 50, 99, 2.00, 2, "ICE15KG"),
+    ("ICE15KG", 100, None, 2.00, 5, "ICE15KG"),
+    # Hielo bolsa 3 kg (7 tramos)
+    ("ICE3KG", 1, 3, 6.00, 0, ""),
+    ("ICE3KG", 4, 6, 5.00, 0, ""),
+    ("ICE3KG", 7, 10, 4.50, 0, ""),
+    ("ICE3KG", 11, 14, 4.20, 0, ""),
+    ("ICE3KG", 15, 29, 4.00, 0, ""),
+    ("ICE3KG", 30, 59, 4.00, 1, "ICE3KG"),
+    ("ICE3KG", 60, None, 4.00, 3, "ICE3KG"),
+    # Accesorios
     ("ACC", 1, None, 50.00, 0, ""),
 ]
 

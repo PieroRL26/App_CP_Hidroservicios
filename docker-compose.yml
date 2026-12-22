@@ -17,6 +17,8 @@ services:
       - ERP_PUBLIC_CORS_ORIGIN=${ERP_PUBLIC_CORS_ORIGIN:-*}
       - ERP_CATALOGO_TOKEN=${ERP_CATALOGO_TOKEN:-}
       - ERP_TRUSTED_HOSTS=${ERP_TRUSTED_HOSTS:-}
+      - ERP_GITHUB_DISPATCH_TOKEN=${ERP_GITHUB_DISPATCH_TOKEN:-}
+      - ERP_GITHUB_WEB_REPO=${ERP_GITHUB_WEB_REPO:-PieroRL26/web-planta-de-agua}
       - TZ=${TZ:-America/Lima}
     volumes:
       - ./data:/app/data

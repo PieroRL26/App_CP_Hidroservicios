@@ -20,7 +20,7 @@ import security
 import seed
 from database import PROMOS_DIR, db_session, get_config, init_db, verificar_auto_backup
 from models import APP_VERSION
-from routers import activos, admin, backups, comprobantes, crm, dashboard, finanzas, produccion, productos, tributario, ventas
+from routers import activos, admin, backups, comprobantes, cotizaciones, crm, dashboard, finanzas, produccion, productos, tributario, ventas
 from routers.deps import AuthRequiredRedirect, templates, verify_csrf
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -147,6 +147,7 @@ for mod_router in (
     activos.router,
     productos.router,
     ventas.router,
+    cotizaciones.router,
     comprobantes.router,
     crm.router,
     finanzas.router,

@@ -564,6 +564,9 @@ def get_conn(db_path: Path | None = None) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA temp_store = MEMORY")
+    conn.execute("PRAGMA cache_size = -8000")
     return conn
 
 
@@ -671,9 +674,26 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
             ("prospecto_direccion", "TEXT DEFAULT ''"),
             ("distrito", "TEXT DEFAULT ''"),
             ("es_recojo_planta", "INTEGER DEFAULT 0"),
+            ("estado", "TEXT DEFAULT 'PENDIENTE'"),
+            ("venta_id", "INTEGER DEFAULT NULL"),
         ):
             if col not in cot_cols:
                 add_col("cotizaciones", col, ddl)
+    # Asegurar columnas de estado/conversión en cotizaciones (v2.9)
+    add_col("cotizaciones", "estado", "TEXT DEFAULT 'PENDIENTE'")
+    add_col("cotizaciones", "venta_id", "INTEGER DEFAULT NULL")
+    # Índices de rendimiento (consultas frecuentes en dashboard, ventas, cotizaciones y auditoría)
+    for idx_sql in (
+        "CREATE INDEX IF NOT EXISTS idx_ventas_fecha ON ventas(fecha)",
+        "CREATE INDEX IF NOT EXISTS idx_ventas_cliente ON ventas(cliente_id)",
+        "CREATE INDEX IF NOT EXISTS idx_venta_items_venta ON venta_items(venta_id)",
+        "CREATE INDEX IF NOT EXISTS idx_cotizaciones_fecha_estado ON cotizaciones(fecha, estado)",
+        "CREATE INDEX IF NOT EXISTS idx_cot_items_cot ON cotizacion_items(cotizacion_id)",
+        "CREATE INDEX IF NOT EXISTS idx_mov_inv_item_fecha ON movimientos_inv(item_id, fecha)",
+        "CREATE INDEX IF NOT EXISTS idx_audit_modulo_id ON audit_log(modulo, id)",
+        "CREATE INDEX IF NOT EXISTS idx_tarifas_prod_min ON tarifas(producto, min_qty)",
+    ):
+        conn.execute(idx_sql)
     init_row = conn.execute("SELECT valor FROM config WHERE clave='erp_inicializado'").fetchone()
     if not init_row or init_row["valor"] != "1":
         ya_usado = any(
@@ -728,6 +748,53 @@ def init_db(db_path: Path | None = None) -> None:
                         (prod_cod, item_cod, float(qty)),
                     )
         security.ensure_default_users(conn)
+        _migrar_tarifario_v29(conn)
+
+
+def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
+    """Migración idempotente al tarifario Minorista/Mayorista de 35 tramos (v2.9)."""
+    from models import PRODUCTOS, TARIFAS_DEFAULT, ZONAS_ENTREGA_DEFAULT
+
+    flag = conn.execute("SELECT valor FROM config WHERE clave='tarifario_estrategia_v29'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+    # Asegurar existencia de productos de hielo/agua sin tocar productos personalizados
+    for cod in ("AGUA10", "BID20C", "BID20R", "ICE15KG", "ICE3KG"):
+        p = PRODUCTOS[cod]
+        conn.execute(
+            "INSERT OR IGNORE INTO productos(codigo,nombre,litros,producible,cuenta_bidones,requiere_lote,activo,orden) "
+            "VALUES (?,?,?,?,?,?,1,?)",
+            (cod, p["nombre"], p["litros"], int(p["producible"]), int(p["cuenta_bidones"]),
+             int(p["requiere_lote"]), p["orden"]),
+        )
+    codigos_est = ("AGUA10", "BID20C", "BID20R", "ICE15KG", "ICE3KG")
+    conn.execute(
+        f"DELETE FROM tarifas WHERE producto IN ({','.join('?' * len(codigos_est))})",
+        codigos_est,
+    )
+    nuevos_tramos = [t for t in TARIFAS_DEFAULT if t[0] in codigos_est]
+    conn.executemany(
+        "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
+        "VALUES (?,?,?,?,?,?)",
+        nuevos_tramos,
+    )
+    for orden, zona, distrito, min_r, min_i, recargo in ZONAS_ENTREGA_DEFAULT:
+        row_z = conn.execute(
+            "SELECT id FROM zonas_entrega WHERE LOWER(TRIM(distrito))=LOWER(TRIM(?))",
+            (distrito,),
+        ).fetchone()
+        if row_z:
+            conn.execute(
+                "UPDATE zonas_entrega SET orden=?, zona=?, minimo_ruta=?, minimo_inmediato=?, recargo_movilidad=?, activo=1 WHERE id=?",
+                (orden, zona, min_r, min_i, recargo, row_z["id"]),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO zonas_entrega(orden, zona, distrito, minimo_ruta, minimo_inmediato, recargo_movilidad, activo) "
+                "VALUES (?,?,?,?,?,?,1)",
+                (orden, zona, distrito, min_r, min_i, recargo),
+            )
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('tarifario_estrategia_v29', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

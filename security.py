@@ -28,7 +28,7 @@ ROLES: Tuple[str, ...] = ("ADMIN", "OPERADOR", "VENTAS")
 PERMISOS_MODULO: Dict[str, set] = {
     "ADMIN": {
         "dashboard", "produccion", "inventario", "calidad", "activos",
-        "ventas", "clientes", "radar", "logistica", "whatsapp",
+        "ventas", "cotizaciones", "clientes", "radar", "logistica", "whatsapp",
         "productos", "productos_admin", "comprobantes", "compras", "finanzas", "tributario",
         "configuracion", "backups", "documentos",
     },
@@ -36,7 +36,7 @@ PERMISOS_MODULO: Dict[str, set] = {
         "dashboard", "produccion", "inventario", "calidad", "activos", "productos", "documentos",
     },
     "VENTAS": {
-        "dashboard", "ventas", "clientes", "radar", "logistica", "whatsapp", "productos", "comprobantes",
+        "dashboard", "ventas", "cotizaciones", "clientes", "radar", "logistica", "whatsapp", "productos", "comprobantes",
     },
 }
 
@@ -52,6 +52,7 @@ _LOGIN_FAILS_IP: Dict[str, List[float]] = defaultdict(list)
 _LOGIN_FAILS_PAIR: Dict[str, List[float]] = defaultdict(list)
 _LOGIN_FAILS_USER: Dict[str, List[float]] = defaultdict(list)
 _PUBLIC_API_HITS: Dict[str, List[float]] = defaultdict(list)
+_WEB_PUBLISH_HITS: Dict[str, List[float]] = defaultdict(list)
 
 LOGIN_WINDOW_SEC = 300
 LOGIN_MAX_IP = 10
@@ -59,6 +60,8 @@ LOGIN_MAX_PAIR = 6
 LOGIN_MAX_USER = 15
 PUBLIC_API_WINDOW_SEC = 60
 PUBLIC_API_MAX_HITS = 60
+WEB_PUBLISH_WINDOW_SEC = 300
+WEB_PUBLISH_MAX_HITS = 5
 _MAX_RATE_KEYS = 2000
 
 
@@ -83,6 +86,7 @@ def reset_rate_limits() -> None:
         _LOGIN_FAILS_PAIR.clear()
         _LOGIN_FAILS_USER.clear()
         _PUBLIC_API_HITS.clear()
+        _WEB_PUBLISH_HITS.clear()
 
 
 def is_login_rate_limited(ip: str, usuario: str) -> bool:
@@ -148,6 +152,21 @@ def check_public_api_rate_limit(ip: str) -> bool:
             return False
         rec.append(now)
         _PUBLIC_API_HITS[ip_k] = rec
+        return True
+
+
+def check_web_publish_rate_limit(key: str = "global") -> bool:
+    """Limita el disparo del botón Publicar en la Web (máx. 5 cada 5 minutos)."""
+    now = time.monotonic()
+    k = (key or "global")[:64]
+    with _RATE_LOCK:
+        _prune_bucket(_WEB_PUBLISH_HITS, WEB_PUBLISH_WINDOW_SEC, now)
+        rec = [t for t in _WEB_PUBLISH_HITS.get(k, []) if (now - t) < WEB_PUBLISH_WINDOW_SEC]
+        if len(rec) >= WEB_PUBLISH_MAX_HITS:
+            _WEB_PUBLISH_HITS[k] = rec
+            return False
+        rec.append(now)
+        _WEB_PUBLISH_HITS[k] = rec
         return True
 
 
