@@ -442,7 +442,8 @@ CREATE TABLE IF NOT EXISTS cotizaciones (
     igv REAL NOT NULL,
     total REAL NOT NULL,
     descuento_monto REAL DEFAULT 0,
-    estado TEXT DEFAULT 'EMITIDA',
+    estado TEXT DEFAULT 'PENDIENTE',
+    venta_id INTEGER DEFAULT NULL,
     observaciones TEXT,
     prospecto_nombre TEXT DEFAULT '',
     prospecto_doc_tipo TEXT DEFAULT '1',
@@ -616,7 +617,8 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
                 igv REAL NOT NULL,
                 total REAL NOT NULL,
                 descuento_monto REAL DEFAULT 0,
-                estado TEXT DEFAULT 'EMITIDA',
+                estado TEXT DEFAULT 'PENDIENTE',
+                venta_id INTEGER DEFAULT NULL,
                 observaciones TEXT,
                 prospecto_nombre TEXT DEFAULT '',
                 prospecto_doc_tipo TEXT DEFAULT '1',
@@ -682,6 +684,7 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     # Asegurar columnas de estado/conversión en cotizaciones (v2.9)
     add_col("cotizaciones", "estado", "TEXT DEFAULT 'PENDIENTE'")
     add_col("cotizaciones", "venta_id", "INTEGER DEFAULT NULL")
+    conn.execute("UPDATE cotizaciones SET estado='PENDIENTE' WHERE estado IS NULL OR TRIM(estado)='' OR UPPER(TRIM(estado))='EMITIDA'")
     # Índices de rendimiento (consultas frecuentes en dashboard, ventas, cotizaciones y auditoría)
     for idx_sql in (
         "CREATE INDEX IF NOT EXISTS idx_ventas_fecha ON ventas(fecha)",

@@ -1738,7 +1738,31 @@ def test_modulo_cotizaciones_y_conversion_a_venta(seeded_env):
         })
         assert r_cot.status_code == 200
         cot_id = r_cot.json()["cotizacion_id"]
+        cot_cod = r_cot.json()["codigo"]
         assert r_cot.json()["total"] == pytest.approx(10 * 2.20 + 4 * 5.00)
+
+        # 2b) Renderizar /cotizaciones y /comprobantes con cotizaciones reales (regresión q.items -> TypeError)
+        r_list = client.get("/cotizaciones")
+        assert r_list.status_code == 200
+        assert cot_cod in r_list.text
+        assert "2 ítem(s)" in r_list.text
+        assert "✅ A Venta" in r_list.text
+
+        r_pend = client.get("/cotizaciones?estado_filtro=PENDIENTE")
+        assert r_pend.status_code == 200
+        assert cot_cod in r_pend.text
+
+        r_comp = client.get("/comprobantes")
+        assert r_comp.status_code == 200
+        assert cot_cod in r_comp.text
+
+        # 2c) Registro legacy con estado='EMITIDA' se normaliza como PENDIENTE
+        with database.db_session(seeded_env) as conn:
+            conn.execute("UPDATE cotizaciones SET estado='EMITIDA' WHERE id=?", (cot_id,))
+        r_leg = client.get("/cotizaciones?estado_filtro=PENDIENTE")
+        assert r_leg.status_code == 200
+        assert cot_cod in r_leg.text
+        assert "✅ A Venta" in r_leg.text
 
         # 3) Convertir cotización a venta (crea cliente y marca CONVERTIDA)
         r_conv = client.post(
@@ -1751,6 +1775,11 @@ def test_modulo_cotizaciones_y_conversion_a_venta(seeded_env):
             q = conn.execute("SELECT estado, cliente_id, venta_id FROM cotizaciones WHERE id=?", (cot_id,)).fetchone()
             assert q["estado"] == "CONVERTIDA"
             assert q["cliente_id"] is not None and q["venta_id"] is not None
+
+        r_conv_list = client.get("/cotizaciones?estado_filtro=CONVERTIDA")
+        assert r_conv_list.status_code == 200
+        assert cot_cod in r_conv_list.text
+        assert "Convertida" in r_conv_list.text
 
         # 4) Segunda conversión es rechazada
         r_dup = client.post(

@@ -177,7 +177,7 @@
         </td>
         <td>
           <div class="font-semibold">{{ q.cliente }} {% if q.es_prospecto %}<span class="pill pill-sky">Prospecto</span>{% endif %}</div>
-          <div class="text-[10px] text-slate-500">{% if q.es_recojo_planta %}Recojo en planta{% else %}{{ q.zona }}{% endif %}{% if q.items %} · {{ q.items|length }} ítem(s){% endif %}</div>
+          <div class="text-[10px] text-slate-500">{% if q.es_recojo_planta %}Recojo en planta{% else %}{{ q.zona }}{% endif %}{% if q['items'] %} · {{ q['items']|length }} ítem(s){% endif %}</div>
         </td>
         <td class="whitespace-nowrap">
           {% if q.estado == 'CONVERTIDA' %}
@@ -191,11 +191,11 @@
             <span class="pill pill-amber">Pendiente</span>
           {% endif %}
         </td>
-        <td class="font-bold tabular-nums whitespace-nowrap">S/ {{ "%.2f"|format(q.total) }}</td>
+        <td class="font-bold tabular-nums whitespace-nowrap">S/ {{ "%.2f"|format(q.total or 0) }}</td>
         <td class="whitespace-nowrap space-x-1">
           <a href="/comprobantes/cotizacion/{{ q.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-sky-300 text-sky-700" title="Ver o imprimir PDF">🖨️ PDF</a>
           {% if q.estado == 'PENDIENTE' %}
-          <button type="button" data-cot-id="{{ q.id }}" data-cot-cod="{{ q.codigo }}" data-cot-total="{{ "%.2f"|format(q.total) }}" data-cot-doctipo="{{ q.doc_tipo }}" class="btn-convertir-cot btn btn-xs btn-success text-white">✅ A Venta</button>
+          <button type="button" data-cot-id="{{ q.id }}" data-cot-cod="{{ q.codigo }}" data-cot-total="{{ "%.2f"|format(q.total or 0) }}" data-cot-doctipo="{{ q.doc_tipo }}" class="btn-convertir-cot btn btn-xs btn-success text-white">✅ A Venta</button>
           <form method="post" action="/cotizaciones/{{ q.id }}/anular" class="inline">
             <button type="submit" class="btn btn-xs btn-ghost text-amber-700" title="Anular cotización">Anular</button>
           </form>

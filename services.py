@@ -2592,13 +2592,13 @@ def crear_cotizacion(conn, v: VentaIn, vigencia_dias: int = 7) -> int:
     codigo = f"{pref}{seq:03d}"
     cid = conn.execute(
         "INSERT INTO cotizaciones("
-        "codigo, fecha, vigencia_dias, cliente_id, base, igv, total, descuento_monto, observaciones, "
+        "codigo, fecha, vigencia_dias, cliente_id, base, igv, total, descuento_monto, estado, observaciones, "
         "prospecto_nombre, prospecto_doc_tipo, prospecto_doc_num, prospecto_telefono, prospecto_direccion, "
         "distrito, es_recojo_planta"
-        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             codigo, v.fecha, int(vigencia_dias or 7), cliente_id_db, cot["base"], cot["igv"], cot["total"],
-            cot["descuento"], v.observaciones,
+            cot["descuento"], "PENDIENTE", v.observaciones,
             p_nombre, p_doc_tipo, p_doc_num, p_tel, p_dir, distrito, es_recojo,
         ),
     ).lastrowid
@@ -2616,12 +2616,13 @@ def cotizaciones_listado(conn, estado_filtro: str = "TODAS") -> List[Dict[str, A
     where_sql = ""
     params: list[Any] = []
     ef = (estado_filtro or "TODAS").strip().upper()
+    estado_expr = "CASE WHEN UPPER(TRIM(COALESCE(q.estado, ''))) IN ('', 'EMITIDA') THEN 'PENDIENTE' ELSE UPPER(TRIM(q.estado)) END"
     if ef in ("PENDIENTE", "CONVERTIDA", "ANULADA"):
-        where_sql = "WHERE COALESCE(NULLIF(q.estado, ''), 'PENDIENTE') = ?"
+        where_sql = f"WHERE ({estado_expr}) = ?"
         params.append(ef)
     data = rows(conn.execute(
         f"SELECT q.*, "
-        "COALESCE(NULLIF(q.estado, ''), 'PENDIENTE') AS estado, "
+        f"{estado_expr} AS estado_norm, "
         "COALESCE(c.nombre, NULLIF(q.prospecto_nombre, ''), 'Cliente nuevo') AS cliente, "
         "COALESCE(c.doc_num, q.prospecto_doc_num, '') AS doc_num, "
         "COALESCE(c.doc_tipo, NULLIF(q.prospecto_doc_tipo, ''), '1') AS doc_tipo, "
@@ -2643,6 +2644,7 @@ def cotizaciones_listado(conn, estado_filtro: str = "TODAS") -> List[Dict[str, A
         items[it["cotizacion_id"]].append(it)
     hoy_d = date.today()
     for d in data:
+        d["estado"] = d.pop("estado_norm", "PENDIENTE")
         d["items"] = items.get(d["id"], [])
         try:
             fv = parse_date(d["fecha"]) + timedelta(days=int(d.get("vigencia_dias") or 7))
