@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
 
+<nav aria-label="Flujo financiero" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-primary text-white">1. 💳 Compras y Capital</a>{% endif %}
+    {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💵 Flujo de Caja y P&amp;L</a>{% endif %}
+    {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🏦 Préstamos, Personal y Docs</a>{% endif %}
+    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Rentabilidad</a>{% endif %}
+    {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">5. 🏛️ SUNAT</a>{% endif %}
+  </div>
+</nav>
+
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
   <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
     <h2 class="text-sm font-bold text-slate-900">Registrar Compra, Gasto o Inversión (IGV, Renta y Bancarización Ley N° 28194)</h2>
@@ -75,7 +85,19 @@
       <button type="submit" class="btn btn-success btn-sm w-full text-white">Registrar Aporte Capital</button>
     </form>
     <div class="space-y-1 text-[11px] border-t border-slate-200 pt-2 max-h-40 overflow-y-auto">
-      {% for cap in capitales %}<div class="flex justify-between"><span>{{ cap.fecha }} · {{ cap.concepto[:24] }}</span><strong class="text-emerald-700">S/ {{ "{:,.2f}".format(cap.monto) }}</strong></div>{% endfor %}
+      {% for cap in capitales %}
+      <div class="flex items-center justify-between gap-1">
+        <span class="truncate">{{ cap.fecha }} · {{ (cap.concepto or '-')[:24] }}</span>
+        <span class="flex items-center gap-1 shrink-0">
+          <strong class="text-emerald-700">S/ {{ "{:,.2f}".format(cap.monto) }}</strong>
+          <form method="post" action="/capital/{{ cap.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este aporte de capital?')">
+            <button type="submit" class="btn btn-ghost btn-xs px-1 text-red-600" title="Eliminar aporte">✕</button>
+          </form>
+        </span>
+      </div>
+      {% else %}
+      <div class="text-slate-400 text-center py-2">Sin aportes registrados.</div>
+      {% endfor %}
     </div>
   </section>
 </div>
@@ -90,7 +112,7 @@
         <td>{{ c.fecha }}</td>
         <td class="font-mono text-sky-700">{{ c.tipo_doc }} · {{ c.serie or '' }}-{{ c.numero or c.constancia or '' }}</td>
         <td>{{ c.prov_nombre }}</td>
-        <td><div>{{ c.categoria[:34] }}</div><span class="pill pill-slate">{{ c.grupo }}</span></td>
+        <td><div>{{ (c.categoria or '-')[:34] }}</div><span class="pill pill-slate">{{ c.grupo }}</span></td>
         <td class="tabular-nums">S/ {{ "%.2f"|format(c.base) }}</td>
         <td class="tabular-nums text-emerald-700">S/ {{ "%.2f"|format(c.credito_fiscal) }}</td>
         <td class="font-bold tabular-nums">S/ {{ "%.2f"|format(c.total) }}</td>
@@ -109,61 +131,19 @@
   </table>
 </section>
 
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div>
-      <h3 class="text-sm font-bold text-slate-900">Comparativo Anual {{ anio }}: Estado de Resultados (P&amp;L) vs Flujo de Caja Real</h3>
-      <span class="text-[11px] text-slate-500">Incluye desembolsos y cuotas pagadas de préstamos en Flujo de Caja (sin afectar impuestos).</span>
-    </div>
-    <div class="flex items-center gap-2 text-xs">
-      <form method="get" action="/compras" class="flex items-center gap-1.5">
-        <label class="text-slate-500 font-medium">Año:</label>
-        <select name="anio" onchange="this.form.submit()" class="select select-bordered select-xs bg-white font-bold">
-          {% for a in anios %}
-          <option value="{{ a }}" {{ 'selected' if a == anio }}>{{ a }}</option>
-          {% endfor %}
-        </select>
-      </form>
-      <a href="/rentabilidad?anio={{ anio }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">📈 Rentabilidad por Producto</a>
-    </div>
+<section class="bg-gradient-to-r from-emerald-50 via-white to-sky-50 border border-emerald-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+  <div class="space-y-0.5">
+    <h3 class="text-sm font-bold text-slate-900">Resumen Ejecutivo {{ anio }} · Flujo de Caja y P&amp;L</h3>
+    <p class="text-xs text-slate-600">
+      Ingresos: <strong>S/ {{ "{:,.2f}".format(pnl_total.ingresos) }}</strong> ·
+      Utilidad Neta P&amp;L: <strong class="{{ 'text-emerald-700' if pnl_total.utilidad_neta >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(pnl_total.utilidad_neta) }}</strong> ·
+      Saldo de Caja Real: <strong class="{{ 'text-emerald-700' if flujo_total.saldo >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(flujo_total.saldo) }}</strong>
+    </p>
   </div>
-  <table class="table table-xs w-full text-right">
-    <thead>
-      <tr class="text-slate-500">
-        <th class="text-left">Mes</th>
-        <th>Ingresos</th><th>COGS</th><th>Util. Bruta</th><th>OpEx</th><th>Depr.</th><th>EBIT</th><th>Util. Neta</th>
-        <th class="text-sky-700">Cobros+Cap+Prést</th><th class="text-amber-700">Pagos+Inv+Cuotas+Imp</th><th class="text-emerald-700">Flujo Neto</th><th class="text-slate-900">Saldo Caja</th>
-      </tr>
-    </thead>
-    <tbody class="tabular-nums">
-      {% for i in range(12) %}
-      {% set p = pnl[i] %}{% set f = flujo[i] %}
-      <tr class="hover">
-        <td class="text-left font-medium">{{ p.periodo[:4] }}-{{ p.periodo[4:] }}</td>
-        <td>{{ "{:,.2f}".format(p.ingresos) }}</td><td>{{ "{:,.2f}".format(p.costo_materiales + p.cogs_directo) }}</td>
-        <td>{{ "{:,.2f}".format(p.utilidad_bruta) }}</td><td>{{ "{:,.2f}".format(p.opex) }}</td>
-        <td>{{ "{:,.2f}".format(p.depreciacion) }}</td><td class="font-semibold">{{ "{:,.2f}".format(p.ebit) }}</td>
-        <td class="{{ 'text-emerald-700' if p.utilidad_neta >= 0 else 'text-red-600' }}">{{ "{:,.2f}".format(p.utilidad_neta) }}</td>
-        <td class="text-sky-700">{{ "{:,.2f}".format(f.capital + f.cobros + f.prestamos) }}</td>
-        <td class="text-amber-700">{{ "{:,.2f}".format(f.inversion + f.pagos + f.cuotas + f.impuestos) }}</td>
-        <td class="{{ 'text-emerald-700' if f.neto >= 0 else 'text-red-600' }}">{{ "{:,.2f}".format(f.neto) }}</td>
-        <td class="font-bold text-slate-900">{{ "{:,.2f}".format(f.saldo) }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-    <tfoot class="border-t-2 border-slate-300 font-bold tabular-nums bg-slate-50">
-      <tr>
-        <td class="text-left">TOTAL ANUAL</td>
-        <td>{{ "{:,.2f}".format(pnl_total.ingresos) }}</td><td>{{ "{:,.2f}".format(pnl_total.costo_materiales + pnl_total.cogs_directo) }}</td>
-        <td>{{ "{:,.2f}".format(pnl_total.utilidad_bruta) }}</td><td>{{ "{:,.2f}".format(pnl_total.opex) }}</td>
-        <td>{{ "{:,.2f}".format(pnl_total.depreciacion) }}</td><td>{{ "{:,.2f}".format(pnl_total.ebit) }}</td>
-        <td>{{ "{:,.2f}".format(pnl_total.utilidad_neta) }}</td>
-        <td class="text-sky-700">{{ "{:,.2f}".format(flujo_total.capital + flujo_total.cobros + flujo_total.prestamos) }}</td>
-        <td class="text-amber-700">{{ "{:,.2f}".format(flujo_total.inversion + flujo_total.pagos + flujo_total.cuotas + flujo_total.impuestos) }}</td>
-        <td>{{ "{:,.2f}".format(flujo_total.neto) }}</td><td class="text-emerald-700">{{ "{:,.2f}".format(flujo_total.saldo) }}</td>
-      </tr>
-    </tfoot>
-  </table>
+  <div class="flex flex-wrap gap-2">
+    <a href="/flujo-caja?anio={{ anio }}" class="btn btn-sm btn-primary text-white">💵 Ver Flujo de Caja, P&amp;L y CxC completo →</a>
+    <a href="/rentabilidad?anio={{ anio }}" class="btn btn-sm btn-outline border-sky-300 text-sky-700">📈 Rentabilidad por Producto</a>
+  </div>
 </section>
 
 <!-- Modal Editar Compra -->
@@ -272,8 +252,11 @@ function abrirEditarCompra(c) {
   document.getElementById('ec-cat-act').value = c.categoria_activo || 'MAQUINARIA';
   syncEditCompraForm();
   document.getElementById('ec-desc').value = c.descripcion || '';
-  document.getElementById('ec-mon').value = c.moneda || 'PEN';
-  document.getElementById('ec-tot').value = c.total;
+  const mon = c.moneda || 'PEN';
+  document.getElementById('ec-mon').value = mon;
+  document.getElementById('ec-tot').value = (mon === 'USD' && Number(c.tipo_cambio) > 0)
+    ? +(Number(c.total) / Number(c.tipo_cambio)).toFixed(2)
+    : c.total;
   document.getElementById('ec-med').value = c.medio_pago || 'TRANSFERENCIA';
   document.getElementById('ec-op').value = c.nro_operacion || '';
   document.getElementById('ec-con').value = c.constancia || '';

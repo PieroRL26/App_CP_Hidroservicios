@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block content %}
+
+<nav aria-label="Flujo financiero" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 💳 Compras y Capital</a>{% endif %}
+    {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-primary text-white">2. 💵 Flujo de Caja y P&amp;L</a>{% endif %}
+    {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🏦 Préstamos, Personal y Docs</a>{% endif %}
+    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Rentabilidad</a>{% endif %}
+    {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">5. 🏛️ SUNAT</a>{% endif %}
+  </div>
+  <div class="flex items-center gap-1.5">
+    <form method="get" action="/flujo-caja" class="flex items-center gap-1.5 text-xs">
+      <label class="text-slate-500 font-medium">Año:</label>
+      <select name="anio" onchange="this.form.submit()" class="select select-bordered select-xs bg-white font-bold">
+        {% for a in anios %}
+        <option value="{{ a }}" {{ 'selected' if a == anio }}>{{ a }}</option>
+        {% endfor %}
+      </select>
+    </form>
+  </div>
+</nav>
+
+<!-- KPIs PRINCIPALES -->
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+  <div class="bg-white border border-emerald-200 rounded-2xl p-4 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Saldo de Caja Real ({{ anio }})</div>
+    <div class="text-2xl font-bold tabular-nums mt-1 {{ 'text-emerald-700' if flujo_total.saldo >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(flujo_total.saldo) }}</div>
+    <div class="text-[11px] text-slate-500 mt-0.5">Flujo neto anual: S/ {{ "{:,.2f}".format(flujo_total.neto) }}</div>
+  </div>
+  <div class="bg-white border border-sky-200 rounded-2xl p-4 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-sky-700">Utilidad Neta P&amp;L ({{ anio }})</div>
+    <div class="text-2xl font-bold tabular-nums mt-1 {{ 'text-sky-700' if pnl_total.utilidad_neta >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(pnl_total.utilidad_neta) }}</div>
+    <div class="text-[11px] text-slate-500 mt-0.5">EBIT: S/ {{ "{:,.2f}".format(pnl_total.ebit) }} · Capital: S/ {{ "{:,.2f}".format(total_capital) }}</div>
+  </div>
+  <div class="bg-white border border-amber-200 rounded-2xl p-4 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-700">Cuentas por Cobrar (CxC)</div>
+    <div class="text-2xl font-bold text-amber-700 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_cxc) }}</div>
+    <div class="text-[11px] text-amber-800 mt-0.5">{{ cxc_pendientes|length }} venta(s) pendiente(s)</div>
+  </div>
+  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+    <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Deuda Capital Préstamos</div>
+    <div class="text-2xl font-bold text-slate-900 tabular-nums mt-1">S/ {{ "{:,.2f}".format(deuda_total) }}</div>
+    <div class="text-[11px] text-slate-500 mt-0.5"><a href="/finanzas" class="text-sky-700 hover:underline">Ver cronogramas →</a></div>
+  </div>
+</section>
+
+<!-- COMPARATIVO ANUAL P&L vs FLUJO DE CAJA -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="text-sm font-bold text-slate-900">Comparativo Anual {{ anio }}: Estado de Resultados (P&amp;L) vs Flujo de Caja Real</h2>
+      <p class="text-[11px] text-slate-500">P&amp;L refleja devengado (sin IGV). Flujo de Caja refleja efectivo real: cobros, aportes, desembolsos/cuotas de préstamos, pagos, inversiones e impuestos.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <a href="/rentabilidad?anio={{ anio }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">📈 Rentabilidad por Producto</a>
+      {% if can('tributario') %}<a href="/export/excel?anio={{ anio }}" class="btn btn-xs btn-success text-white">📊 Excel RMT (.xlsx)</a>{% endif %}
+    </div>
+  </div>
+  <table class="table table-xs w-full text-right">
+    <thead>
+      <tr class="text-slate-500">
+        <th class="text-left">Mes</th>
+        <th>Ingresos</th><th>COGS</th><th>Util. Bruta</th><th>OpEx</th><th>Depr.</th><th>EBIT</th><th>Util. Neta</th>
+        <th class="text-sky-700">Cobros+Cap+Prést</th><th class="text-amber-700">Pagos+Inv+Cuotas+Imp</th><th class="text-emerald-700">Flujo Neto</th><th class="text-slate-900">Saldo Caja</th>
+      </tr>
+    </thead>
+    <tbody class="tabular-nums">
+      {% for i in range(12) %}
+      {% set p = pnl[i] %}{% set f = flujo[i] %}
+      <tr class="hover">
+        <td class="text-left font-medium">{{ p.periodo[:4] }}-{{ p.periodo[4:] }}</td>
+        <td>{{ "{:,.2f}".format(p.ingresos) }}</td><td>{{ "{:,.2f}".format(p.costo_materiales + p.cogs_directo) }}</td>
+        <td>{{ "{:,.2f}".format(p.utilidad_bruta) }}</td><td>{{ "{:,.2f}".format(p.opex) }}</td>
+        <td>{{ "{:,.2f}".format(p.depreciacion) }}</td><td class="font-semibold">{{ "{:,.2f}".format(p.ebit) }}</td>
+        <td class="{{ 'text-emerald-700' if p.utilidad_neta >= 0 else 'text-red-600' }}">{{ "{:,.2f}".format(p.utilidad_neta) }}</td>
+        <td class="text-sky-700">{{ "{:,.2f}".format(f.capital + f.cobros + f.prestamos) }}</td>
+        <td class="text-amber-700">{{ "{:,.2f}".format(f.inversion + f.pagos + f.cuotas + f.impuestos) }}</td>
+        <td class="{{ 'text-emerald-700' if f.neto >= 0 else 'text-red-600' }}">{{ "{:,.2f}".format(f.neto) }}</td>
+        <td class="font-bold text-slate-900">{{ "{:,.2f}".format(f.saldo) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot class="border-t-2 border-slate-300 font-bold tabular-nums bg-slate-50">
+      <tr>
+        <td class="text-left">TOTAL ANUAL</td>
+        <td>{{ "{:,.2f}".format(pnl_total.ingresos) }}</td><td>{{ "{:,.2f}".format(pnl_total.costo_materiales + pnl_total.cogs_directo) }}</td>
+        <td>{{ "{:,.2f}".format(pnl_total.utilidad_bruta) }}</td><td>{{ "{:,.2f}".format(pnl_total.opex) }}</td>
+        <td>{{ "{:,.2f}".format(pnl_total.depreciacion) }}</td><td>{{ "{:,.2f}".format(pnl_total.ebit) }}</td>
+        <td>{{ "{:,.2f}".format(pnl_total.utilidad_neta) }}</td>
+        <td class="text-sky-700">{{ "{:,.2f}".format(flujo_total.capital + flujo_total.cobros + flujo_total.prestamos) }}</td>
+        <td class="text-amber-700">{{ "{:,.2f}".format(flujo_total.inversion + flujo_total.pagos + flujo_total.cuotas + flujo_total.impuestos) }}</td>
+        <td>{{ "{:,.2f}".format(flujo_total.neto) }}</td><td class="text-emerald-700">{{ "{:,.2f}".format(flujo_total.saldo) }}</td>
+      </tr>
+    </tfoot>
+  </table>
+</section>
+
+<!-- CUENTAS POR COBRAR PENDIENTES -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h3 class="text-sm font-bold text-slate-900">Cuentas por Cobrar Pendientes (CxC)</h3>
+      <p class="text-xs text-slate-500">Registra cobranzas parciales o totales directamente y el saldo de caja se actualizará al instante.</p>
+    </div>
+    <a href="/ventas" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ir a Ventas →</a>
+  </div>
+  <table class="table table-xs w-full">
+    <thead>
+      <tr class="text-slate-500">
+        <th>Fecha</th><th>Comprobante</th><th>Cliente</th><th class="text-right">Total</th><th class="text-right">Pagado</th><th class="text-right">Saldo Pend.</th><th>Cobrar</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for v in cxc_pendientes %}
+      <tr class="hover">
+        <td class="whitespace-nowrap">{{ v.fecha }}</td>
+        <td class="font-mono text-sky-700 font-semibold whitespace-nowrap">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
+        <td><a href="/clientes/{{ v.cliente_id }}" class="font-medium hover:text-sky-700">{{ v.cliente }}</a><div class="text-[10px] text-slate-400">{{ v.zona }}</div></td>
+        <td class="text-right tabular-nums">S/ {{ "%.2f"|format(v.total) }}</td>
+        <td class="text-right tabular-nums text-emerald-700">S/ {{ "%.2f"|format(v.pagado) }}</td>
+        <td class="text-right tabular-nums font-bold text-amber-700">S/ {{ "%.2f"|format(v.saldo_pendiente) }}</td>
+        <td>
+          <form method="post" action="/ventas/{{ v.id }}/cobro" class="flex flex-wrap items-center gap-1">
+            <input type="hidden" name="next_url" value="/flujo-caja" />
+            <input type="date" name="fecha" value="{{ hoy }}" class="input input-bordered input-xs bg-white" />
+            <input type="number" step="0.01" min="0.01" max="{{ '%.2f'|format(v.saldo_pendiente) }}" name="monto" value="{{ '%.2f'|format(v.saldo_pendiente) }}" class="input input-bordered input-xs w-20 bg-white" />
+            <select name="medio" class="select select-bordered select-xs bg-white">
+              <option value="TRANSFERENCIA">TRANSF.</option>
+              <option value="YAPE_PLIN">YAPE/PLIN</option>
+              <option value="EFECTIVO">EFECTIVO</option>
+            </select>
+            <button type="submit" class="btn btn-success btn-xs text-white">Cobrar</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="text-center text-slate-400 py-5">🎉 No hay cuentas por cobrar pendientes.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

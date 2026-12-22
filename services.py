@@ -1573,6 +1573,7 @@ def anular_venta(conn, venta_id: int) -> None:
     v = conn.execute("SELECT * FROM ventas WHERE id=?", (venta_id,)).fetchone()
     if not v:
         raise BusinessError("Venta no encontrada.")
+    conn.execute("UPDATE cotizaciones SET estado='PENDIENTE', venta_id=NULL WHERE venta_id=?", (venta_id,))
     prods = productos_map(conn)
     for it in rows(conn.execute("SELECT * FROM venta_items WHERE venta_id=?", (venta_id,))):
         if it["lote_linea_id"] and prods.get(it["producto"], {}).get("requiere_lote"):
@@ -1588,12 +1589,15 @@ def actualizar_venta(conn, venta_id: int, v: VentaIn) -> int:
     actual = conn.execute("SELECT * FROM ventas WHERE id=?", (venta_id,)).fetchone()
     if not actual:
         raise BusinessError("Venta no encontrada.")
+    cot_ids = [r[0] for r in conn.execute("SELECT id FROM cotizaciones WHERE venta_id=?", (venta_id,))]
     mismo_tipo = actual["tipo_doc"] == v.tipo_doc
     serie, numero = actual["serie"], actual["numero"]
     anular_venta(conn, venta_id)
     nuevo_id = crear_venta(conn, v)
     if mismo_tipo:
         conn.execute("UPDATE ventas SET serie=?, numero=? WHERE id=?", (serie, numero, nuevo_id))
+    for cid in cot_ids:
+        conn.execute("UPDATE cotizaciones SET estado='CONVERTIDA', venta_id=? WHERE id=?", (nuevo_id, cid))
     return nuevo_id
 
 
@@ -1693,9 +1697,28 @@ def ventas_listado(conn, d1: Optional[str] = None, d2: Optional[str] = None, lim
     for it in rows(conn.execute("SELECT vi.*, l.codigo AS lote FROM venta_items vi LEFT JOIN lote_lineas ll "
                                 "ON ll.id=vi.lote_linea_id LEFT JOIN lotes l ON l.id=ll.lote_id")):
         items[it["venta_id"]].append(it)
+    env_map: Dict[int, Dict[str, int]] = defaultdict(lambda: {
+        "bidones_prestados": 0, "bidones_devueltos": 0,
+        "dispensadores_prestados": 0, "dispensadores_devueltos": 0,
+    })
+    for ev in conn.execute(
+        "SELECT venta_id, envase, tipo, SUM(cantidad) AS qty FROM envases_mov "
+        "WHERE venta_id IS NOT NULL GROUP BY venta_id, envase, tipo"
+    ):
+        vid = int(ev["venta_id"])
+        qty = int(ev["qty"] or 0)
+        if ev["envase"] == "BIDON20" and ev["tipo"] == "PRESTAMO":
+            env_map[vid]["bidones_prestados"] = qty
+        elif ev["envase"] == "BIDON20" and ev["tipo"] == "DEVOLUCION":
+            env_map[vid]["bidones_devueltos"] = qty
+        elif ev["envase"] == "DISPENSADOR" and ev["tipo"] == "PRESTAMO":
+            env_map[vid]["dispensadores_prestados"] = qty
+        elif ev["envase"] == "DISPENSADOR" and ev["tipo"] == "DEVOLUCION":
+            env_map[vid]["dispensadores_devueltos"] = qty
     for v in data:
         v["items"] = items.get(v["id"], [])
         v["comprobante"] = f"{v['serie']}-{v['numero']:08d}"
+        v.update(env_map[v["id"]])
     return data
 
 
@@ -1821,11 +1844,13 @@ def crear_compra(conn, d: Dict[str, Any]) -> int:
     return cid
 
 
-def eliminar_compra(conn, compra_id: int) -> None:
+def eliminar_compra(conn, compra_id: int, _desde_update: bool = False) -> None:
     c = conn.execute("SELECT * FROM compras WHERE id=?", (compra_id,)).fetchone()
     if not c:
         raise BusinessError("Compra no encontrada.")
     _revertir_movimientos(conn, "compra_id", compra_id)
+    if not _desde_update:
+        conn.execute("DELETE FROM planilla_pagos WHERE compra_id=?", (compra_id,))
     conn.execute("DELETE FROM activos WHERE compra_id=?", (compra_id,))
     conn.execute("DELETE FROM compras WHERE id=?", (compra_id,))
 
@@ -1836,13 +1861,19 @@ def actualizar_compra(conn, compra_id: int, d: Dict[str, Any]) -> int:
         raise BusinessError("Compra no encontrada.")
     doc_ids = [r[0] for r in conn.execute("SELECT id FROM documentos_digitales WHERE compra_id=?", (compra_id,))]
     pla_ids = [r[0] for r in conn.execute("SELECT id FROM planilla_pagos WHERE compra_id=?", (compra_id,))]
-    eliminar_compra(conn, compra_id)
+    eliminar_compra(conn, compra_id, _desde_update=True)
     new_id = crear_compra(conn, d)
     for did in doc_ids:
         conn.execute("UPDATE documentos_digitales SET compra_id=? WHERE id=?", (new_id, did))
     for pid in pla_ids:
         conn.execute("UPDATE planilla_pagos SET compra_id=? WHERE id=?", (new_id, pid))
     return new_id
+
+
+def eliminar_capital(conn, cap_id: int) -> None:
+    if not conn.execute("SELECT id FROM capital WHERE id=?", (cap_id,)).fetchone():
+        raise BusinessError("Aporte de capital no encontrado.")
+    conn.execute("DELETE FROM capital WHERE id=?", (cap_id,))
 
 
 def actualizar_activo(conn, activo_id: int, d: Dict[str, Any]) -> None:
@@ -3108,6 +3139,19 @@ def pagar_cuota_prestamo(conn, cuota_id: int, fecha_pago: str, medio_pago: str =
                         (c["prestamo_id"],)).fetchone()[0]
     if pend == 0:
         conn.execute("UPDATE prestamos SET estado='CANCELADO' WHERE id=?", (c["prestamo_id"],))
+
+
+def revertir_pago_cuota_prestamo(conn, cuota_id: int) -> None:
+    c = conn.execute("SELECT * FROM prestamo_cuotas WHERE id=?", (cuota_id,)).fetchone()
+    if not c:
+        raise BusinessError("Cuota no encontrada.")
+    if c["estado"] != "PAGADA":
+        raise BusinessError("La cuota no figura pagada.")
+    conn.execute(
+        "UPDATE prestamo_cuotas SET estado='PENDIENTE', fecha_pago=NULL, medio_pago=NULL WHERE id=?",
+        (cuota_id,),
+    )
+    conn.execute("UPDATE prestamos SET estado='ACTIVO' WHERE id=?", (c["prestamo_id"],))
 
 
 def eliminar_prestamo(conn, prestamo_id: int) -> None:

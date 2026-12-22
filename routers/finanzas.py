@@ -21,6 +21,7 @@ from services import (
     compras_listado,
     crear_compra,
     crear_prestamo,
+    eliminar_capital,
     eliminar_compra,
     eliminar_pago_personal,
     eliminar_prestamo,
@@ -30,7 +31,9 @@ from services import (
     pagar_cuota_prestamo,
     r2,
     registrar_pago_personal,
+    revertir_pago_cuota_prestamo,
     sincronizar_historial_costos,
+    ventas_listado,
 )
 
 router = APIRouter()
@@ -158,6 +161,51 @@ def post_capital(
     return redir("/compras", msg="Aporte de capital registrado.")
 
 
+@router.post("/capital/{cap_id}/eliminar")
+def post_eliminar_capital(request: Request, cap_id: int):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "compras")
+            eliminar_capital(conn, cap_id)
+            security.log_audit(conn, user, "compras", "ELIMINAR", "capital", cap_id, f"Eliminó aporte capital #{cap_id}")
+        return redir("/compras", msg="Aporte de capital eliminado.")
+    except BusinessError as e:
+        return redir("/compras", err=str(e))
+
+
+@router.get("/flujo-caja", response_class=HTMLResponse)
+def flujo_caja_page(request: Request, anio: Optional[int] = None):
+    with db_session() as conn:
+        user = require_module(request, conn, "finanzas")
+        anio = anio or anio_predeterminado(conn)
+        fin = estado_resultados_y_flujo(conn, anio)
+        prestamos = listar_prestamos(conn)
+        capitales = rows(conn.execute("SELECT * FROM capital ORDER BY fecha DESC, id DESC"))
+        todas_ventas = ventas_listado(conn, limit=500)
+        cxc_pendientes = []
+        for v in todas_ventas:
+            saldo = r2(float(v["total"] or 0) - float(v["pagado"] or 0))
+            if v["estado_pago"] != "PAGADO" and saldo > 0.005:
+                v_copy = dict(v)
+                v_copy["saldo_pendiente"] = saldo
+                cxc_pendientes.append(v_copy)
+        ctx = base_ctx(request, "flujo_caja", "Flujo de Caja, P&L y Cuentas por Cobrar", conn, user)
+        ctx.update({
+            "anio": anio,
+            "anios": anios_disponibles(conn),
+            "pnl": fin["pnl"],
+            "flujo": fin["flujo"],
+            "pnl_total": fin["pnl_total"],
+            "flujo_total": fin["flujo_total"],
+            "deuda_total": r2(sum(p["saldo_capital"] for p in prestamos)),
+            "capitales": capitales,
+            "total_capital": r2(sum(float(c["monto"] or 0) for c in capitales)),
+            "cxc_pendientes": cxc_pendientes,
+            "total_cxc": r2(sum(v["saldo_pendiente"] for v in cxc_pendientes)),
+        })
+        return templates.TemplateResponse(request, "flujo_caja.html", ctx)
+
+
 # =============================================================================
 # FINANZAS V2.0: PRÉSTAMOS/AMORTIZACIONES, PERSONAL Y ARCHIVO DIGITAL
 # =============================================================================
@@ -221,6 +269,19 @@ def post_pagar_cuota(
             security.log_audit(conn, user, "finanzas", "PAGAR", "prestamo_cuota", cuota_id,
                                f"Pagó cuota #{cuota_id} el {fecha_pago}")
         return redir("/finanzas", msg="Cuota pagada y descontada del Flujo de Caja.")
+    except BusinessError as e:
+        return redir("/finanzas", err=str(e))
+
+
+@router.post("/finanzas/prestamos/cuota/{cuota_id}/revertir")
+def post_revertir_cuota(request: Request, cuota_id: int):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "finanzas")
+            revertir_pago_cuota_prestamo(conn, cuota_id)
+            security.log_audit(conn, user, "finanzas", "REVERTIR", "prestamo_cuota", cuota_id,
+                               f"Revirtió pago de cuota #{cuota_id}")
+        return redir("/finanzas", msg="Pago de cuota revertido a PENDIENTE.")
     except BusinessError as e:
         return redir("/finanzas", err=str(e))
 

@@ -231,19 +231,26 @@ function getMinVenta(cod) {
   return Math.max(1, parseInt(V_MINS[cod] || 1, 10));
 }
 
-function crearSelectLotes(producto, preLoteId = null, prePrecio = null) {
-  const opts = LOTES_DISP.filter(l => l.producto === producto);
+function crearSelectLotes(producto, preLoteId = null, prePrecio = null, preLoteCodigo = '', preQty = 0) {
+  const opts = LOTES_DISP.filter(l => l.producto === producto).slice();
   if (!PROD_MAP[producto] || !PROD_MAP[producto].requiere_lote) {
     return `<input type="number" step="0.01" value="${prePrecio || ''}" placeholder="Precio c/u (def. tarifario)" class="v-precio input input-bordered input-xs w-full bg-white" onchange="cotizarVentaUI()" />`;
+  }
+  if (preLoteId && !opts.some(l => Number(l.id) === Number(preLoteId))) {
+    opts.unshift({
+      id: preLoteId,
+      codigo: preLoteCodigo || `Lote #${preLoteId}`,
+      disponible: `${preQty || 0} (en esta venta)`,
+    });
   }
   if (opts.length === 0) {
     return `<select class="v-lote select select-bordered select-xs w-full bg-red-50 border-red-300 text-red-700"><option value="">Sin lotes LIBERADOS</option></select>`;
   }
   return `<select class="v-lote select select-bordered select-xs w-full bg-white" onchange="cotizarVentaUI()">` +
-    opts.map(l => `<option value="${l.id}" ${preLoteId === l.id ? 'selected' : ''}>${l.codigo} (disp: ${l.disponible})</option>`).join('') + `</select>`;
+    opts.map(l => `<option value="${l.id}" ${Number(preLoteId) === Number(l.id) ? 'selected' : ''}>${escapeHtml(l.codigo)} (disp: ${escapeHtml(String(l.disponible))})</option>`).join('') + `</select>`;
 }
 
-function agregarLineaVenta(prodDef = 'BID20R', qtyDef = null, preLoteId = null, prePrecio = null) {
+function agregarLineaVenta(prodDef = 'BID20R', qtyDef = null, preLoteId = null, prePrecio = null, preLoteCodigo = '', preQty = 0) {
   const actKeys = Object.keys(PROD_ACTIVOS);
   const prod = PROD_ACTIVOS[prodDef] ? prodDef : (actKeys[0] || prodDef);
   const qty = qtyDef !== null ? qtyDef : getMinVenta(prod);
@@ -261,7 +268,7 @@ function agregarLineaVenta(prodDef = 'BID20R', qtyDef = null, preLoteId = null, 
       </select>
     </div>
     <div class="col-span-2"><input type="number" min="1" value="${qty}" class="v-qty input input-bordered input-xs w-full bg-white" onchange="cotizarVentaUI()" /></div>
-    <div class="col-span-5 v-lote-wrap">${crearSelectLotes(prod, preLoteId, prePrecio)}</div>
+    <div class="col-span-5 v-lote-wrap">${crearSelectLotes(prod, preLoteId, prePrecio, preLoteCodigo, preQty)}</div>
     <div class="col-span-1 text-right"><button type="button" onclick="this.closest('.v-row').remove(); cotizarVentaUI()" class="btn btn-ghost btn-xs text-red-600">✕</button></div>
   `;
   wrap.appendChild(row);
@@ -406,8 +413,12 @@ function editarVenta(v) {
   document.getElementById('v-tipodoc').value = v.tipo_doc;
   document.getElementById('v-medio').value = v.medio_pago || 'EFECTIVO';
   document.getElementById('v-pagado').value = v.pagado;
+  document.getElementById('v-bprest').value = v.bidones_prestados || 0;
+  document.getElementById('v-bdev').value = v.bidones_devueltos || 0;
+  document.getElementById('v-dprest').value = v.dispensadores_prestados || 0;
+  document.getElementById('v-ddev').value = v.dispensadores_devueltos || 0;
   document.getElementById('venta-lineas').innerHTML = '';
-  (v.items || []).forEach(it => agregarLineaVenta(it.producto, it.cantidad, it.lote_linea_id, it.precio_unit));
+  (v.items || []).forEach(it => agregarLineaVenta(it.producto, it.cantidad, it.lote_linea_id, it.precio_unit, it.lote || '', it.cantidad));
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -417,6 +428,10 @@ function cancelarEdicionVenta() {
   document.getElementById('v-submit-btn').textContent = 'Registrar Comprobante';
   document.getElementById('v-cancel-edit').classList.add('hidden');
   document.getElementById('v-pagado').value = '';
+  document.getElementById('v-bprest').value = 0;
+  document.getElementById('v-bdev').value = 0;
+  document.getElementById('v-dprest').value = 0;
+  document.getElementById('v-ddev').value = 0;
   document.getElementById('venta-lineas').innerHTML = '';
   agregarLineaVenta('BID20R', getMinVenta('BID20R'));
 }

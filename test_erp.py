@@ -1826,6 +1826,154 @@ def test_publicar_web_boton_rbac_y_dispatch(seeded_env, monkeypatch):
             assert ev is not None
 
 
+def test_integridad_crud_ventas_cotizaciones_compras_y_flujo_caja(seeded_env):
+    import app as erp_app
+    import security
+    from services import (
+        crear_cotizacion,
+        crear_prestamo,
+        guardar_cliente,
+        registrar_pago_personal,
+        ventas_listado,
+    )
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        # 1) Cotización -> Venta -> Edición (preserva venta_id, envases y lote agotado) -> Anulación (revierte cotización)
+        with database.db_session(seeded_env) as conn:
+            cli_id = guardar_cliente(conn, {"nombre": "Cliente Flujo CRUD", "doc_tipo": "1", "doc_num": "71112223", "zona": "Ancón"})
+            # Crear un lote de prueba pequeño y liberarlo para agotar stock al vender
+            lote_id = conn.execute(
+                "INSERT INTO lotes(codigo,fecha,hora_inicio,hora_fin,horas,turno,operador,registro_sanitario,"
+                "fecha_vencimiento,agua_cruda_l,permeado_l,rechazo_l,litros_envasados,estado) "
+                "VALUES ('LOTE-TEST-ZERO','2026-12-22','08:00','09:00',1.0,'M','Op','DIG','2027-06-22',100,60,40,60,'LIBERADO')"
+            ).lastrowid
+            ll_id = conn.execute(
+                "INSERT INTO lote_lineas(lote_id,producto,cantidad,merma,vendido,costo_unit) VALUES (?,'AGUA10',2,0,0,1.0)",
+                (lote_id,),
+            ).lastrowid
+            cot_id = crear_cotizacion(conn, VentaIn(
+                fecha="2026-12-22", cliente_id=cli_id, distrito="Ancón",
+                items=[VentaItemIn(producto="AGUA10", cantidad=2, lote_linea_id=ll_id)],
+            ))
+
+        r_conv = client.post(
+            f"/cotizaciones/{cot_id}/convertir-venta",
+            data={"tipo_doc": "03", "medio_pago": "CREDITO", "monto_pagado": "0", "fecha_venta": "2026-12-22"},
+            follow_redirects=False,
+        )
+        assert r_conv.status_code == 303 and "convertida+en+venta" in r_conv.headers["location"]
+
+        with database.db_session(seeded_env) as conn:
+            q1 = conn.execute("SELECT estado, venta_id FROM cotizaciones WHERE id=?", (cot_id,)).fetchone()
+            assert q1["estado"] == "CONVERTIDA" and q1["venta_id"] is not None
+            vid = q1["venta_id"]
+            # Forzar que esta venta apunte al lote exacto y tenga envases prestados
+            conn.execute("UPDATE venta_items SET lote_linea_id=? WHERE venta_id=?", (ll_id, vid))
+            conn.execute("UPDATE lote_lineas SET vendido=2 WHERE id=?", (ll_id,))
+            conn.execute("DELETE FROM envases_mov WHERE venta_id=?", (vid,))
+            conn.execute(
+                "INSERT INTO envases_mov(cliente_id,fecha,envase,tipo,cantidad,venta_id,observaciones) VALUES (?,?,?,?,?,?,?)",
+                (cli_id, "2026-12-22", "BIDON20", "PRESTAMO", 3, vid, "Test"),
+            )
+            vl = next(x for x in ventas_listado(conn) if x["id"] == vid)
+            assert vl["bidones_prestados"] == 3
+
+        # Editar venta conservando lote agotado, envases y vínculo con cotización
+        r_edit = client.put(f"/api/ventas/{vid}", json={
+            "fecha": "2026-12-22", "tipo_doc": "03", "cliente_id": cli_id, "medio_pago": "CREDITO",
+            "monto_pagado": 0, "bidones_prestados": 3,
+            "items": [{"producto": "AGUA10", "cantidad": 2, "lote_linea_id": ll_id}],
+        })
+        assert r_edit.status_code == 200
+        vid2 = r_edit.json()["venta_id"]
+        with database.db_session(seeded_env) as conn:
+            q2 = conn.execute("SELECT estado, venta_id FROM cotizaciones WHERE id=?", (cot_id,)).fetchone()
+            assert q2["estado"] == "CONVERTIDA" and q2["venta_id"] == vid2
+            vl2 = next(x for x in ventas_listado(conn) if x["id"] == vid2)
+            assert vl2["bidones_prestados"] == 3
+
+        # Cobrar desde /flujo-caja redirige a /flujo-caja
+        r_fc = client.get("/flujo-caja")
+        assert r_fc.status_code == 200 and "Cliente Flujo CRUD" in r_fc.text
+        r_cob = client.post(
+            f"/ventas/{vid2}/cobro",
+            data={"fecha": "2026-12-22", "monto": "11.00", "medio": "YAPE_PLIN", "next_url": "/flujo-caja"},
+            follow_redirects=False,
+        )
+        assert r_cob.status_code == 303 and r_cob.headers["location"].startswith("/flujo-caja?")
+
+        # Anular venta revierte cotización a PENDIENTE (venta_id=None) y restaura stock del lote
+        r_anu = client.post(f"/ventas/{vid2}/anular", follow_redirects=False)
+        assert r_anu.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            q3 = conn.execute("SELECT estado, venta_id FROM cotizaciones WHERE id=?", (cot_id,)).fetchone()
+            assert q3["estado"] == "PENDIENTE" and q3["venta_id"] is None
+            vend_ll = conn.execute("SELECT vendido FROM lote_lineas WHERE id=?", (ll_id,)).fetchone()[0]
+            assert vend_ll == 0
+
+        # 2) Planilla -> editar compra vinculada (conserva vínculo) -> eliminar compra (borra planilla huérfana)
+        with database.db_session(seeded_env) as conn:
+            pla_id = registrar_pago_personal(conn, {
+                "fecha_pago": "2026-12-15", "periodo": "2026-12", "empleado": "Maria Planilla",
+                "cargo": "Asistente", "monto_base": 1200, "bonificacion": 0, "descuento": 0,
+                "centro_costo": "PLANTA_COGS",
+            })
+            cid_pla = conn.execute("SELECT compra_id FROM planilla_pagos WHERE id=?", (pla_id,)).fetchone()[0]
+
+        r_ec = client.post(f"/compras/{cid_pla}/editar", data={
+            "fecha": "2026-12-15", "tipo_doc": "PLA", "serie": "PLAME", "numero": "202612",
+            "prov_doc_tipo": "1", "prov_doc_num": "-", "prov_nombre": "Maria Planilla",
+            "categoria": "COGS - Mano de obra directa (planilla operarios)",
+            "descripcion": "Sueldo editado", "moneda": "PEN", "total": "1300",
+            "medio_pago": "TRANSFERENCIA", "nro_operacion": "PLA-2026-12", "cumple_requisitos": "on",
+        }, follow_redirects=False)
+        assert r_ec.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            cid_new = conn.execute("SELECT compra_id FROM planilla_pagos WHERE id=?", (pla_id,)).fetchone()[0]
+            assert cid_new is not None and cid_new != cid_pla
+
+        r_dc = client.post(f"/compras/{cid_new}/eliminar", follow_redirects=False)
+        assert r_dc.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM planilla_pagos WHERE id=?", (pla_id,)).fetchone()[0] == 0
+
+        # 3) Aporte de capital: crear y eliminar
+        r_cap = client.post("/capital/nuevo", data={
+            "fecha": "2026-12-22", "concepto": "Aporte Extra Prueba", "monto": "500", "medio": "TRANSFERENCIA",
+        }, follow_redirects=False)
+        assert r_cap.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            cap_id = conn.execute("SELECT id FROM capital WHERE concepto='Aporte Extra Prueba'").fetchone()[0]
+        r_cap_del = client.post(f"/capital/{cap_id}/eliminar", follow_redirects=False)
+        assert r_cap_del.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM capital WHERE id=?", (cap_id,)).fetchone()[0] == 0
+
+        # 4) Cuota de préstamo: pagar y revertir
+        with database.db_session(seeded_env) as conn:
+            pid = crear_prestamo(conn, {
+                "nombre": "Credito Micro", "tipo": "BANCARIO", "entidad": "BCP",
+                "fecha_desembolso": "2026-12-01", "monto": 1000, "tasa_anual": 0, "plazo_meses": 1,
+            })
+            cuota_id = conn.execute("SELECT id FROM prestamo_cuotas WHERE prestamo_id=?", (pid,)).fetchone()[0]
+        assert client.post(f"/finanzas/prestamos/cuota/{cuota_id}/pagar",
+                           data={"fecha_pago": "2026-12-22", "medio_pago": "TRANSFERENCIA"},
+                           follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT estado FROM prestamos WHERE id=?", (pid,)).fetchone()[0] == "CANCELADO"
+        assert client.post(f"/finanzas/prestamos/cuota/{cuota_id}/revertir", follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT estado FROM prestamo_cuotas WHERE id=?", (cuota_id,)).fetchone()[0] == "PENDIENTE"
+            assert conn.execute("SELECT estado FROM prestamos WHERE id=?", (pid,)).fetchone()[0] == "ACTIVO"
+
+        # 5) RBAC: VENTAS no puede acceder a /flujo-caja cuando auth_requerida=1
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '1')")
+        security.reset_rate_limits()
+        assert client.post("/login", data={"usuario": "ventas", "password": "ventas123"}, follow_redirects=False).status_code == 303
+        assert client.get("/flujo-caja").status_code == 403
+
+
 
 
 

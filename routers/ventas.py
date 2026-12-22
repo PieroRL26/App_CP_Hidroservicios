@@ -8,7 +8,7 @@ import prediction_engine
 import security
 from database import db_session, rows
 from models import MEDIOS_PAGO_VENTA, VentaIn
-from routers.deps import base_ctx, redir, require_module, templates
+from routers.deps import base_ctx, redir, require_module, safe_next_url, templates
 from services import (
     BusinessError,
     actualizar_venta,
@@ -117,16 +117,18 @@ def post_anular_venta(request: Request, venta_id: int):
 def post_cobro(
     request: Request, venta_id: int, fecha: str = Form(...),
     monto: float = Form(...), medio: str = Form("EFECTIVO"), nro_operacion: str = Form(""),
+    next_url: str = Form("/ventas"),
 ):
+    dest = safe_next_url(next_url, "/ventas")
     try:
         with db_session() as conn:
             user = require_module(request, conn, "ventas")
             registrar_cobro(conn, venta_id, fecha, monto, medio, nro_operacion)
             security.log_audit(conn, user, "ventas", "COBRAR", "venta", venta_id,
                                f"Cobro S/ {monto:.2f} ({medio})")
-        return redir("/ventas", msg="Cobranza registrada.")
+        return redir(dest, msg="Cobranza registrada.")
     except BusinessError as e:
-        return redir("/ventas", err=str(e))
+        return redir(dest, err=str(e))
 
 
 @router.post("/envases/movimiento")

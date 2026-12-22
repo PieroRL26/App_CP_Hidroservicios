@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
 
+<nav aria-label="Flujo financiero" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 💳 Compras y Capital</a>{% endif %}
+    {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💵 Flujo de Caja y P&amp;L</a>{% endif %}
+    {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-primary text-white">3. 🏦 Préstamos, Personal y Docs</a>{% endif %}
+    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Rentabilidad</a>{% endif %}
+    {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">5. 🏛️ SUNAT</a>{% endif %}
+  </div>
+</nav>
+
 <section class="bg-gradient-to-r from-sky-50 via-white to-emerald-50 border border-sky-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
   <div class="text-xs space-y-0.5">
     <h2 class="text-sm font-bold text-sky-900">📈 Nuevo: Rentabilidad y Costo Unitario Evolutivo por Producto</h2>
@@ -54,7 +64,12 @@
             <td>S/ {{ "%.2f"|format(q.saldo_final) }}</td>
             <td>
               {% if q.estado == 'PAGADA' %}
-              <span class="text-emerald-700 font-semibold">✅ Pagada ({{ q.fecha_pago }})</span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-emerald-700 font-semibold">✅ Pagada ({{ q.fecha_pago }})</span>
+                <form method="post" action="/finanzas/prestamos/cuota/{{ q.id }}/revertir" class="inline" onsubmit="return confirm('¿Revertir el pago de esta cuota a PENDIENTE?')">
+                  <button type="submit" class="btn btn-xs btn-ghost text-amber-700" title="Revertir pago">Revertir</button>
+                </form>
+              </div>
               {% else %}
               <form method="post" action="/finanzas/prestamos/cuota/{{ q.id }}/pagar" class="flex gap-1 items-center">
                 <input type="date" name="fecha_pago" value="{{ hoy }}" class="input input-bordered input-xs bg-white" />
@@ -108,7 +123,7 @@
             <td><span class="pill pill-slate">{{ 'COGS' if pl.centro_costo=='PLANTA_COGS' else 'OPEX' }}</span></td>
             <td>S/ {{ "%.2f"|format(pl.monto_base) }} + {{ "%.2f"|format(pl.bonificacion) }}</td>
             <td class="font-bold">S/ {{ "%.2f"|format(pl.neto_pagar) }}</td>
-            <td><form method="post" action="/finanzas/personal/{{ pl.id }}/eliminar"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form></td>
+            <td><form method="post" action="/finanzas/personal/{{ pl.id }}/eliminar" onsubmit="return confirm('¿Eliminar este pago de personal y su compra vinculada?')"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -130,7 +145,7 @@
       <input type="text" name="titulo" placeholder="Título del documento" required class="col-span-2 input input-bordered input-xs bg-white" />
       <select name="compra_id" class="select select-bordered select-xs bg-white">
         <option value="">-- Compra vinculada (opc.) --</option>
-        {% for c in compras %}<option value="{{ c.id }}">{{ c.fecha }} · {{ c.prov_nombre[:20] }} S/{{ "%.0f"|format(c.total) }}</option>{% endfor %}
+        {% for c in compras %}<option value="{{ c.id }}">{{ c.fecha }} · {{ (c.prov_nombre or 'Sin prov.')[:20] }} S/{{ "%.0f"|format(c.total) }}</option>{% endfor %}
       </select>
       <select name="lote_id" class="select select-bordered select-xs bg-white">
         <option value="">-- Lote vinculado (opc.) --</option>
@@ -151,7 +166,7 @@
             <td class="text-[10px] text-slate-500">{{ d.lote_codigo or d.prov_nombre or 'General' }}</td>
             <td class="whitespace-nowrap space-x-1">
               <a href="/finanzas/documentos/{{ d.id }}/ver" target="_blank" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver</a>
-              <form method="post" action="/finanzas/documentos/{{ d.id }}/eliminar" class="inline"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form>
+              <form method="post" action="/finanzas/documentos/{{ d.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este documento digital?')"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form>
             </td>
           </tr>
           {% else %}
