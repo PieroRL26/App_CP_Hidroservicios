@@ -28,17 +28,28 @@ router = APIRouter()
 
 
 @router.get("/ventas", response_class=HTMLResponse)
-def ventas_page(request: Request):
+def ventas_page(request: Request, page: int = 1):
     with db_session() as conn:
         user = require_module(request, conn, "ventas")
         clientes = clientes_listado(conn)
         fidelizacion = {c["id"]: prediction_engine.estado_fidelizacion(conn, c["id"]) for c in clientes}
         ctx = base_ctx(request, "ventas", "Ventas, Tarifario y Envases", conn, user)
         row_disp = conn.execute("SELECT stock FROM items WHERE codigo='DISPV'").fetchone()
+        ventas_all = ventas_listado(conn)
+        per_page = 35
+        total_ventas = len(ventas_all)
+        total_pages = max(1, (total_ventas + per_page - 1) // per_page)
+        page = max(1, min(page, total_pages))
+        start = (page - 1) * per_page
+        ventas_pagina = ventas_all[start : start + per_page]
         ctx.update({
             "clientes": clientes,
             "fidelizacion": fidelizacion,
-            "ventas": ventas_listado(conn),
+            "ventas": ventas_all,
+            "ventas_pagina": ventas_pagina,
+            "page": page,
+            "total_pages": total_pages,
+            "total_ventas": total_ventas,
             "tarifas": tarifas(conn),
             "lotes_disp": lineas_disponibles(conn),
             "stock_disp_acc": row_disp[0] if row_disp else 0,

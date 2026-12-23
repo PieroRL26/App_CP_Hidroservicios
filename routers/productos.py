@@ -113,10 +113,10 @@ def post_publicar_tarifario_web(request: Request):
                                f"Falló publicación web: {detalle}")
             return redir("/productos", err=f"No se pudo disparar la actualización web ({detalle}).")
         security.log_audit(conn, user, "productos", "PUBLICAR_WEB", "catalogo", repo,
-                           f"Disparó actualización inmediata de tarifario en {repo}")
+                           f"Disparó actualización inmediata de tarifario y reglas de envío en {repo}")
     return redir(
         "/productos",
-        msg="¡Tarifario enviado a la Web! En ~1 minuto los precios y bonos actualizados estarán en línea en acqua-nova.pages.dev.",
+        msg="¡Tarifario y reglas de envío enviados a la Web! En ~1 minuto los precios, bonos y mínimos por distrito estarán en línea en acqua-nova.pages.dev.",
     )
 
 

@@ -13,12 +13,16 @@
         </select>
         <button type="submit" class="btn btn-primary btn-sm text-white">Buscar</button>
       </div>
-      <span class="text-xs text-slate-500">{{ clientes|length }} clientes</span>
+      <span id="clientes-count-badge" class="text-xs text-slate-500">{{ clientes|length }} clientes</span>
     </form>
+
+    <div class="flex justify-end">
+      <input id="buscar-clientes-rapido" type="search" data-count-target="#clientes-count-badge" oninput="filtrarTabla('buscar-clientes-rapido', 'tbody-clientes')" placeholder="Filtro instantáneo en esta lista..." class="input input-bordered input-xs w-full sm:w-64 bg-white" />
+    </div>
 
     <table class="table table-xs w-full">
       <thead><tr class="text-slate-500"><th>Cliente / Doc.</th><th>Zona</th><th>WhatsApp</th><th>Frec. (días)</th><th>Bidones Prest.</th><th>Total Compras</th><th>CxC</th><th>Acciones</th></tr></thead>
-      <tbody>
+      <tbody id="tbody-clientes">
         {% for c in clientes %}
         <tr class="hover">
           <td>

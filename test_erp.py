@@ -1471,12 +1471,12 @@ def test_v28_cotizacion_prospecto_distritos_minimos_impresion(seeded_env, tmp_pa
         assert d["evaluacion_distrito"]["estado"] == "bajo_minimo"
         assert d["recomendaciones"]["ajuste_ruta"]["qty_sugerida"] == 20  # 20 x 3.80 = 76.00 >= 75
 
-        # 4) /api/cotizaciones rechaza AGUA10 x 5 (mínimo 10)
-        r_bad = client.post("/api/cotizaciones?vigencia_dias=7", json={
+        # 4) /api/cotizaciones PERMITE guardar AGUA10 x 5 (bajo mínimo solo muestra aviso, no bloquea)
+        r_warn = client.post("/api/cotizaciones?vigencia_dias=7", json={
             "fecha": "2027-01-05", "es_cliente_nuevo": True, "prospecto_nombre": "Prospecto QA",
             "distrito": "Puente Piedra", "items": [{"producto": "AGUA10", "cantidad": 5}],
         })
-        assert r_bad.status_code == 400 and "mínimo de 10" in r_bad.json()["detail"]
+        assert r_warn.status_code == 200 and r_warn.json().get("cotizacion_id")
 
         # 5) /api/cotizaciones ACEPTA prospecto nuevo con ICE3KG x 10 (incluye bono ICE15KG) en Puente Piedra
         r_ok = client.post("/api/cotizaciones?vigencia_dias=10", json={
@@ -1509,14 +1509,25 @@ def test_v28_cotizacion_prospecto_distritos_minimos_impresion(seeded_env, tmp_pa
         assert len(ubl["lineas_gratuitas_bonificacion"]) == 1
         assert ubl["lineas_gratuitas_bonificacion"][0]["tipo_afectacion_igv"] == "15"
 
-        # 7) Endpoint público /api/public/catalogo.json incluye reglas_entrega y min_cantidad
+        # 7) Endpoint público /api/public/catalogo.json incluye reglas_entrega completas y min_cantidad
         r_cat = client.get("/api/public/catalogo.json")
         assert r_cat.status_code == 200
         cat = r_cat.json()
         assert cat["reglas_entrega"]["recojo_sin_minimo"] is True
+        assert cat["reglas_entrega"]["recojo_en_planta"]["etiqueta"] == "Recojo en planta (Ancón)"
         assert len(cat["reglas_entrega"]["distritos"]) == 16
+        for d_item in cat["reglas_entrega"]["distritos"]:
+            assert "envio_gratis" in d_item
+            assert "coordinar_whatsapp" in d_item
+            assert "equivalente_texto" in d_item
+            assert set(("AGUA10", "BID20R", "BID20C", "ICE15KG", "ICE3KG")).issubset(d_item["equivalentes"].keys())
         p_agua = next(p for p in cat["productos"] if p["codigo"] == "AGUA10")
         assert p_agua["min_cantidad"] == 10
+
+        # /ventas?page=1 responde correctamente con paginación
+        r_ventas = client.get("/ventas?page=1")
+        assert r_ventas.status_code == 200
+        assert "Mostrando página" in r_ventas.text
 
         # Script JS incluye evaluarDistrito
         r_js = client.get("/productos/export/js")
@@ -1860,7 +1871,7 @@ def test_publicar_web_boton_rbac_y_dispatch(seeded_env, monkeypatch):
         client.cookies.delete(security.SESSION_COOKIE)
         assert client.post("/login", data={"usuario": "admin", "password": "admin123"}, follow_redirects=False).status_code == 303
         r_pub = client.post("/productos/publicar-web", follow_redirects=False)
-        assert r_pub.status_code == 303 and "Tarifario+enviado+a+la+Web" in r_pub.headers["location"]
+        assert r_pub.status_code == 303 and "Tarifario+y+reglas+de+env%C3%ADo+enviados+a+la+Web" in r_pub.headers["location"]
         assert captured == {"repo": "PieroRL26/web-planta-de-agua", "token": "ghp_test_token_123"}
         with database.db_session(seeded_env) as conn:
             ev = conn.execute("SELECT accion FROM audit_log WHERE accion='PUBLICAR_WEB'").fetchone()

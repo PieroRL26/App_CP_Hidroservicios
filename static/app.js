@@ -89,6 +89,45 @@ document.addEventListener('click', (e) => {
   }
 });
 
+// Cierra popovers y modales abiertos con la tecla Escape
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const pop = document.getElementById('alerts-popover');
+  if (pop && !pop.classList.contains('hidden')) {
+    pop.classList.add('hidden');
+  }
+  const catModal = document.getElementById('modal-catalogo-nuevo');
+  if (catModal && catModal.hasAttribute('open')) {
+    e.preventDefault();
+    cancelarCatalogoNuevo();
+  }
+});
+
+// Filtro rápido de filas de tabla (sin distinción de mayúsculas ni acentos)
+function normalizarTextoFiltro(str) {
+  return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+function filtrarTabla(inputId, tbodyId) {
+  const inp = document.getElementById(inputId);
+  const tbody = document.getElementById(tbodyId);
+  if (!inp || !tbody) return;
+  const term = normalizarTextoFiltro(inp.value.trim());
+  let visibles = 0;
+  tbody.querySelectorAll('tr').forEach((tr) => {
+    const firstTd = tr.querySelector('td');
+    if (firstTd && firstTd.hasAttribute('colspan')) return;
+    const match = !term || normalizarTextoFiltro(tr.textContent).includes(term);
+    tr.classList.toggle('hidden', !match);
+    if (match) visibles += 1;
+  });
+  const countSel = inp.dataset.countTarget;
+  if (countSel) {
+    const badge = document.querySelector(countSel);
+    if (badge) badge.textContent = `${visibles} visible${visibles === 1 ? '' : 's'}`;
+  }
+}
+
 // Restaurar estado del menú lateral y activar "➕ Agregar nuevo..." en selects con data-catalogo
 let _catTargetSelect = null;
 let _catPrevValue = '';
@@ -96,6 +135,14 @@ let _catPrevValue = '';
 document.addEventListener('DOMContentLoaded', () => {
   if (window.innerWidth >= 1024 && localStorage.getItem('acqua_sidebar_collapsed') === '1') {
     document.body.classList.add('sidebar-collapsed');
+  }
+
+  const catModal = document.getElementById('modal-catalogo-nuevo');
+  if (catModal) {
+    catModal.addEventListener('cancel', (ev) => {
+      ev.preventDefault();
+      cancelarCatalogoNuevo();
+    });
   }
 
   document.querySelectorAll('select[data-catalogo]').forEach((sel) => {

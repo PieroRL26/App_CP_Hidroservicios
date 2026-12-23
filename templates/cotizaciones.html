@@ -154,10 +154,13 @@
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="text-sm font-bold text-slate-900">Historial de Cotizaciones</h3>
-    <div class="flex gap-1.5 text-xs">
-      {% for est, lbl in [('TODAS', 'Todas'), ('PENDIENTE', 'Pendientes'), ('CONVERTIDA', 'Convertidas'), ('ANULADA', 'Anuladas')] %}
-      <a href="/cotizaciones?estado_filtro={{ est }}" class="btn btn-xs {{ 'btn-primary text-white' if estado_filtro == est else 'btn-ghost border border-slate-200' }}">{{ lbl }}</a>
-      {% endfor %}
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <input id="buscar-cotizaciones" type="search" oninput="filtrarTabla('buscar-cotizaciones', 'tbody-cotizaciones')" placeholder="Filtrar cotizaciones (código, cliente, zona)..." class="input input-bordered input-xs w-60 sm:w-72 bg-white" />
+      <div class="flex gap-1.5">
+        {% for est, lbl in [('TODAS', 'Todas'), ('PENDIENTE', 'Pendientes'), ('CONVERTIDA', 'Convertidas'), ('ANULADA', 'Anuladas')] %}
+        <a href="/cotizaciones?estado_filtro={{ est }}" class="btn btn-xs {{ 'btn-primary text-white' if estado_filtro == est else 'btn-ghost border border-slate-200' }}">{{ lbl }}</a>
+        {% endfor %}
+      </div>
     </div>
   </div>
 
@@ -167,7 +170,7 @@
         <th>Código</th><th>Fecha / Vigencia</th><th>Cliente / Zona</th><th>Estado</th><th>Total</th><th>Acciones</th>
       </tr>
     </thead>
-    <tbody>
+    <tbody id="tbody-cotizaciones">
       {% for q in cotizaciones %}
       <tr class="hover">
         <td class="font-mono font-bold text-sky-700 whitespace-nowrap">{{ q.codigo }}</td>

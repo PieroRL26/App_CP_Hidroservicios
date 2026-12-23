@@ -1499,7 +1499,7 @@ def crear_venta(conn, v: VentaIn) -> int:
     if not v.items:
         raise BusinessError("Agregue al menos un producto.")
 
-    cot = cotizar_venta(conn, v)
+    cot = cotizar_venta(conn, v, estricto=False)
     if v.tipo_doc == "03" and cot["total"] >= UMBRAL_BOLETA_DNI and cli["doc_tipo"] not in ("1", "4", "6"):
         raise BusinessError(f"Boletas ≥ S/ {UMBRAL_BOLETA_DNI:.0f} deben identificar al adquirente (DNI/CE/RUC).")
 
@@ -2615,7 +2615,7 @@ def crear_cotizacion(conn, v: VentaIn, vigencia_dias: int = 7) -> int:
         p_nombre = p_doc_num = p_tel = p_dir = ""
         v_eval = v.model_copy(update={"es_cliente_nuevo": False, "distrito": distrito})
 
-    cot = cotizar_venta(conn, v_eval, estricto=True)
+    cot = cotizar_venta(conn, v_eval, estricto=False)
     pref = f"COT-{periodo_de(v.fecha)}-"
     row = conn.execute("SELECT codigo FROM cotizaciones WHERE codigo LIKE ? ORDER BY codigo DESC LIMIT 1",
                        (pref + "%",)).fetchone()
@@ -2966,16 +2966,41 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
             "tarifas": tramos,
         })
 
-    distritos_entrega = [
-        {
+    distritos_entrega = []
+    eq_codes = ("AGUA10", "BID20R", "BID20C", "ICE15KG", "ICE3KG")
+    for z in zonas_entrega_listado(conn, solo_activos=True):
+        min_r = r2(float(z["minimo_ruta"]))
+        min_i = r2(float(z["minimo_inmediato"]))
+        recargo = r2(float(z["recargo_movilidad"]))
+        envio_gratis = bool(min_r <= 40.0)
+        coordinar_whatsapp = "otros" in (z["distrito"] or "").lower()
+        equivalentes: Dict[str, int] = {}
+        for eq_cod in eq_codes:
+            res_eq = cantidad_minima_para_monto(conn, eq_cod, min_r)
+            equivalentes[eq_cod] = int(res_eq["cantidad"]) if res_eq else 1
+        if coordinar_whatsapp:
+            equivalente_texto = (
+                f"Mínimo referencial desde S/ {min_r:.2f} — coordinar cobertura y costo de envío por WhatsApp"
+            )
+        else:
+            equivalente_texto = (
+                f"{equivalentes['AGUA10']} U Agua 10L · "
+                f"{equivalentes['BID20R']} U Recarga 20L · "
+                f"{equivalentes['BID20C']} U Bidón Completo · "
+                f"{equivalentes['ICE15KG']} U Hielo 1.5 kg · "
+                f"{equivalentes['ICE3KG']} U Hielo 3 kg"
+            )
+        distritos_entrega.append({
             "zona": z["zona"],
             "distrito": z["distrito"],
-            "minimo_ruta": r2(float(z["minimo_ruta"])),
-            "minimo_inmediato": r2(float(z["minimo_inmediato"])),
-            "recargo_movilidad": r2(float(z["recargo_movilidad"])),
-        }
-        for z in zonas_entrega_listado(conn, solo_activos=True)
-    ]
+            "minimo_ruta": min_r,
+            "minimo_inmediato": min_i,
+            "recargo_movilidad": recargo,
+            "envio_gratis": envio_gratis,
+            "coordinar_whatsapp": coordinar_whatsapp,
+            "equivalente_texto": equivalente_texto,
+            "equivalentes": equivalentes,
+        })
     zonas_unicas: List[str] = []
     for z_nom in [d["distrito"] for d in distritos_entrega] + obtener_catalogo(conn, "ZONA", ZONAS):
         if z_nom and z_nom.strip().lower() != "general" and z_nom not in zonas_unicas:
@@ -2996,7 +3021,14 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
         },
         "zonas_reparto": zonas_unicas,
         "reglas_entrega": {
+            "minimo_por_producto": 1,
+            "minimo_en_carrito": True,
+            "permite_combinar": True,
             "recojo_sin_minimo": True,
+            "recojo_en_planta": {
+                "etiqueta": "Recojo en planta (Ancón)",
+                "descripcion": "Sin mínimo de compra (S/ 0.00) — pide desde 1 unidad con precios de planta.",
+            },
             "distritos": distritos_entrega,
         },
         "productos": productos_out,

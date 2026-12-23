@@ -136,12 +136,18 @@
   </div>
 </div>
 
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-  <h3 class="text-sm font-bold text-slate-900 mb-3">Registro de Ventas y Cuentas por Cobrar</h3>
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h3 class="text-sm font-bold text-slate-900">Registro de Ventas y Cuentas por Cobrar</h3>
+    <div class="flex items-center gap-2">
+      <input id="buscar-ventas" type="search" data-count-target="#ventas-count-badge" oninput="filtrarTabla('buscar-ventas', 'tbody-ventas')" placeholder="Filtrar ventas (cliente, comprobante, zona, producto)..." class="input input-bordered input-xs w-64 sm:w-80 bg-white" />
+      <span id="ventas-count-badge" class="text-[11px] text-slate-500 whitespace-nowrap">{{ ventas_pagina|length }} visible{{ '' if ventas_pagina|length == 1 else 's' }}</span>
+    </div>
+  </div>
   <table class="table table-xs w-full">
     <thead><tr class="text-slate-500"><th>Fecha</th><th>Comprobante</th><th>Cliente / Zona</th><th>Detalle y Lotes</th><th>Base</th><th>IGV</th><th>Total</th><th>Pagado / Estado</th><th>Acción</th></tr></thead>
-    <tbody>
-      {% for v in ventas[:35] %}
+    <tbody id="tbody-ventas">
+      {% for v in ventas_pagina %}
       <tr class="hover">
         <td>{{ v.fecha }}</td>
         <td class="font-mono text-sky-700 font-semibold">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
@@ -181,6 +187,24 @@
       {% endfor %}
     </tbody>
   </table>
+  <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs text-slate-600">
+    <span>Mostrando página <strong>{{ page }}</strong> de <strong>{{ total_pages }}</strong> ({{ total_ventas }} ventas)</span>
+    {% if total_pages > 1 %}
+    <div class="flex items-center gap-1.5">
+      {% if page > 1 %}
+      <a href="/ventas?page={{ page - 1 }}" class="btn btn-xs btn-outline border-slate-300">← Anterior</a>
+      {% else %}
+      <span class="btn btn-xs btn-disabled">← Anterior</span>
+      {% endif %}
+      <span class="px-2 font-semibold text-slate-800">{{ page }} / {{ total_pages }}</span>
+      {% if page < total_pages %}
+      <a href="/ventas?page={{ page + 1 }}" class="btn btn-xs btn-outline border-slate-300">Siguiente →</a>
+      {% else %}
+      <span class="btn btn-xs btn-disabled">Siguiente →</span>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
 </section>
 
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
