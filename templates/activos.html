@@ -58,7 +58,7 @@
     <tbody>
       {% for p in planes %}
       <tr class="hover">
-        <td class="font-medium text-sky-700">{{ p.activo_codigo }} · {{ p.activo[:40] }}</td>
+        <td class="font-medium text-sky-700">{{ p.activo_codigo }} · {{ (p.activo or '-')[:40] }}</td>
         <td>{{ p.tarea }}</td>
         <td><span class="pill pill-slate">{{ p.tipo }}</span></td>
         <td>{{ (p.frecuencia_horas|string + ' h') if p.frecuencia_horas else '' }} {{ ('/ ' + p.frecuencia_dias|int|string + ' d') if p.frecuencia_dias else '' }}</td>
@@ -103,7 +103,7 @@
     <h3 class="text-sm font-bold text-amber-700">Nuevo Plan Preventivo / Calibración</h3>
     <form method="post" action="/activos/plan" class="space-y-2 text-xs">
       <select name="activo_id" required class="select select-bordered select-xs w-full bg-white">
-        {% for a in activos %}<option value="{{ a.id }}">{{ a.codigo }} · {{ a.nombre[:40] }}</option>{% endfor %}
+        {% for a in activos %}<option value="{{ a.id }}">{{ a.codigo }} · {{ (a.nombre or '-')[:40] }}</option>{% endfor %}
       </select>
       <input type="text" name="tarea" placeholder="Ej. Cambio cartucho 2 micras" required class="input input-bordered input-xs w-full bg-white" />
       <select name="tipo" class="select select-bordered select-xs w-full bg-white">
@@ -121,7 +121,7 @@
     <h3 class="text-sm font-bold text-emerald-700">Registrar Mantenimiento Ejecutado</h3>
     <form method="post" action="/activos/mantenimiento" class="space-y-2 text-xs">
       <select name="activo_id" required class="select select-bordered select-xs w-full bg-white">
-        {% for a in activos %}<option value="{{ a.id }}">{{ a.codigo }} · {{ a.nombre[:40] }}</option>{% endfor %}
+        {% for a in activos %}<option value="{{ a.id }}">{{ a.codigo }} · {{ (a.nombre or '-')[:40] }}</option>{% endfor %}
       </select>
       <select name="plan_id" class="select select-bordered select-xs w-full bg-white">
         <option value="">-- Sin plan (correctivo/general) --</option>

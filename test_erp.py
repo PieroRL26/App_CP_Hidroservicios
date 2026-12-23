@@ -1719,6 +1719,8 @@ def test_tarifario_35_tramos_estrategia_minorista_mayorista(seeded_env):
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         r = client.get("/api/public/catalogo.json")
         assert r.status_code == 200
+        assert "General" not in r.json()["zonas_reparto"]
+        assert len(r.json()["zonas_reparto"]) == 16
         por_cod = {p["codigo"]: p for p in r.json()["productos"]}
         for cod, pb, pd in [
             ("AGUA10", 5.5, 3.8),
@@ -1804,6 +1806,29 @@ def test_modulo_cotizaciones_y_conversion_a_venta(seeded_env):
             follow_redirects=False,
         )
         assert r_dup.status_code == 303 and "err=" in r_dup.headers["location"]
+
+        # 5) Otro prospecto con mismo DNI reutiliza cliente existente (sin duplicar)
+        with database.db_session(seeded_env) as conn:
+            cli_count_antes = conn.execute("SELECT COUNT(*) FROM clientes WHERE doc_num='74445556'").fetchone()[0]
+        r_cot2 = client.post("/api/cotizaciones?vigencia_dias=7", json={
+            "fecha": "2026-12-23",
+            "es_cliente_nuevo": True,
+            "prospecto_nombre": "Bodega La Playa",
+            "prospecto_doc_tipo": "1",
+            "prospecto_doc_num": "74445556",
+            "distrito": "Ancón",
+            "items": [{"producto": "ICE15KG", "cantidad": 5}],
+        })
+        assert r_cot2.status_code == 200
+        cot_id2 = r_cot2.json()["cotizacion_id"]
+        assert client.post(
+            f"/cotizaciones/{cot_id2}/convertir-venta",
+            data={"tipo_doc": "03", "medio_pago": "EFECTIVO", "fecha_venta": "2026-12-23"},
+            follow_redirects=False,
+        ).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            cli_count_desp = conn.execute("SELECT COUNT(*) FROM clientes WHERE doc_num='74445556'").fetchone()[0]
+            assert cli_count_desp == cli_count_antes == 1
 
 
 def test_publicar_web_boton_rbac_y_dispatch(seeded_env, monkeypatch):

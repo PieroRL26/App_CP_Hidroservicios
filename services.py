@@ -2711,14 +2711,27 @@ def convertir_cotizacion_a_venta(
 
     cliente_id = q["cliente_id"]
     if not cliente_id:
-        cliente_id = guardar_cliente(conn, {
-            "nombre": (q["prospecto_nombre"] or "Cliente Cotización").strip(),
-            "doc_tipo": (q["prospecto_doc_tipo"] or "1").strip() or "1",
-            "doc_num": (q["prospecto_doc_num"] or "").strip(),
-            "telefono": (q["prospecto_telefono"] or "").strip(),
-            "direccion": (q["prospecto_direccion"] or "").strip(),
-            "zona": (q["distrito"] or "Ancón").strip() or "Ancón",
-        })
+        p_doc_num = (q["prospecto_doc_num"] or "").strip()
+        p_doc_tipo = (q["prospecto_doc_tipo"] or "1").strip() or "1"
+        if not p_doc_num and p_doc_tipo == "6":
+            p_doc_tipo = "0"
+        existente = None
+        if p_doc_num:
+            existente = conn.execute(
+                "SELECT id FROM clientes WHERE doc_tipo=? AND doc_num=? AND activo=1 ORDER BY id ASC LIMIT 1",
+                (p_doc_tipo, p_doc_num),
+            ).fetchone()
+        if existente:
+            cliente_id = int(existente["id"])
+        else:
+            cliente_id = guardar_cliente(conn, {
+                "nombre": (q["prospecto_nombre"] or "Cliente Cotización").strip(),
+                "doc_tipo": p_doc_tipo,
+                "doc_num": p_doc_num,
+                "telefono": (q["prospecto_telefono"] or "").strip(),
+                "direccion": (q["prospecto_direccion"] or "").strip(),
+                "zona": (q["distrito"] or "Ancón").strip() or "Ancón",
+            })
         conn.execute("UPDATE cotizaciones SET cliente_id=? WHERE id=?", (cliente_id, cot_id))
 
     cli = conn.execute("SELECT id, doc_tipo, doc_num FROM clientes WHERE id=?", (cliente_id,)).fetchone()
@@ -2965,7 +2978,7 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
     ]
     zonas_unicas: List[str] = []
     for z_nom in [d["distrito"] for d in distritos_entrega] + obtener_catalogo(conn, "ZONA", ZONAS):
-        if z_nom and z_nom not in zonas_unicas:
+        if z_nom and z_nom.strip().lower() != "general" and z_nom not in zonas_unicas:
             zonas_unicas.append(z_nom)
 
     return {

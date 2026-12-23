@@ -99,7 +99,7 @@
           <td class="font-bold text-emerald-700 tabular-nums">S/ {{ "%.2f"|format(t.precio) }}</td>
           <td>
             {% if t.bonificacion_unidades > 0 %}
-            <span class="pill pill-amber">🎁 +{{ t.bonificacion_unidades }} {{ PRODUCTOS[t.bonificacion_producto].nombre[:18] if t.bonificacion_producto in PRODUCTOS else t.bonificacion_producto }}</span>
+            <span class="pill pill-amber">🎁 +{{ t.bonificacion_unidades }} {{ (PRODUCTOS[t.bonificacion_producto].nombre or '')[:18] if t.bonificacion_producto in PRODUCTOS else t.bonificacion_producto }}</span>
             {% else %}<span class="text-slate-400">—</span>{% endif %}
           </td>
           <td class="whitespace-nowrap space-x-1">
