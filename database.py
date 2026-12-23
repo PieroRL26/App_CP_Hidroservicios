@@ -753,6 +753,7 @@ def init_db(db_path: Path | None = None) -> None:
         security.ensure_default_users(conn)
         _migrar_tarifario_v29(conn)
         _migrar_bid20r_v291(conn)
+        _migrar_bicanal_v210(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -816,6 +817,56 @@ def _migrar_bid20r_v291(conn: sqlite3.Connection) -> None:
         tramos_bid20r,
     )
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('tarifario_bid20r_v291', '1')")
+
+
+def _migrar_bicanal_v210(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v2.10: modelo bicanal (29 filas) y 16 distritos individuales."""
+    from models import PRODUCTOS, TARIFAS_DEFAULT, ZONAS_ENTREGA_DEFAULT
+
+    flag = conn.execute("SELECT valor FROM config WHERE clave='tarifario_bicanal_v210'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+    codigos_est = ("AGUA10", "BID20C", "BID20R", "ICE15KG", "ICE3KG")
+    for cod in codigos_est:
+        p = PRODUCTOS[cod]
+        conn.execute(
+            "INSERT OR IGNORE INTO productos(codigo,nombre,litros,producible,cuenta_bidones,requiere_lote,activo,orden) "
+            "VALUES (?,?,?,?,?,?,1,?)",
+            (cod, p["nombre"], p["litros"], int(p["producible"]), int(p["cuenta_bidones"]),
+             int(p["requiere_lote"]), p["orden"]),
+        )
+    conn.execute(
+        f"DELETE FROM tarifas WHERE producto IN ({','.join('?' * len(codigos_est))})",
+        codigos_est,
+    )
+    nuevos_tramos = [t for t in TARIFAS_DEFAULT if t[0] in codigos_est]
+    conn.executemany(
+        "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
+        "VALUES (?,?,?,?,?,?)",
+        nuevos_tramos,
+    )
+    # Reemplazar registro combinado legado por distritos individuales
+    conn.execute(
+        "DELETE FROM zonas_entrega WHERE LOWER(TRIM(distrito))=LOWER(TRIM(?))",
+        ("Los Olivos, Comas, otros",),
+    )
+    for orden, zona, distrito, min_r, min_i, recargo in ZONAS_ENTREGA_DEFAULT:
+        row_z = conn.execute(
+            "SELECT id FROM zonas_entrega WHERE LOWER(TRIM(distrito))=LOWER(TRIM(?))",
+            (distrito,),
+        ).fetchone()
+        if row_z:
+            conn.execute(
+                "UPDATE zonas_entrega SET orden=?, zona=?, minimo_ruta=?, minimo_inmediato=?, recargo_movilidad=?, activo=1 WHERE id=?",
+                (orden, zona, min_r, min_i, recargo, row_z["id"]),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO zonas_entrega(orden, zona, distrito, minimo_ruta, minimo_inmediato, recargo_movilidad, activo) "
+                "VALUES (?,?,?,?,?,?,1)",
+                (orden, zona, distrito, min_r, min_i, recargo),
+            )
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('tarifario_bicanal_v210', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:
