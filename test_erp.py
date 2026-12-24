@@ -219,11 +219,11 @@ def test_tiered_pricing_and_igv_breakdown(seeded_env):
         assert precio_unitario(conn, "BID20R", 20)[0] == 6.00
         assert precio_unitario(conn, "ICE15KG", 1)[0] == 3.50
         assert precio_unitario(conn, "ICE15KG", 9)[0] == 3.50
-        assert precio_unitario(conn, "ICE15KG", 10)[0] == 2.20
+        assert precio_unitario(conn, "ICE15KG", 10)[0] == 2.50
         assert precio_unitario(conn, "ICE15KG", 25)[0] == 2.00
-        assert precio_unitario(conn, "ICE3KG", 1)[0] == 6.00
-        assert precio_unitario(conn, "ICE3KG", 5)[0] == 6.00
-        assert precio_unitario(conn, "ICE3KG", 6)[0] == 4.20
+        assert precio_unitario(conn, "ICE3KG", 1)[0] == 6.50
+        assert precio_unitario(conn, "ICE3KG", 4)[0] == 6.50
+        assert precio_unitario(conn, "ICE3KG", 5)[0] == 5.00
         assert precio_unitario(conn, "ICE3KG", 15)[0] == 4.00
         assert precio_unitario(conn, "ACC", 1)[0] == 50.00
 
@@ -1687,19 +1687,18 @@ def test_tarifario_35_tramos_estrategia_minorista_mayorista(seeded_env):
         ("BID20R", 16, 6.20, 0, ""), ("BID20R", 19, 6.20, 0, ""),
         ("BID20R", 20, 6.00, 1, "AGUA10"), ("BID20R", 39, 6.00, 1, "AGUA10"),
         ("BID20R", 40, 6.00, 2, "AGUA10"),
-        # ICE15KG (6: 1 minorista + 5 mayoristas)
+        # ICE15KG (5: 1 minorista + 4 mayoristas)
         ("ICE15KG", 1, 3.50, 0, ""), ("ICE15KG", 9, 3.50, 0, ""),
-        ("ICE15KG", 10, 2.20, 0, ""), ("ICE15KG", 13, 2.20, 0, ""),
-        ("ICE15KG", 14, 2.05, 0, ""), ("ICE15KG", 24, 2.05, 0, ""),
+        ("ICE15KG", 10, 2.50, 0, ""), ("ICE15KG", 24, 2.50, 0, ""),
         ("ICE15KG", 25, 2.00, 0, ""), ("ICE15KG", 49, 2.00, 0, ""),
-        ("ICE15KG", 50, 2.00, 2, "ICE15KG"), ("ICE15KG", 99, 2.00, 2, "ICE15KG"),
-        ("ICE15KG", 100, 2.00, 5, "ICE15KG"),
+        ("ICE15KG", 50, 2.00, 1, "ICE15KG"), ("ICE15KG", 99, 2.00, 1, "ICE15KG"),
+        ("ICE15KG", 100, 2.00, 4, "ICE15KG"),
         # ICE3KG (5: 1 minorista + 4 mayoristas)
-        ("ICE3KG", 1, 6.00, 0, ""), ("ICE3KG", 5, 6.00, 0, ""),
-        ("ICE3KG", 6, 4.20, 0, ""), ("ICE3KG", 14, 4.20, 0, ""),
-        ("ICE3KG", 15, 4.00, 0, ""), ("ICE3KG", 29, 4.00, 0, ""),
-        ("ICE3KG", 30, 4.00, 1, "ICE3KG"), ("ICE3KG", 59, 4.00, 1, "ICE3KG"),
-        ("ICE3KG", 60, 4.00, 3, "ICE3KG"),
+        ("ICE3KG", 1, 6.50, 0, ""), ("ICE3KG", 4, 6.50, 0, ""),
+        ("ICE3KG", 5, 5.00, 0, ""), ("ICE3KG", 14, 5.00, 0, ""),
+        ("ICE3KG", 15, 4.00, 0, ""), ("ICE3KG", 24, 4.00, 0, ""),
+        ("ICE3KG", 25, 4.00, 1, "ICE3KG"), ("ICE3KG", 49, 4.00, 1, "ICE3KG"),
+        ("ICE3KG", 50, 4.00, 2, "ICE3KG"),
     ]
     with database.db_session(seeded_env) as conn:
         for cod, qty, precio_esp, bono_u, bono_p in esperados:
@@ -1708,11 +1707,11 @@ def test_tarifario_35_tramos_estrategia_minorista_mayorista(seeded_env):
             assert precio_real == pytest.approx(precio_esp), f"{cod} x{qty}: {precio_real} != {precio_esp}"
             assert bu_real == bono_u, f"{cod} x{qty} bono: {bu_real} != {bono_u}"
             assert bp_real == bono_p, f"{cod} x{qty} bono prod: {bp_real} != {bono_p}"
-        # Exactamente 29 filas bicanal (5 minoristas + 24 mayoristas) y 16 distritos individuales
+        # Exactamente 28 filas bicanal (5 minoristas + 23 mayoristas) y 16 distritos individuales
         total_bicanal = conn.execute(
             "SELECT COUNT(*) FROM tarifas WHERE producto IN ('AGUA10','BID20C','BID20R','ICE15KG','ICE3KG')"
         ).fetchone()[0]
-        assert total_bicanal == 29
+        assert total_bicanal == 28
         zonas_dist = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT distrito, minimo_ruta, minimo_inmediato FROM zonas_entrega")}
         assert len(zonas_dist) == 16
         assert "Los Olivos, Comas, otros" not in zonas_dist
@@ -1738,7 +1737,7 @@ def test_tarifario_35_tramos_estrategia_minorista_mayorista(seeded_env):
             ("BID20C", 25.0, 19.5),
             ("BID20R", 11.0, 6.0),
             ("ICE15KG", 3.5, 2.0),
-            ("ICE3KG", 6.0, 4.0),
+            ("ICE3KG", 6.5, 4.0),
         ]:
             assert por_cod[cod]["min_cantidad"] == 1
             assert por_cod[cod]["precio_base"] == pytest.approx(pb)
@@ -1768,7 +1767,7 @@ def test_modulo_cotizaciones_y_conversion_a_venta(seeded_env):
         assert r_cot.status_code == 200
         cot_id = r_cot.json()["cotizacion_id"]
         cot_cod = r_cot.json()["codigo"]
-        assert r_cot.json()["total"] == pytest.approx(10 * 2.20 + 4 * 6.00)
+        assert r_cot.json()["total"] == pytest.approx(10 * 2.50 + 4 * 6.50)
 
         # 2b) Renderizar /cotizaciones y /comprobantes con cotizaciones reales (regresión q.items -> TypeError)
         r_list = client.get("/cotizaciones")

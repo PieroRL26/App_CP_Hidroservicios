@@ -100,19 +100,18 @@ TARIFAS_DEFAULT: List[Tuple[str, int, Optional[int], float, int, str]] = [
     ("BID20R", 16, 19, 6.20, 0, ""),
     ("BID20R", 20, 39, 6.00, 1, "AGUA10"),
     ("BID20R", 40, None, 6.00, 2, "AGUA10"),
-    # Hielo bolsa 1.5 kg (6 tramos: 1 minorista + 5 mayoristas)
+    # Hielo bolsa 1.5 kg (5 tramos: 1 minorista + 4 mayoristas)
     ("ICE15KG", 1, 9, 3.50, 0, ""),
-    ("ICE15KG", 10, 13, 2.20, 0, ""),
-    ("ICE15KG", 14, 24, 2.05, 0, ""),
+    ("ICE15KG", 10, 24, 2.50, 0, ""),
     ("ICE15KG", 25, 49, 2.00, 0, ""),
-    ("ICE15KG", 50, 99, 2.00, 2, "ICE15KG"),
-    ("ICE15KG", 100, None, 2.00, 5, "ICE15KG"),
+    ("ICE15KG", 50, 99, 2.00, 1, "ICE15KG"),
+    ("ICE15KG", 100, None, 2.00, 4, "ICE15KG"),
     # Hielo bolsa 3 kg (5 tramos: 1 minorista + 4 mayoristas)
-    ("ICE3KG", 1, 5, 6.00, 0, ""),
-    ("ICE3KG", 6, 14, 4.20, 0, ""),
-    ("ICE3KG", 15, 29, 4.00, 0, ""),
-    ("ICE3KG", 30, 59, 4.00, 1, "ICE3KG"),
-    ("ICE3KG", 60, None, 4.00, 3, "ICE3KG"),
+    ("ICE3KG", 1, 4, 6.50, 0, ""),
+    ("ICE3KG", 5, 14, 5.00, 0, ""),
+    ("ICE3KG", 15, 24, 4.00, 0, ""),
+    ("ICE3KG", 25, 49, 4.00, 1, "ICE3KG"),
+    ("ICE3KG", 50, None, 4.00, 2, "ICE3KG"),
     # Accesorios
     ("ACC", 1, None, 50.00, 0, ""),
 ]

@@ -754,6 +754,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_tarifario_v29(conn)
         _migrar_bid20r_v291(conn)
         _migrar_bicanal_v210(conn)
+        _migrar_hielo_v211(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -867,6 +868,32 @@ def _migrar_bicanal_v210(conn: sqlite3.Connection) -> None:
                 (orden, zona, distrito, min_r, min_i, recargo),
             )
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('tarifario_bicanal_v210', '1')")
+
+
+def _migrar_hielo_v211(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v2.11: actualiza solo tramos de Hielo 1.5 kg y 3 kg."""
+    from models import PRODUCTOS, TARIFAS_DEFAULT
+
+    flag = conn.execute("SELECT valor FROM config WHERE clave='tarifario_hielo_v211'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+    codigos_hielo = ("ICE15KG", "ICE3KG")
+    for cod in codigos_hielo:
+        p = PRODUCTOS[cod]
+        conn.execute(
+            "INSERT OR IGNORE INTO productos(codigo,nombre,litros,producible,cuenta_bidones,requiere_lote,activo,orden) "
+            "VALUES (?,?,?,?,?,?,1,?)",
+            (cod, p["nombre"], p["litros"], int(p["producible"]), int(p["cuenta_bidones"]),
+             int(p["requiere_lote"]), p["orden"]),
+        )
+    conn.execute("DELETE FROM tarifas WHERE producto IN ('ICE15KG', 'ICE3KG')")
+    nuevos_tramos = [t for t in TARIFAS_DEFAULT if t[0] in codigos_hielo]
+    conn.executemany(
+        "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
+        "VALUES (?,?,?,?,?,?)",
+        nuevos_tramos,
+    )
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('tarifario_hielo_v211', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:
