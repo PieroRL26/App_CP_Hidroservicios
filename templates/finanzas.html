@@ -26,22 +26,11 @@
       <h2 class="text-sm font-bold text-slate-900">1. Créditos, Préstamos e Inversión (Amortización Francesa en Flujo de Caja)</h2>
       <p class="text-xs text-slate-500">Los desembolsos suman en Flujo de Caja y las cuotas pagadas descuentan caja sin alterar IGV ni Renta.</p>
     </div>
-    <span class="pill pill-amber">Deuda Capital Vigente: S/ {{ "{:,.2f}".format(deuda_total) }}</span>
-  </div>
-
-  <form method="post" action="/finanzas/prestamos" class="grid grid-cols-2 md:grid-cols-7 gap-2 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
-    <input type="text" name="nombre" placeholder="Nombre crédito" required class="md:col-span-2 input input-bordered input-xs bg-white" />
-    <select name="tipo" class="select select-bordered select-xs bg-white"><option value="BANCARIO">BANCARIO</option><option value="PERSONAL">PERSONAL</option><option value="LEASING">LEASING</option></select>
-    <input type="text" name="entidad" placeholder="Banco / Acreedor" class="input input-bordered input-xs bg-white" />
-    <input type="date" name="fecha_desembolso" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
-    <input type="number" step="0.01" name="monto" placeholder="Capital S/" required class="input input-bordered input-xs bg-white" />
-    <div class="flex gap-1">
-      <input type="number" step="0.1" name="tasa_anual" value="18.0" placeholder="% TEA" class="input input-bordered input-xs w-1/2 bg-white" />
-      <input type="number" min="1" name="plazo_meses" value="12" placeholder="Meses" class="input input-bordered input-xs w-1/2 bg-white" />
+    <div class="flex items-center gap-2">
+      <span class="pill pill-amber">Deuda Capital Vigente: S/ {{ "{:,.2f}".format(deuda_total) }}</span>
+      <button type="button" onclick="openModal('modal-nuevo-prestamo')" class="btn btn-primary btn-xs text-white">+ Nuevo Préstamo</button>
     </div>
-    <input type="text" name="observaciones" placeholder="Observaciones..." class="col-span-full md:col-span-5 input input-bordered input-xs bg-white" />
-    <button type="submit" class="col-span-full md:col-span-2 btn btn-primary btn-xs text-white">Crear Préstamo y Cronograma</button>
-  </form>
+  </div>
 
   {% for p in prestamos %}
   <details class="border border-slate-200 rounded-xl p-3" {{ 'open' if loop.first else '' }}>
@@ -94,23 +83,13 @@
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
   <!-- Gastos de Personal -->
   <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-2">
       <h2 class="text-sm font-bold text-slate-900">2. Gastos de Personal (Salarios y Bonos)</h2>
-      <span class="text-xs font-bold text-sky-700">Total: S/ {{ "{:,.2f}".format(total_personal) }}</span>
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-bold text-sky-700">Total: S/ {{ "{:,.2f}".format(total_personal) }}</span>
+        <button type="button" onclick="openModal('modal-nuevo-personal')" class="btn btn-primary btn-xs text-white">+ Pago Personal</button>
+      </div>
     </div>
-    <form method="post" action="/finanzas/personal" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-      <input type="date" name="fecha_pago" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
-      <input type="month" name="periodo" value="{{ hoy[:7] }}" required class="input input-bordered input-xs bg-white" />
-      <select name="centro_costo" class="select select-bordered select-xs bg-white">
-        <option value="PLANTA_COGS">Planta (COGS)</option><option value="ADMIN_VENTAS_OPEX">Admin / Ventas (OPEX)</option>
-      </select>
-      <input type="text" name="empleado" placeholder="Nombre trabajador" required class="sm:col-span-2 input input-bordered input-xs bg-white" />
-      <input type="text" name="cargo" placeholder="Cargo" class="input input-bordered input-xs bg-white" />
-      <input type="number" step="0.01" name="monto_base" placeholder="Sueldo Base S/" required class="input input-bordered input-xs bg-white" />
-      <input type="number" step="0.01" name="bonificacion" value="0" placeholder="Bono S/" class="input input-bordered input-xs bg-white" />
-      <input type="number" step="0.01" name="descuento" value="0" placeholder="Desc. S/" class="input input-bordered input-xs bg-white" />
-      <button type="submit" class="col-span-full btn btn-primary btn-xs text-white">Registrar Pago Personal (enlaza a Compras/PLA)</button>
-    </form>
 
     <div class="overflow-x-auto">
       <table class="table table-xs w-full">
@@ -133,27 +112,10 @@
 
   <!-- Archivo Digital -->
   <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <h2 class="text-sm font-bold text-slate-900">3. Archivo Digital (Facturas Proveedores y Certificados Sanitarios)</h2>
-    <form method="post" action="/finanzas/documentos" enctype="multipart/form-data" class="grid grid-cols-2 gap-2 text-xs">
-      <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
-      <select name="categoria" class="select select-bordered select-xs bg-white">
-        <option value="FACTURA_PROVEEDOR">Factura de Proveedor</option>
-        <option value="CERT_SANITARIO">Certificado Sanitario / Lab.</option>
-        <option value="CONTRATO">Contrato / Alquiler FV 1683</option>
-        <option value="OTRO">Otro Documento</option>
-      </select>
-      <input type="text" name="titulo" placeholder="Título del documento" required class="col-span-2 input input-bordered input-xs bg-white" />
-      <select name="compra_id" class="select select-bordered select-xs bg-white">
-        <option value="">-- Compra vinculada (opc.) --</option>
-        {% for c in compras %}<option value="{{ c.id }}">{{ c.fecha }} · {{ (c.prov_nombre or 'Sin prov.')[:20] }} S/{{ "%.0f"|format(c.total) }}</option>{% endfor %}
-      </select>
-      <select name="lote_id" class="select select-bordered select-xs bg-white">
-        <option value="">-- Lote vinculado (opc.) --</option>
-        {% for l in lotes %}<option value="{{ l.id }}">{{ l.codigo }}</option>{% endfor %}
-      </select>
-      <input type="file" name="archivo" accept=".pdf,.png,.jpg,.jpeg,.webp" required class="col-span-2 file-input file-input-bordered file-input-xs bg-white" />
-      <button type="submit" class="col-span-2 btn btn-success btn-xs text-white">Archivar PDF / Imagen</button>
-    </form>
+    <div class="flex flex-wrap justify-between items-center gap-2">
+      <h2 class="text-sm font-bold text-slate-900">3. Archivo Digital (Facturas y Certificados)</h2>
+      <button type="button" onclick="openModal('modal-nuevo-doc')" class="btn btn-success btn-xs text-white">+ Subir Documento</button>
+    </div>
 
     <div class="overflow-x-auto max-h-72 overflow-y-auto">
       <table class="table table-xs w-full">
@@ -177,4 +139,96 @@
     </div>
   </section>
 </div>
+<!-- Modales Finanzas: Préstamo, Personal y Documento -->
+<dialog id="modal-nuevo-prestamo" class="modal">
+  <div class="modal-box bg-white max-w-lg">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="text-sm font-bold text-slate-900">🏦 Crear Préstamo y Cronograma</h3>
+      <button type="button" onclick="closeModal('modal-nuevo-prestamo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/finanzas/prestamos" class="space-y-2.5 text-xs">
+      <input type="text" name="nombre" placeholder="Nombre crédito" required class="input input-bordered input-sm w-full bg-white" />
+      <div class="grid grid-cols-2 gap-2">
+        <select name="tipo" class="select select-bordered input-sm bg-white"><option value="BANCARIO">BANCARIO</option><option value="PERSONAL">PERSONAL</option><option value="LEASING">LEASING</option></select>
+        <input type="text" name="entidad" placeholder="Banco / Acreedor" class="input input-bordered input-sm bg-white" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="date" name="fecha_desembolso" value="{{ hoy }}" required class="input input-bordered input-sm bg-white" />
+        <input type="number" step="0.01" name="monto" placeholder="Capital S/" required class="input input-bordered input-sm bg-white" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="number" step="0.1" name="tasa_anual" value="18.0" placeholder="% TEA" class="input input-bordered input-sm bg-white" />
+        <input type="number" min="1" name="plazo_meses" value="12" placeholder="Meses" class="input input-bordered input-sm bg-white" />
+      </div>
+      <input type="text" name="observaciones" placeholder="Observaciones..." class="input input-bordered input-sm w-full bg-white" />
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-nuevo-prestamo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Crear Préstamo</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="modal-nuevo-personal" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="text-sm font-bold text-slate-900">👷 Registrar Pago de Personal</h3>
+      <button type="button" onclick="closeModal('modal-nuevo-personal')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/finanzas/personal" class="space-y-2.5 text-xs">
+      <div class="grid grid-cols-2 gap-2">
+        <input type="date" name="fecha_pago" value="{{ hoy }}" required class="input input-bordered input-sm bg-white" />
+        <input type="month" name="periodo" value="{{ hoy[:7] }}" required class="input input-bordered input-sm bg-white" />
+      </div>
+      <select name="centro_costo" class="select select-bordered input-sm w-full bg-white">
+        <option value="PLANTA_COGS">Planta (COGS)</option><option value="ADMIN_VENTAS_OPEX">Admin / Ventas (OPEX)</option>
+      </select>
+      <input type="text" name="empleado" placeholder="Nombre trabajador" required class="input input-bordered input-sm w-full bg-white" />
+      <input type="text" name="cargo" placeholder="Cargo" class="input input-bordered input-sm w-full bg-white" />
+      <div class="grid grid-cols-3 gap-2">
+        <input type="number" step="0.01" name="monto_base" placeholder="Base S/" required class="input input-bordered input-sm bg-white" />
+        <input type="number" step="0.01" name="bonificacion" value="0" placeholder="Bono S/" class="input input-bordered input-sm bg-white" />
+        <input type="number" step="0.01" name="descuento" value="0" placeholder="Desc. S/" class="input input-bordered input-sm bg-white" />
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-nuevo-personal')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Registrar Pago</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="modal-nuevo-doc" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="text-sm font-bold text-slate-900">📎 Archivar PDF / Imagen</h3>
+      <button type="button" onclick="closeModal('modal-nuevo-doc')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/finanzas/documentos" enctype="multipart/form-data" class="space-y-2.5 text-xs">
+      <div class="grid grid-cols-2 gap-2">
+        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm bg-white" />
+        <select name="categoria" class="select select-bordered input-sm bg-white">
+          <option value="FACTURA_PROVEEDOR">Factura de Proveedor</option>
+          <option value="CERT_SANITARIO">Certificado Sanitario / Lab.</option>
+          <option value="CONTRATO">Contrato / Alquiler FV 1683</option>
+          <option value="OTRO">Otro Documento</option>
+        </select>
+      </div>
+      <input type="text" name="titulo" placeholder="Título del documento" required class="input input-bordered input-sm w-full bg-white" />
+      <select name="compra_id" class="select select-bordered input-sm w-full bg-white">
+        <option value="">-- Compra vinculada (opc.) --</option>
+        {% for c in compras %}<option value="{{ c.id }}">{{ c.fecha }} · {{ (c.prov_nombre or 'Sin prov.')[:20] }} S/{{ "%.0f"|format(c.total) }}</option>{% endfor %}
+      </select>
+      <select name="lote_id" class="select select-bordered input-sm w-full bg-white">
+        <option value="">-- Lote vinculado (opc.) --</option>
+        {% for l in lotes %}<option value="{{ l.id }}">{{ l.codigo }}</option>{% endfor %}
+      </select>
+      <input type="file" name="archivo" accept=".pdf,.png,.jpg,.jpeg,.webp" required class="file-input file-input-bordered file-input-sm w-full bg-white" />
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-nuevo-doc')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-success btn-sm text-white">Archivar Documento</button>
+      </div>
+    </form>
+  </div>
+</dialog>
 {% endblock %}

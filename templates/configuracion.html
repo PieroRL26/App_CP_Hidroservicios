@@ -36,10 +36,17 @@
       </div>
     </div>
     <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-      <label class="flex items-center gap-2 cursor-pointer text-slate-700">
-        <input type="checkbox" name="auth_requerida" value="1" {{ 'checked' if cfg.auth_requerida == '1' else '' }} class="checkbox checkbox-xs checkbox-primary" />
-        Exigir inicio de sesión obligatorio (desactivado = acceso local directo como Admin; puedes usar /login en cualquier momento)
-      </label>
+      <div class="space-y-1.5">
+        <label class="flex items-center gap-2 cursor-pointer text-slate-700">
+          <input type="checkbox" name="auth_requerida" value="1" {{ 'checked' if cfg.auth_requerida == '1' else '' }} class="checkbox checkbox-xs checkbox-primary" />
+          Exigir inicio de sesión obligatorio (desactivado = acceso local directo como Admin; puedes usar /login en cualquier momento)
+        </label>
+        <input type="hidden" name="bloqueo_calidad_present" value="1" />
+        <label class="flex items-center gap-2 cursor-pointer text-slate-700">
+          <input type="checkbox" name="bloqueo_calidad_activo" value="1" {{ 'checked' if cfg.bloqueo_calidad_activo != '0' else '' }} class="checkbox checkbox-xs checkbox-warning" />
+          Bloqueo automático de producción por calidad activo por defecto (al desactivarlo se exigirá nombre del encargado autorizado en cada lote)
+        </label>
+      </div>
       <button type="submit" class="btn btn-primary btn-sm">Guardar Configuración</button>
     </div>
   </form>
@@ -47,14 +54,10 @@
 
 <!-- 2. USUARIOS Y ROLES -->
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
-  <h3 class="text-sm font-bold text-slate-900">2. Usuarios y Roles (Admin, Operador, Ventas)</h3>
-  <form method="post" action="/configuracion/usuario" class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
-    <input type="text" name="usuario" placeholder="Usuario" required class="input input-bordered input-xs bg-white" />
-    <input type="text" name="nombre" placeholder="Nombre completo" required class="sm:col-span-2 input input-bordered input-xs bg-white" />
-    <select name="rol" class="select select-bordered select-xs bg-white">{% for r in ROLES %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select>
-    <input type="password" name="password" placeholder="Clave" required class="input input-bordered input-xs bg-white" />
-    <button type="submit" class="col-span-full sm:col-span-1 btn btn-primary btn-xs">Crear Usuario</button>
-  </form>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h3 class="text-sm font-bold text-slate-900">2. Usuarios y Roles (Admin, Operador, Ventas)</h3>
+    <button type="button" onclick="openModal('modal-crear-usuario')" class="btn btn-primary btn-xs text-white">+ Nuevo Usuario</button>
+  </div>
   <table class="table table-xs w-full">
     <thead><tr class="text-slate-500"><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead>
     <tbody>
@@ -79,6 +82,28 @@
     </tbody>
   </table>
 </section>
+
+<!-- Modal Crear Usuario -->
+<dialog id="modal-crear-usuario" class="modal">
+  <div class="modal-box max-w-md bg-white">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-sm text-slate-900">➕ Crear Nuevo Usuario</h3>
+      <button type="button" onclick="closeModal('modal-crear-usuario')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/configuracion/usuario" class="space-y-2.5 text-xs">
+      <input type="text" name="usuario" placeholder="Usuario (sin espacios)" required class="input input-bordered input-sm w-full bg-white" />
+      <input type="text" name="nombre" placeholder="Nombre completo" required class="input input-bordered input-sm w-full bg-white" />
+      <div class="grid grid-cols-2 gap-2">
+        <select name="rol" class="select select-bordered input-sm bg-white">{% for r in ROLES %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select>
+        <input type="password" name="password" placeholder="Contraseña (mín. 8)" minlength="8" required class="input input-bordered input-sm bg-white" />
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-crear-usuario')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Crear Usuario</button>
+      </div>
+    </form>
+  </div>
+</dialog>
 
 <!-- Modal Cambiar Contraseña (solo ADMIN) -->
 <dialog id="modal-pass-usuario" class="modal">

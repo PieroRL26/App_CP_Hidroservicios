@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, Response
 import security
 from database import db_session, rows
 from models import (
+    ENCARGADOS_CALIDAD,
     LIMITES_MICRO,
     LIMITES_VMA,
     PARAMETROS_QC,
@@ -18,7 +19,7 @@ from models import (
     LineaLote,
     LoteIn,
 )
-from routers.deps import base_ctx, redir, require_module, templates, to_float
+from routers.deps import base_ctx, redir, require_module, safe_next_url, templates, to_float
 from services import (
     BusinessError,
     actualizar_descarga,
@@ -40,6 +41,7 @@ from services import (
     flota_disponible,
     guardar_bom_item,
     kardex_insumo,
+    liberar_lote_directo,
     liberar_tras_reanalisis,
     lotes_listado,
     registrar_descarga,
@@ -61,6 +63,8 @@ def _build_lote_in(
     lav_recibidos: int, lav_aptos: int, lav_contaminados: int, lav_deformados: int,
     lav_detergente: float, lav_sanitizante: float, lav_ppm: Optional[str], lav_min: Optional[str],
     observaciones: str,
+    omitir_bloqueo_calidad: bool = False,
+    encargado_liberacion: str = "",
 ) -> LoteIn:
     lineas = [
         LineaLote(producto="AGUA10", cantidad=qty_agua10, merma=merma_agua10),
@@ -80,6 +84,8 @@ def _build_lote_in(
         fecha=fecha, hora_inicio=hora_inicio, hora_fin=hora_fin, turno=turno,
         operador=operador, agua_cruda_l=agua_cruda_l, permeado_l=permeado_l,
         observaciones=observaciones, lineas=lineas, lavado=lav,
+        omitir_bloqueo_calidad=omitir_bloqueo_calidad,
+        encargado_liberacion=(encargado_liberacion or "").strip(),
     )
 
 
@@ -101,6 +107,7 @@ def produccion_page(request: Request):
             "lavados": rows(conn.execute(
                 "SELECT lv.*, l.codigo FROM lavados lv JOIN lotes l ON l.id=lv.lote_id ORDER BY lv.id DESC LIMIT 30"
             )),
+            "ENCARGADOS_CALIDAD": ENCARGADOS_CALIDAD,
         })
         return templates.TemplateResponse(request, "produccion.html", ctx)
 
@@ -119,21 +126,32 @@ def post_lote_form(
     lav_detergente: float = Form(0.0), lav_sanitizante: float = Form(0.0),
     lav_ppm: Optional[str] = Form(None), lav_min: Optional[str] = Form(None),
     observaciones: str = Form(""),
+    omitir_bloqueo_calidad: Optional[str] = Form(None),
+    encargado_liberacion: str = Form(""),
 ):
+    omitir = bool(omitir_bloqueo_calidad)
     payload = _build_lote_in(
         fecha, hora_inicio, hora_fin, turno, operador, agua_cruda_l, permeado_l,
         qty_agua10, merma_agua10, qty_bid20c, merma_bid20c, qty_bid20r, merma_bid20r,
         lav_recibidos, lav_aptos, lav_contaminados, lav_deformados,
         lav_detergente, lav_sanitizante, lav_ppm, lav_min, observaciones,
+        omitir_bloqueo_calidad=omitir,
+        encargado_liberacion=encargado_liberacion,
     )
     try:
         with db_session() as conn:
             user = require_module(request, conn, "produccion")
             lid = crear_lote(conn, payload)
             cod = conn.execute("SELECT codigo FROM lotes WHERE id=?", (lid,)).fetchone()[0]
-            security.log_audit(conn, user, "produccion", "CREAR", "lote", lid,
-                               f"Creó lote {cod} ({permeado_l:g} L permeado)")
-        return redir("/produccion", msg=f"Lote {cod} registrado. Pase a Calidad para liberar.")
+            detalle = f"Creó lote {cod} ({permeado_l:g} L permeado)"
+            if omitir:
+                detalle += f" · Liberado sin bloqueo QC por {encargado_liberacion.strip()}"
+            security.log_audit(conn, user, "produccion", "CREAR", "lote", lid, detalle)
+        msg_ok = (
+            f"Lote {cod} registrado y LIBERADO por {encargado_liberacion.strip()}."
+            if omitir else f"Lote {cod} registrado. Pase a Calidad para liberar."
+        )
+        return redir("/produccion", msg=msg_ok)
     except BusinessError as e:
         return redir("/produccion", err=str(e))
 
@@ -152,12 +170,17 @@ def post_editar_lote(
     lav_detergente: float = Form(0.0), lav_sanitizante: float = Form(0.0),
     lav_ppm: Optional[str] = Form(None), lav_min: Optional[str] = Form(None),
     observaciones: str = Form(""),
+    omitir_bloqueo_calidad: Optional[str] = Form(None),
+    encargado_liberacion: str = Form(""),
 ):
+    omitir = bool(omitir_bloqueo_calidad)
     payload = _build_lote_in(
         fecha, hora_inicio, hora_fin, turno, operador, agua_cruda_l, permeado_l,
         qty_agua10, merma_agua10, qty_bid20c, merma_bid20c, qty_bid20r, merma_bid20r,
         lav_recibidos, lav_aptos, lav_contaminados, lav_deformados,
         lav_detergente, lav_sanitizante, lav_ppm, lav_min, observaciones,
+        omitir_bloqueo_calidad=omitir,
+        encargado_liberacion=encargado_liberacion,
     )
     try:
         with db_session() as conn:
@@ -165,8 +188,12 @@ def post_editar_lote(
             actualizar_lote(conn, lote_id, payload)
             cod = conn.execute("SELECT codigo FROM lotes WHERE id=?", (lote_id,)).fetchone()[0]
             security.log_audit(conn, user, "produccion", "EDITAR", "lote", lote_id,
-                               f"Editó lote {cod} (re-evaluación sanitaria activada)")
-        return redir("/produccion", msg=f"Lote {cod} actualizado y enviado a revalidación en Calidad.")
+                               f"Editó lote {cod}" + (f" · Liberado por {encargado_liberacion.strip()}" if omitir else " (re-evaluación sanitaria activada)"))
+        msg_ok = (
+            f"Lote {cod} actualizado y LIBERADO por {encargado_liberacion.strip()}."
+            if omitir else f"Lote {cod} actualizado y enviado a revalidación en Calidad."
+        )
+        return redir("/produccion", msg=msg_ok)
     except BusinessError as e:
         return redir("/produccion", err=str(e))
 
@@ -374,6 +401,7 @@ def calidad_page(request: Request):
             )),
             "PUNTOS_MUESTREO": PUNTOS_MUESTREO, "PARAMETROS_QC": PARAMETROS_QC,
             "LIMITES_MICRO": LIMITES_MICRO, "LIMITES_VMA": LIMITES_VMA,
+            "ENCARGADOS_CALIDAD": ENCARGADOS_CALIDAD,
         })
         return templates.TemplateResponse(request, "calidad.html", ctx)
 
@@ -416,6 +444,28 @@ def post_liberar_lote(request: Request, lote_id: int, responsable: str = Form(..
         return redir("/calidad", msg=f"Lote liberado formalmente ({est}).")
     except BusinessError as e:
         return redir("/calidad", err=str(e))
+
+
+@router.post("/calidad/liberar-directo/{lote_id}")
+def post_liberar_directo(
+    request: Request,
+    lote_id: int,
+    encargado: str = Form(...),
+    motivo: str = Form(""),
+    next_url: str = Form("/calidad"),
+):
+    dest = safe_next_url(next_url, "/calidad")
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "calidad")
+            est = liberar_lote_directo(conn, lote_id, encargado, motivo)
+            security.log_audit(
+                conn, user, "calidad", "LIBERAR_DIRECTO", "lote", lote_id,
+                f"Liberación directa sin bloqueo QC por {encargado.strip()}" + (f": {motivo.strip()}" if motivo.strip() else ""),
+            )
+        return redir(dest, msg=f"Lote liberado ({est}) bajo autorización de {encargado.strip()}.")
+    except BusinessError as e:
+        return redir(dest, err=str(e))
 
 
 @router.post("/calidad/descartar/{lote_id}")

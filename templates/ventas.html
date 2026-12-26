@@ -7,11 +7,17 @@
     <a href="/ventas" class="btn btn-xs btn-primary text-white">2. 🧾 Ventas y Envases</a>
     <a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🖨️ Boletas y Plantilla</a>
   </div>
-  <a href="/productos" class="btn btn-xs btn-outline border-sky-300 text-sky-700">🏷️ Tarifas y Web →</a>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
+    <span class="pill pill-sky">Flota Bidones disp: {{ flota_bidon.disponible }}/{{ flota_bidon.total }}</span>
+    <button type="button" onclick="openModal('modal-cli-rapido-venta')" class="btn btn-xs btn-outline border-slate-300">+ Cliente rápido</button>
+    <button type="button" onclick="abrirNuevaVenta()" class="btn btn-xs btn-success text-white">+ Nueva Venta</button>
+    <a href="/productos" class="btn btn-xs btn-outline border-sky-300 text-sky-700">🏷️ Tarifas y Web →</a>
+  </div>
 </nav>
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+<!-- Modal Emitir / Editar Venta -->
+<dialog id="modal-venta-form" class="modal">
+  <div class="modal-box bg-white max-w-4xl space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 class="text-sm font-bold text-slate-900">
@@ -20,8 +26,8 @@
         <p class="text-xs text-slate-500">Solo permite seleccionar lotes con estado <strong class="text-emerald-700">LIBERADO</strong> en Calidad.</p>
       </div>
       <div class="flex items-center gap-2">
-        <span class="pill pill-sky">Flota Bidones disp: {{ flota_bidon.disponible }}/{{ flota_bidon.total }}</span>
-        <button id="v-cancel-edit" type="button" onclick="cancelarEdicionVenta()" class="hidden btn btn-xs btn-ghost">Cancelar edición</button>
+        <button id="v-cancel-edit" type="button" onclick="cancelarEdicionVenta()" class="hidden btn btn-xs btn-ghost">Limpiar edición</button>
+        <button type="button" onclick="closeModal('modal-venta-form')" class="btn btn-ghost btn-xs">✕</button>
       </div>
     </div>
 
@@ -93,48 +99,43 @@
         <div>Total: <strong id="v-total" class="text-lg text-emerald-700 tabular-nums">S/ 0.00</strong></div>
         <span id="v-bonos-banner" class="hidden pill pill-amber"></span>
       </div>
-      <button type="button" id="v-submit-btn" onclick="registrarVentaUI()" class="btn btn-success btn-sm text-white">Registrar Comprobante</button>
+      <div class="flex gap-2">
+        <button type="button" onclick="closeModal('modal-venta-form')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="button" id="v-submit-btn" onclick="registrarVentaUI()" class="btn btn-success btn-sm text-white">Registrar Comprobante</button>
+      </div>
     </div>
     <div id="v-error" class="hidden alert alert-error text-xs py-2 bg-red-50 border border-red-200 text-red-800"></div>
-  </section>
-
-  <div class="space-y-4">
-    <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-      <h3 class="text-xs font-bold text-sky-700 mb-2">Tarifario Escalonado Vigente (inc. IGV)</h3>
-      <div class="space-y-1 text-[11px]">
-        {% for t in tarifas %}
-        <div class="flex justify-between border-b border-slate-100 py-1">
-          <span>{{ (PRODUCTOS[t.producto].nombre if t.producto in PRODUCTOS else t.producto)[:24] }} ({{ t.min_qty }}–{{ t.max_qty or '∞' }})</span>
-          <strong class="text-emerald-700">S/ {{ "%.2f"|format(t.precio) }}</strong>
-        </div>
-        {% endfor %}
-      </div>
-    </section>
-
-    <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2">
-      <div class="flex items-center justify-between">
-        <h3 class="text-xs font-bold text-slate-900">Registro Rápido de Cliente</h3>
-        <a href="/clientes" class="text-[11px] text-sky-600 hover:underline">Abrir CRM →</a>
-      </div>
-      <form method="post" action="/clientes/guardar" class="space-y-2 text-xs">
-        <input type="hidden" name="next_url" value="/ventas" />
-        <input type="text" name="nombre" placeholder="Razón Social / Nombre" required class="input input-bordered input-xs w-full bg-white" />
-        <div class="grid grid-cols-3 gap-2">
-          <select name="doc_tipo" class="select select-bordered select-xs bg-white"><option value="1">DNI</option><option value="6">RUC</option><option value="0">Sin doc</option></select>
-          <input type="text" name="doc_num" placeholder="N° RUC/DNI" class="col-span-2 input input-bordered input-xs bg-white" />
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <input type="text" name="telefono" placeholder="WhatsApp" class="input input-bordered input-xs bg-white" />
-          <select name="zona" data-catalogo="ZONA" class="select select-bordered select-xs bg-white">{% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select>
-        </div>
-        <input type="text" name="direccion" placeholder="Dirección exacta" class="input input-bordered input-xs w-full bg-white" />
-        <input type="url" name="maps_url" placeholder="Link Google Maps (opc.)" class="input input-bordered input-xs w-full bg-white" />
-        <input type="text" name="comentario" placeholder="Comentario opcional" class="input input-bordered input-xs w-full bg-white" />
-        <button type="submit" class="btn btn-primary btn-xs w-full text-white">Guardar Cliente</button>
-      </form>
-    </section>
   </div>
-</div>
+</dialog>
+
+<!-- Modal Registro Rápido de Cliente -->
+<dialog id="modal-cli-rapido-venta" class="modal">
+  <div class="modal-box bg-white max-w-md space-y-3">
+    <div class="flex items-center justify-between">
+      <h3 class="text-sm font-bold text-slate-900">Registro Rápido de Cliente</h3>
+      <button type="button" onclick="closeModal('modal-cli-rapido-venta')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/clientes/guardar" class="space-y-2.5 text-xs">
+      <input type="hidden" name="next_url" value="/ventas" />
+      <input type="text" name="nombre" placeholder="Razón Social / Nombre" required class="input input-bordered input-sm w-full bg-white" />
+      <div class="grid grid-cols-3 gap-2">
+        <select name="doc_tipo" class="select select-bordered input-sm bg-white"><option value="1">DNI</option><option value="6">RUC</option><option value="0">Sin doc</option></select>
+        <input type="text" name="doc_num" placeholder="N° RUC/DNI" class="col-span-2 input input-bordered input-sm bg-white" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="text" name="telefono" placeholder="WhatsApp" class="input input-bordered input-sm bg-white" />
+        <select name="zona" data-catalogo="ZONA" class="select select-bordered input-sm bg-white">{% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select>
+      </div>
+      <input type="text" name="direccion" placeholder="Dirección exacta" class="input input-bordered input-sm w-full bg-white" />
+      <input type="url" name="maps_url" placeholder="Link Google Maps (opc.)" class="input input-bordered input-sm w-full bg-white" />
+      <input type="text" name="comentario" placeholder="Comentario opcional" class="input input-bordered input-sm w-full bg-white" />
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-cli-rapido-venta')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Cliente</button>
+      </div>
+    </form>
+  </div>
+</dialog>
 
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
   <div class="flex flex-wrap items-center justify-between gap-2">
@@ -427,6 +428,11 @@ async function cotizarVentaUI() {
   }
 }
 
+function abrirNuevaVenta() {
+  cancelarEdicionVenta();
+  openModal('modal-venta-form');
+}
+
 function editarVenta(v) {
   EDIT_VENTA_ID = v.id;
   document.getElementById('v-form-title').textContent = `Editando Comprobante ${v.comprobante}`;
@@ -443,7 +449,7 @@ function editarVenta(v) {
   document.getElementById('v-ddev').value = v.dispensadores_devueltos || 0;
   document.getElementById('venta-lineas').innerHTML = '';
   (v.items || []).forEach(it => agregarLineaVenta(it.producto, it.cantidad, it.lote_linea_id, it.precio_unit, it.lote || '', it.cantidad));
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  openModal('modal-venta-form');
 }
 
 function cancelarEdicionVenta() {

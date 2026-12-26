@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import prediction_engine
 from database import cfg_float, get_config, rows
 from models import (
-    BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
+    BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, ENCARGADOS_CALIDAD, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
     LIMITE_BOLETAS_RUS_UIT, LIMITES_MICRO, LIMITES_VMA, MEDIOS_BANCARIZADOS, MEDIOS_PAGO_VENTA,
     PARAMETROS_QC, PRODUCTOS, PRODUCTOS_HIELO, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
     TIPOS_DOC_COMPRA, TIPOS_MOV_HIELO, UMBRAL_BANCARIZACION_PEN, UMBRAL_BANCARIZACION_USD, UMBRAL_BOLETA_DNI,
@@ -914,19 +914,39 @@ def _aplicar_lote_bom(conn, lote_id: int, codigo: str, data: LoteIn, horas: floa
     conn.execute("UPDATE activos SET horas_operacion = horas_operacion + ? WHERE en_linea=1", (horas,))
 
 
+def _validar_encargado_calidad(encargado: str) -> str:
+    enc = (encargado or "").strip()
+    if enc not in ENCARGADOS_CALIDAD:
+        raise BusinessError(
+            "Debe seleccionar un encargado autorizado: " + " o ".join(ENCARGADOS_CALIDAD) + "."
+        )
+    return enc
+
+
 def crear_lote(conn, data: LoteIn) -> int:
     cfg = get_config(conn)
     f, horas, lineas, litros_env = _validar_lote_datos(conn, cfg, data)
     codigo = siguiente_codigo_lote(conn, data.fecha)
     venc = (f + timedelta(days=int(cfg_float(cfg, "vida_util_dias") or 180))).isoformat()
     merma_total = sum(l.merma for l in lineas)
+    estado_ini = "EN_ANALISIS"
+    lib_sin_qc = 0
+    encargado = ""
+    lib_manual = None
+    if data.omitir_bloqueo_calidad:
+        encargado = _validar_encargado_calidad(data.encargado_liberacion)
+        estado_ini = "LIBERADO"
+        lib_sin_qc = 1
+        lib_manual = f"{date.today().isoformat()} · {encargado}: Liberación directa sin bloqueo por calidad"
     cur = conn.execute(
         "INSERT INTO lotes(codigo,fecha,hora_inicio,hora_fin,horas,turno,operador,registro_sanitario,"
-        "fecha_vencimiento,agua_cruda_l,permeado_l,rechazo_l,litros_envasados,envases_merma,estado,observaciones) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'EN_ANALISIS', ?)",
+        "fecha_vencimiento,agua_cruda_l,permeado_l,rechazo_l,litros_envasados,envases_merma,estado,"
+        "liberacion_manual,liberado_sin_qc,encargado_liberacion,observaciones) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (codigo, data.fecha, data.hora_inicio, data.hora_fin, horas, data.turno, data.operador,
          data.registro_sanitario or cfg.get("registro_sanitario"), venc, data.agua_cruda_l, data.permeado_l,
-         r2(data.agua_cruda_l - data.permeado_l), litros_env, merma_total, data.observaciones))
+         r2(data.agua_cruda_l - data.permeado_l), litros_env, merma_total, estado_ini,
+         lib_manual, lib_sin_qc, encargado, data.observaciones))
     lote_id = cur.lastrowid
     _aplicar_lote_bom(conn, lote_id, codigo, data, horas, lineas)
     return lote_id
@@ -940,6 +960,19 @@ def actualizar_lote(conn, lote_id: int, data: LoteIn) -> None:
     if vendido:
         raise BusinessError("El lote ya tiene ventas vinculadas: no se puede editar (trazabilidad).")
     cfg = get_config(conn)
+    if data.omitir_bloqueo_calidad:
+        enc = _validar_encargado_calidad(data.encargado_liberacion)
+        estado_upd = "LIBERADO"
+        motivo_upd = None
+        lib_sin_qc = 1
+        lib_manual = f"{date.today().isoformat()} · {enc}: Liberación directa sin bloqueo por calidad"
+    else:
+        enc = ""
+        estado_upd = "EN_ANALISIS"
+        motivo_upd = "Modificado: requiere revalidación de calidad"
+        lib_sin_qc = 0
+        lib_manual = None
+
     # Revertir consumo y horas previas antes de validar el nuevo BOM
     _revertir_movimientos(conn, "lote_id", lote_id)
     conn.execute("UPDATE activos SET horas_operacion = MAX(0, horas_operacion - ?) WHERE en_linea=1", (lote["horas"],))
@@ -952,13 +985,15 @@ def actualizar_lote(conn, lote_id: int, data: LoteIn) -> None:
     conn.execute(
         "UPDATE lotes SET fecha=?,hora_inicio=?,hora_fin=?,horas=?,turno=?,operador=?,registro_sanitario=?,"
         "fecha_vencimiento=?,agua_cruda_l=?,permeado_l=?,rechazo_l=?,litros_envasados=?,envases_merma=?,"
-        "estado='EN_ANALISIS', motivo_bloqueo='Modificado: requiere revalidación de calidad', liberacion_manual=NULL, "
+        "estado=?, motivo_bloqueo=?, liberacion_manual=?, liberado_sin_qc=?, encargado_liberacion=?, "
         "observaciones=? WHERE id=?",
         (data.fecha, data.hora_inicio, data.hora_fin, horas, data.turno, data.operador,
          data.registro_sanitario or cfg.get("registro_sanitario"), venc, data.agua_cruda_l, data.permeado_l,
-         r2(data.agua_cruda_l - data.permeado_l), litros_env, merma_total, data.observaciones, lote_id))
+         r2(data.agua_cruda_l - data.permeado_l), litros_env, merma_total,
+         estado_upd, motivo_upd, lib_manual, lib_sin_qc, enc, data.observaciones, lote_id))
     _aplicar_lote_bom(conn, lote_id, lote["codigo"], data, horas, lineas)
-    reevaluar_lote(conn, lote_id)
+    if not lib_sin_qc:
+        reevaluar_lote(conn, lote_id)
 
 
 def eliminar_lote(conn, lote_id: int) -> None:
@@ -1090,7 +1125,7 @@ def reevaluar_lote(conn, lote_id: int) -> str:
         estado = "CUARENTENA"
     elif (fallas_hist or micro_hist_fail) and not lote["liberacion_manual"]:
         estado, motivo = "CUARENTENA", "Reanálisis conforme: requiere liberación formal del Jefe de Calidad"
-    elif completos:
+    elif completos or int(lote["liberado_sin_qc"] or 0) == 1:
         estado, motivo = "LIBERADO", None
     else:
         faltan = [v["nombre"] for k, v in PUNTOS_MUESTREO.items() if k not in ultima]
@@ -1098,6 +1133,22 @@ def reevaluar_lote(conn, lote_id: int) -> str:
     conn.execute("UPDATE lotes SET estado=?, motivo_bloqueo=?, qc_primera=? WHERE id=?",
                  (estado, motivo, qc_primera, lote_id))
     return estado
+
+
+def liberar_lote_directo(conn, lote_id: int, encargado: str, motivo: str = "") -> str:
+    enc = _validar_encargado_calidad(encargado)
+    lote = conn.execute("SELECT * FROM lotes WHERE id=?", (lote_id,)).fetchone()
+    if not lote:
+        raise BusinessError("Lote no encontrado.")
+    if lote["estado"] == "DESCARTADO":
+        raise BusinessError("No se puede liberar un lote descartado.")
+    det = (motivo or "").strip() or "Liberación directa sin bloqueo por calidad"
+    conn.execute(
+        "UPDATE lotes SET estado='LIBERADO', motivo_bloqueo=NULL, liberado_sin_qc=1, "
+        "encargado_liberacion=?, liberacion_manual=? WHERE id=?",
+        (enc, f"{date.today().isoformat()} · {enc}: {det}", lote_id),
+    )
+    return "LIBERADO"
 
 
 def liberar_tras_reanalisis(conn, lote_id: int, responsable: str, justificacion: str) -> str:
@@ -3004,6 +3055,7 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
             "producible": bool(p.get("producible")),
             "disponible": bool(p.get("disponible_web", 1) if p.get("disponible_web") is not None else True),
             "min_cantidad": tramos[0]["min_cantidad"] if tramos else 1,
+            "max_cantidad": tramos[-1]["max_cantidad"] if tramos else None,
             "precio_base": precios[0] if precios else 0.0,
             "precio_desde": min(precios) if precios else 0.0,
             "tarifas": tramos,

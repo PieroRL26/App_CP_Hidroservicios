@@ -177,6 +177,8 @@ def post_config_empresa(
     vida_util_dias: str = Form("180"),
     uit: str = Form("5500"),
     auth_requerida: Optional[str] = Form(None),
+    bloqueo_calidad_activo: Optional[str] = Form(None),
+    bloqueo_calidad_present: Optional[str] = Form(None),
 ):
     if len(ruc.strip()) != 11 or not ruc.strip().isdigit():
         return redir("/configuracion", err="El RUC debe tener exactamente 11 dígitos numéricos.")
@@ -184,6 +186,7 @@ def post_config_empresa(
     if tel_digits and not (9 <= len(tel_digits) <= 15):
         return redir("/configuracion", err="El teléfono / WhatsApp debe tener entre 9 y 15 dígitos numéricos.")
     auth_val = "1" if security.is_production() else ("1" if auth_requerida else "0")
+    bloqueo_val = ("1" if bloqueo_calidad_activo else "0") if bloqueo_calidad_present else "1"
     updates = {
         "nombre_comercial": nombre_comercial.strip(),
         "razon_social": razon_social.strip(),
@@ -198,6 +201,7 @@ def post_config_empresa(
         "vida_util_dias": vida_util_dias.strip() or "180",
         "uit": uit.strip() or "5500",
         "auth_requerida": auth_val,
+        "bloqueo_calidad_activo": bloqueo_val,
     }
     with db_session() as conn:
         user = require_module(request, conn, "configuracion")

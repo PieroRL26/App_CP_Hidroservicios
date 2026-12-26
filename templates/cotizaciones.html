@@ -7,7 +7,10 @@
     <a href="/ventas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 🧾 Ventas y Envases</a>
     <a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🖨️ Boletas y Plantilla</a>
   </div>
-  <a href="/productos" class="btn btn-xs btn-outline border-sky-300 text-sky-700">🏷️ Tarifas y Web →</a>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
+    <button type="button" onclick="openModal('modal-cotizacion-form')" class="btn btn-xs btn-success text-white">+ Nueva Cotización</button>
+    <a href="/productos" class="btn btn-xs btn-outline border-sky-300 text-sky-700">🏷️ Tarifas y Web →</a>
+  </div>
 </nav>
 
 <!-- KPIs DE COTIZACIONES -->
@@ -34,13 +37,15 @@
   </div>
 </div>
 
-<!-- NUEVA COTIZACIÓN -->
-<section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+<!-- MODAL NUEVA COTIZACIÓN -->
+<dialog id="modal-cotizacion-form" class="modal">
+<div class="modal-box bg-white max-w-4xl space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
       <h2 class="text-sm font-bold text-slate-900">Nueva Cotización Comercial (Minorista y Mayorista)</h2>
       <p class="text-xs text-slate-500">No descuenta stock ni afecta SUNAT hasta convertirla en Venta (Boleta o Factura). Permite cliente registrado o prospecto nuevo.</p>
     </div>
+    <button type="button" onclick="closeModal('modal-cotizacion-form')" class="btn btn-ghost btn-xs">✕</button>
   </div>
 
   <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
@@ -186,10 +191,14 @@
       <div>IGV 18%: <strong id="cot-igv" class="text-sky-700 tabular-nums">S/ 0.00</strong></div>
       <div>Total: <strong id="cot-total" class="text-lg text-emerald-700 tabular-nums">S/ 0.00</strong></div>
     </div>
-    <button type="button" onclick="guardarCotizacion()" class="btn btn-primary btn-sm text-white">💾 Guardar Cotización</button>
+    <div class="flex gap-2">
+      <button type="button" onclick="closeModal('modal-cotizacion-form')" class="btn btn-ghost btn-sm">Cancelar</button>
+      <button type="button" onclick="guardarCotizacion()" class="btn btn-primary btn-sm text-white">💾 Guardar Cotización</button>
+    </div>
   </div>
   <div id="cot-err" class="hidden alert alert-error text-xs py-2 bg-red-50 border-red-200 text-red-800"></div>
-</section>
+</div>
+</dialog>
 
 <!-- LISTADO DE COTIZACIONES -->
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">

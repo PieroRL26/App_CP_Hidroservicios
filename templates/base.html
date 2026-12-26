@@ -32,35 +32,37 @@
         ("Resumen", [
           ("dashboard", "/", "📊", "Dashboard KPIs", "dashboard", ""),
         ]),
-        ("Comercial (Empresa)", [
+        ("Negocio Hielo (Indep.)", [
+          ("hielo", "/hielo", "🧊", "Hielo 1.5 y 3 kg", "hielo", "Indep."),
+        ]),
+        ("Ventas y Catálogo", [
           ("ventas", "/ventas", "🧾", "Ventas y Envases", "ventas", ""),
           ("cotizaciones", "/cotizaciones", "📋", "Cotizaciones", "cotizaciones", ""),
           ("comprobantes", "/comprobantes", "🖨️", "Boletas y Plantilla", "comprobantes", ""),
           ("productos", "/productos", "🏷️", "Productos y Tarifas", "productos", ""),
+        ]),
+        ("Clientes y Reparto", [
           ("clientes", "/clientes", "👥", "Clientes CRM", "clientes", ""),
           ("radar", "/radar-reposicion", "📡", "Radar 2.0", "radar", ""),
           ("logistica", "/logistica", "🚚", "Hoja de Ruta", "logistica", ""),
           ("whatsapp", "/crm-whatsapp", "💬", "WhatsApp Booster", "whatsapp", ""),
         ]),
-        ("Negocio Hielo (Indep.)", [
-          ("hielo", "/hielo", "🧊", "Hielo 1.5 y 3 kg", "hielo", "Indep."),
-        ]),
-        ("Operaciones y Planta", [
+        ("Operaciones Planta", [
           ("produccion", "/produccion", "🏭", "Producción y Lotes", "produccion", ""),
           ("inventario", "/inventario", "📦", "Inventario Insumos", "inventario", ""),
           ("calidad", "/calidad", "🧪", "Calidad e Inocuidad", "calidad", ""),
           ("activos", "/activos", "⚙️", "Equipos y Mant.", "activos", ""),
         ]),
-        ("Finanzas (Empresa)", [
+        ("Finanzas y SUNAT", [
           ("compras", "/compras", "💳", "Compras y Capital", "compras", ""),
           ("flujo_caja", "/flujo-caja", "💵", "Flujo de Caja y P&L", "finanzas", ""),
-          ("finanzas", "/finanzas", "🏦", "Préstamos, Personal y Docs", "finanzas", ""),
           ("rentabilidad", "/rentabilidad", "📈", "Rentabilidad y Costos", "finanzas", ""),
+          ("finanzas", "/finanzas", "🏦", "Préstamos, Personal y Docs", "finanzas", ""),
           ("tributario", "/tributario", "🏛️", "Tributación SUNAT", "tributario", ""),
         ]),
-        ("Sistema y BD", [
-          ("backups", "/backups", "💾", "Gestor Backups BD", "backups", ""),
+        ("Sistema", [
           ("configuracion", "/configuracion", "🛡️", "Config, Roles y Auditoría", "configuracion", ""),
+          ("backups", "/backups", "💾", "Gestor Backups BD", "backups", ""),
         ]),
       ] %}
       {% for grupo_nom, links in grupos %}
@@ -71,7 +73,7 @@
           {% endif %}
         {% endfor %}
         {% if visible_links %}
-        <details open class="group">
+        <details open data-sidebar-group="{{ grupo_nom }}" class="group">
           <summary class="cursor-pointer list-none flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-slate-400/80 hover:text-slate-200 transition-colors">
             <span>{{ grupo_nom }}</span>
             <span class="text-[9px] transition-transform group-open:rotate-180 opacity-70">▾</span>

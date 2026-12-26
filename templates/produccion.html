@@ -1,7 +1,22 @@
 {% extends "base.html" %}
 {% block content %}
 
-<!-- Stock Producto Terminado -->
+<!-- Stock Producto Terminado + Botón Nuevo Lote -->
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <div class="text-xs text-slate-500">
+    Capacidad nominal: <strong class="text-slate-700">{{ cfg.capacidad_lph }} LPH</strong> ·
+    RS: <strong class="text-slate-700">{{ cfg.registro_sanitario }}</strong> ·
+    Bloqueo QC por defecto:
+    <span class="pill {{ 'pill-green' if cfg.bloqueo_calidad_activo != '0' else 'pill-amber' }}">
+      {{ 'Activo' if cfg.bloqueo_calidad_activo != '0' else 'Opcional (con encargado)' }}
+    </span>
+  </div>
+  <div class="flex flex-wrap items-center gap-2 no-print">
+    <a href="/inventario" class="btn btn-ghost btn-sm border border-slate-200 bg-white text-sky-700">Ver stock insumos BOM →</a>
+    <button type="button" onclick="openModal('modal-nuevo-lote')" class="btn btn-primary btn-sm text-white">+ Nuevo Lote Producción</button>
+  </div>
+</div>
+
 <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
   {% for cod in ['AGUA10', 'BID20C', 'BID20R'] %}
   {% set st = stock_pt[cod] %}
@@ -18,75 +33,12 @@
   {% endfor %}
 </div>
 
-<!-- Formulario Nuevo Lote -->
-<section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
-  <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-    <div>
-      <h2 class="text-sm font-bold text-slate-900">Registrar Orden / Lote de Producción ({{ cfg.capacidad_lph }} LPH)</h2>
-      <p class="text-xs text-slate-500">Código automático: <strong class="text-sky-700">{{ next_code }}</strong> · RS: {{ cfg.registro_sanitario }} · Vencimiento +{{ cfg.vida_util_dias }} días</p>
-    </div>
-    <a href="/inventario" class="btn btn-ghost btn-xs text-sky-700">Ver stock insumos BOM →</a>
-  </div>
-
-  <form method="post" action="/produccion/lotes" class="space-y-4 text-xs">
-    <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
-      <div><label class="block text-slate-500 mb-1">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
-      <div><label class="block text-slate-500 mb-1">Hora Inicio</label><input type="time" name="hora_inicio" value="08:00" required class="input input-bordered input-sm w-full bg-white" /></div>
-      <div><label class="block text-slate-500 mb-1">Hora Fin</label><input type="time" name="hora_fin" value="12:00" required class="input input-bordered input-sm w-full bg-white" /></div>
-      <div><label class="block text-slate-500 mb-1">Turno</label><select name="turno" data-catalogo="TURNO" data-catalogo-label="Turnos" class="select select-bordered select-sm w-full bg-white">{% for t in TURNOS %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></div>
-      <div><label class="block text-slate-500 mb-1">Operador</label><input type="text" name="operador" value="Carlos Mendoza" required class="input input-bordered input-sm w-full bg-white" /></div>
-      <div><label class="block text-slate-500 mb-1">Agua Cruda (L)</label><input type="number" step="0.1" name="agua_cruda_l" value="1800" required class="input input-bordered input-sm w-full bg-white" /></div>
-      <div><label class="block text-slate-500 mb-1">Permeado OI (L)</label><input type="number" step="0.1" name="permeado_l" value="1150" required class="input input-bordered input-sm w-full bg-white" /></div>
-    </div>
-
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
-      <div class="space-y-1.5">
-        <div class="font-bold text-sky-700">1. Botella Agua 10L</div>
-        <div class="grid grid-cols-2 gap-2">
-          <div><label class="text-[11px] text-slate-500">Cant. Buena</label><input type="number" min="0" name="qty_agua10" value="20" class="input input-bordered input-xs w-full bg-white" /></div>
-          <div><label class="text-[11px] text-slate-500">Merma</label><input type="number" min="0" name="merma_agua10" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
-        </div>
-      </div>
-      <div class="space-y-1.5">
-        <div class="font-bold text-emerald-700">2. Bidón 20L Completo (Nuevo)</div>
-        <div class="grid grid-cols-2 gap-2">
-          <div><label class="text-[11px] text-slate-500">Cant. Buena</label><input type="number" min="0" name="qty_bid20c" value="10" class="input input-bordered input-xs w-full bg-white" /></div>
-          <div><label class="text-[11px] text-slate-500">Merma</label><input type="number" min="0" name="merma_bid20c" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
-        </div>
-      </div>
-      <div class="space-y-1.5">
-        <div class="font-bold text-amber-700">3. Bidón 20L Solo Recarga</div>
-        <div class="grid grid-cols-2 gap-2">
-          <div><label class="text-[11px] text-slate-500">Cant. Buena</label><input type="number" min="0" name="qty_bid20r" value="25" class="input input-bordered input-xs w-full bg-white" /></div>
-          <div><label class="text-[11px] text-slate-500">Merma</label><input type="number" min="0" name="merma_bid20r" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
-      <div class="font-bold text-amber-800">🧼 Ciclo de Lavado y Sanitización (obligatorio si Bidón 20L Recarga &gt; 0)</div>
-      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-        <div><label class="text-[11px] text-slate-600">Recibidos</label><input type="number" min="0" name="lav_recibidos" value="25" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-600">Aptos</label><input type="number" min="0" name="lav_aptos" value="25" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-600">Rech. Contam.</label><input type="number" min="0" name="lav_contaminados" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-600">Rech. Deform.</label><input type="number" min="0" name="lav_deformados" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-600">Deterg. (L)</label><input type="number" step="0.1" min="0" name="lav_detergente" value="1.2" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-600">Sanit. (L)</label><input type="number" step="0.1" min="0" name="lav_sanitizante" value="1.0" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-600">Conc. (ppm)</label><input type="number" step="1" name="lav_ppm" value="150" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-600">Contacto (min)</label><input type="number" step="1" name="lav_min" value="5" class="input input-bordered input-xs w-full bg-white" /></div>
-      </div>
-    </div>
-
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <input type="text" name="observaciones" placeholder="Observaciones del lote..." class="input input-bordered input-sm flex-1 min-w-[220px] bg-white" />
-      <button type="submit" class="btn btn-primary btn-sm text-white">Registrar Lote y Descontar BOM</button>
-    </div>
-  </form>
-</section>
-
 <!-- Tabla de Lotes -->
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-  <h3 class="text-sm font-bold text-slate-900 mb-3">Historial de Lotes, Balance Hídrico y Rotulado</h3>
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+    <h3 class="text-sm font-bold text-slate-900">Historial de Lotes, Balance Hídrico y Rotulado</h3>
+    <input id="buscar-lotes" type="search" oninput="filtrarTabla('buscar-lotes', 'tbody-lotes')" placeholder="Filtrar lote, operador o estado..." class="input input-bordered input-xs w-full sm:w-64 bg-white no-print" />
+  </div>
   <table class="table table-xs w-full">
     <thead>
       <tr class="text-slate-500">
@@ -94,7 +46,7 @@
         <th>Balance Hídrico (L)</th><th>Costo Mat.</th><th>Estado Sanitario</th><th>Acciones</th>
       </tr>
     </thead>
-    <tbody>
+    <tbody id="tbody-lotes">
       {% for l in lotes %}
       <tr class="hover">
         <td class="font-bold text-sky-700">{{ l.codigo }}</td>
@@ -114,12 +66,19 @@
         </td>
         <td class="tabular-nums">S/ {{ "%.2f"|format(l.costo_materiales) }}</td>
         <td>
-          {% if l.estado == 'LIBERADO' %}<span class="pill pill-green">✅ LIBERADO</span>
+          {% if l.estado == 'LIBERADO' %}
+            <span class="pill pill-green">✅ LIBERADO</span>
+            {% if l.liberado_sin_qc and l.encargado_liberacion %}
+            <div class="text-[10px] text-amber-700 font-semibold mt-0.5">Sin bloqueo QC · {{ l.encargado_liberacion }}</div>
+            {% endif %}
           {% elif l.estado == 'CUARENTENA' %}<span class="pill pill-red">🔴 CUARENTENA</span>
           {% elif l.estado == 'DESCARTADO' %}<span class="pill pill-slate">DESCARTADO</span>
           {% else %}<span class="pill pill-amber">⏳ EN ANÁLISIS</span>{% endif %}
         </td>
         <td class="space-x-1 whitespace-nowrap">
+          {% if l.estado in ('EN_ANALISIS', 'CUARENTENA') %}
+          <button type="button" onclick="abrirLiberarDirecto({{ l.id }}, '{{ l.codigo }}')" class="btn btn-xs btn-success text-white" title="Liberar sin bloqueo QC indicando encargado">🔓 Liberar</button>
+          {% endif %}
           <a href="/lote/{{ l.id }}/rotulo" target="_blank" class="btn btn-xs btn-outline">🏷️ Rótulo</a>
           <button type="button" onclick='abrirEditarLote({{ l|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
           <form method="post" action="/produccion/lotes/{{ l.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar lote y revertir inventario?')">
@@ -132,10 +91,130 @@
   </table>
 </section>
 
+<!-- Modal Nuevo Lote -->
+<dialog id="modal-nuevo-lote" class="modal">
+  <div class="modal-box max-w-4xl bg-white">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div>
+        <h2 class="text-sm font-bold text-slate-900">Registrar Orden / Lote de Producción ({{ cfg.capacidad_lph }} LPH)</h2>
+        <p class="text-xs text-slate-500">Código automático: <strong class="text-sky-700">{{ next_code }}</strong> · RS: {{ cfg.registro_sanitario }} · Vencimiento +{{ cfg.vida_util_dias }} días</p>
+      </div>
+      <button type="button" onclick="closeModal('modal-nuevo-lote')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+
+    <form method="post" action="/produccion/lotes" class="space-y-3.5 text-xs">
+      <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2.5">
+        <div><label class="block text-slate-500 mb-1">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="block text-slate-500 mb-1">Hora Inicio</label><input type="time" name="hora_inicio" value="08:00" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="block text-slate-500 mb-1">Hora Fin</label><input type="time" name="hora_fin" value="12:00" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="block text-slate-500 mb-1">Turno</label><select name="turno" data-catalogo="TURNO" data-catalogo-label="Turnos" class="select select-bordered select-sm w-full bg-white">{% for t in TURNOS %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></div>
+        <div><label class="block text-slate-500 mb-1">Operador</label><input type="text" name="operador" value="Carlos Mendoza" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="block text-slate-500 mb-1">Agua Cruda (L)</label><input type="number" step="0.1" name="agua_cruda_l" value="1800" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="block text-slate-500 mb-1">Permeado OI (L)</label><input type="number" step="0.1" name="permeado_l" value="1150" required class="input input-bordered input-sm w-full bg-white" /></div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+        <div class="space-y-1.5">
+          <div class="font-bold text-sky-700">1. Botella Agua 10L</div>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="text-[11px] text-slate-500">Cant. Buena</label><input type="number" min="0" name="qty_agua10" value="20" class="input input-bordered input-xs w-full bg-white" /></div>
+            <div><label class="text-[11px] text-slate-500">Merma</label><input type="number" min="0" name="merma_agua10" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <div class="font-bold text-emerald-700">2. Bidón 20L Completo (Nuevo)</div>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="text-[11px] text-slate-500">Cant. Buena</label><input type="number" min="0" name="qty_bid20c" value="10" class="input input-bordered input-xs w-full bg-white" /></div>
+            <div><label class="text-[11px] text-slate-500">Merma</label><input type="number" min="0" name="merma_bid20c" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <div class="font-bold text-amber-700">3. Bidón 20L Solo Recarga</div>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="text-[11px] text-slate-500">Cant. Buena</label><input type="number" min="0" name="qty_bid20r" value="25" class="input input-bordered input-xs w-full bg-white" /></div>
+            <div><label class="text-[11px] text-slate-500">Merma</label><input type="number" min="0" name="merma_bid20r" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+        <div class="font-bold text-amber-800">🧼 Ciclo de Lavado y Sanitización (obligatorio si Bidón 20L Recarga &gt; 0)</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+          <div><label class="text-[11px] text-slate-600">Recibidos</label><input type="number" min="0" name="lav_recibidos" value="25" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="text-[11px] text-slate-600">Aptos</label><input type="number" min="0" name="lav_aptos" value="25" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="text-[11px] text-slate-600">Rech. Contam.</label><input type="number" min="0" name="lav_contaminados" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="text-[11px] text-slate-600">Rech. Deform.</label><input type="number" min="0" name="lav_deformados" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="text-[11px] text-slate-600">Deterg. (L)</label><input type="number" step="0.1" min="0" name="lav_detergente" value="1.2" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="text-[11px] text-slate-600">Sanit. (L)</label><input type="number" step="0.1" min="0" name="lav_sanitizante" value="1.0" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="text-[11px] text-slate-600">Conc. (ppm)</label><input type="number" step="1" name="lav_ppm" value="150" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="text-[11px] text-slate-600">Contacto (min)</label><input type="number" step="1" name="lav_min" value="5" class="input input-bordered input-xs w-full bg-white" /></div>
+        </div>
+      </div>
+
+      <!-- Bloqueo de Calidad Opcional con Encargado Obligatorio -->
+      <div class="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-2">
+        <label class="flex items-center gap-2 cursor-pointer font-semibold text-sky-950">
+          <input type="checkbox" id="nl-omitir-qc" name="omitir_bloqueo_calidad" value="1" {{ 'checked' if cfg.bloqueo_calidad_activo == '0' else '' }} onchange="toggleEncargadoNuevoLote()" class="checkbox checkbox-xs checkbox-warning" />
+          <span>Omitir bloqueo por calidad y liberar lote directamente para venta (opcional)</span>
+        </label>
+        <div id="nl-encargado-wrap" class="{{ '' if cfg.bloqueo_calidad_activo == '0' else 'hidden' }} flex flex-wrap items-center gap-2">
+          <label class="text-[11px] font-semibold text-slate-700">Encargado que autoriza (*):</label>
+          <select id="nl-encargado" name="encargado_liberacion" class="select select-bordered select-xs bg-white min-w-[260px]" {{ 'required' if cfg.bloqueo_calidad_activo == '0' else '' }}>
+            <option value="">— Seleccionar encargado autorizado —</option>
+            {% for enc in ENCARGADOS_CALIDAD %}
+            <option value="{{ enc }}">{{ enc }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <input type="text" name="observaciones" placeholder="Observaciones del lote..." class="input input-bordered input-sm w-full bg-white" />
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-nuevo-lote')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Registrar Lote y Descontar BOM</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal Liberar Directo sin Bloqueo QC -->
+<dialog id="modal-liberar-directo" class="modal">
+  <div class="modal-box max-w-md bg-white">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-sm text-slate-900">🔓 Liberar Lote <span id="ld-cod" class="text-sky-700"></span></h3>
+      <button type="button" onclick="closeModal('modal-liberar-directo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form id="ld-form" method="post" class="space-y-3 text-xs">
+      <input type="hidden" name="next_url" value="/produccion" />
+      <p class="text-slate-600">Al omitir el bloqueo automático de calidad, debes registrar el encargado autorizado que aprueba la venta del lote.</p>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Encargado autorizado *</label>
+        <select name="encargado" required class="select select-bordered select-sm w-full bg-white">
+          <option value="">— Seleccionar encargado —</option>
+          {% for enc in ENCARGADOS_CALIDAD %}
+          <option value="{{ enc }}">{{ enc }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Motivo / Nota (opcional)</label>
+        <input type="text" name="motivo" placeholder="Ej. Verificación visual y control en planta" class="input input-bordered input-sm w-full bg-white" />
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-liberar-directo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-success btn-sm text-white">Confirmar Liberación</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 <!-- Modal Editar Lote -->
 <dialog id="modal-edit-lote" class="modal">
   <div class="modal-box max-w-2xl bg-white">
-    <h3 class="font-bold text-sm text-slate-900 mb-3">Editar Lote <span id="el-cod" class="text-sky-700"></span></h3>
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-sm text-slate-900">Editar Lote <span id="el-cod" class="text-sky-700"></span></h3>
+      <button type="button" onclick="closeModal('modal-edit-lote')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
     <form id="el-form" method="post" class="space-y-3 text-xs">
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <div><label class="text-slate-500">Fecha</label><input type="date" name="fecha" id="el-fecha" required class="input input-bordered input-xs w-full bg-white" /></div>
@@ -160,6 +239,18 @@
         <div><label>Deterg. L</label><input type="number" step="0.1" name="lav_detergente" id="el-ldet" class="input input-bordered input-xs w-full bg-white" /></div>
         <div><label>Sanit. L</label><input type="number" step="0.1" name="lav_sanitizante" id="el-lsan" class="input input-bordered input-xs w-full bg-white" /></div>
       </div>
+      <div class="bg-sky-50 border border-sky-200 rounded-lg p-2.5 space-y-1.5">
+        <label class="flex items-center gap-2 cursor-pointer font-semibold text-sky-950">
+          <input type="checkbox" id="el-omitir-qc" name="omitir_bloqueo_calidad" value="1" onchange="toggleEncargadoEditLote()" class="checkbox checkbox-xs checkbox-warning" />
+          <span>Liberar sin bloqueo por calidad (requiere encargado)</span>
+        </label>
+        <div id="el-encargado-wrap" class="hidden">
+          <select id="el-encargado" name="encargado_liberacion" class="select select-bordered select-xs bg-white w-full">
+            <option value="">— Seleccionar encargado autorizado —</option>
+            {% for enc in ENCARGADOS_CALIDAD %}<option value="{{ enc }}">{{ enc }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
       <input type="text" name="observaciones" id="el-obs" placeholder="Observaciones" class="input input-bordered input-xs w-full bg-white" />
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-edit-lote')" class="btn btn-ghost btn-sm">Cancelar</button>
@@ -172,6 +263,21 @@
 
 {% block scripts %}
 <script>
+function toggleEncargadoNuevoLote() {
+  const chk = document.getElementById('nl-omitir-qc').checked;
+  document.getElementById('nl-encargado-wrap').classList.toggle('hidden', !chk);
+  document.getElementById('nl-encargado').required = chk;
+}
+function toggleEncargadoEditLote() {
+  const chk = document.getElementById('el-omitir-qc').checked;
+  document.getElementById('el-encargado-wrap').classList.toggle('hidden', !chk);
+  document.getElementById('el-encargado').required = chk;
+}
+function abrirLiberarDirecto(id, codigo) {
+  document.getElementById('ld-cod').textContent = codigo;
+  document.getElementById('ld-form').action = `/calidad/liberar-directo/${id}`;
+  openModal('modal-liberar-directo');
+}
 function abrirEditarLote(l) {
   document.getElementById('el-cod').textContent = l.codigo;
   document.getElementById('el-form').action = `/produccion/lotes/${l.id}/editar`;
@@ -197,6 +303,10 @@ function abrirEditarLote(l) {
   document.getElementById('el-ldef').value = lv.rechazados_deformados || 0;
   document.getElementById('el-ldet').value = lv.detergente_l || 0;
   document.getElementById('el-lsan').value = lv.sanitizante_l || 0;
+  const sinQc = Boolean(l.liberado_sin_qc);
+  document.getElementById('el-omitir-qc').checked = sinQc;
+  document.getElementById('el-encargado').value = l.encargado_liberacion || '';
+  toggleEncargadoEditLote();
   openModal('modal-edit-lote');
 }
 </script>

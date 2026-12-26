@@ -1,6 +1,15 @@
 {% extends "base.html" %}
 {% block content %}
 
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <span class="text-xs text-slate-500">Gestión de equipos, planes preventivos y registros de mantenimiento.</span>
+  <div class="flex flex-wrap gap-2 no-print">
+    <button type="button" onclick="openModal('modal-nuevo-activo')" class="btn btn-primary btn-xs text-white">+ Nuevo Activo</button>
+    <button type="button" onclick="openModal('modal-nuevo-plan')" class="btn btn-warning btn-xs">+ Nuevo Plan Preventivo</button>
+    <button type="button" onclick="openModal('modal-nuevo-mant')" class="btn btn-success btn-xs text-white">+ Registrar Mantenimiento</button>
+  </div>
+</div>
+
 <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
   <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
     <div class="text-[11px] text-slate-500">Inversión Bruta (inc. IGV)</div>
@@ -75,74 +84,97 @@
   </table>
 </section>
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <h3 class="text-sm font-bold text-sky-700">Registrar Nuevo Activo Fijo</h3>
-    <form method="post" action="/activos/nuevo" class="space-y-2 text-xs">
-      <input type="text" name="nombre" placeholder="Nombre del activo / mejora" required class="input input-bordered input-xs w-full bg-white" />
-      <select name="categoria" class="select select-bordered select-xs w-full bg-white">
+<!-- Modales de Registro: Activo, Plan y Mantenimiento -->
+<dialog id="modal-nuevo-activo" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="text-sm font-bold text-sky-700">Registrar Nuevo Activo Fijo</h3>
+      <button type="button" onclick="closeModal('modal-nuevo-activo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/activos/nuevo" class="space-y-2.5 text-xs">
+      <input type="text" name="nombre" placeholder="Nombre del activo / mejora" required class="input input-bordered input-sm w-full bg-white" />
+      <select name="categoria" class="select select-bordered input-sm w-full bg-white">
         {% for k, v in CATEGORIAS_ACTIVO.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}
       </select>
       <div class="grid grid-cols-2 gap-2">
-        <input type="date" name="fecha_adquisicion" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
-        <input type="number" name="cantidad" value="1" min="1" class="input input-bordered input-xs bg-white" />
+        <input type="date" name="fecha_adquisicion" value="{{ hoy }}" required class="input input-bordered input-sm bg-white" />
+        <input type="number" name="cantidad" value="1" min="1" class="input input-bordered input-sm bg-white" />
       </div>
       <div class="grid grid-cols-2 gap-2">
-        <input type="number" step="0.01" name="valor_total" placeholder="Importe S/" required class="input input-bordered input-xs bg-white" />
-        <input type="number" step="0.1" name="tasa_depr" placeholder="% Depr. (10)" class="input input-bordered input-xs bg-white" />
+        <input type="number" step="0.01" name="valor_total" placeholder="Importe S/" required class="input input-bordered input-sm bg-white" />
+        <input type="number" step="0.1" name="tasa_depr" placeholder="% Depr. (10)" class="input input-bordered input-sm bg-white" />
       </div>
       <div class="flex gap-4">
         <label class="flex items-center gap-1.5"><input type="checkbox" name="con_igv" checked class="checkbox checkbox-xs" /> Incluye IGV</label>
         <label class="flex items-center gap-1.5"><input type="checkbox" name="en_linea" class="checkbox checkbox-xs" /> En línea prod.</label>
       </div>
-      <button type="submit" class="btn btn-primary btn-sm w-full text-white">Guardar Activo</button>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-nuevo-activo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Activo</button>
+      </div>
     </form>
-  </section>
+  </div>
+</dialog>
 
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <h3 class="text-sm font-bold text-amber-700">Nuevo Plan Preventivo / Calibración</h3>
-    <form method="post" action="/activos/plan" class="space-y-2 text-xs">
-      <select name="activo_id" required class="select select-bordered select-xs w-full bg-white">
+<dialog id="modal-nuevo-plan" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="text-sm font-bold text-amber-700">Nuevo Plan Preventivo / Calibración</h3>
+      <button type="button" onclick="closeModal('modal-nuevo-plan')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/activos/plan" class="space-y-2.5 text-xs">
+      <select name="activo_id" required class="select select-bordered input-sm w-full bg-white">
         {% for a in activos %}<option value="{{ a.id }}">{{ a.codigo }} · {{ (a.nombre or '-')[:40] }}</option>{% endfor %}
       </select>
-      <input type="text" name="tarea" placeholder="Ej. Cambio cartucho 2 micras" required class="input input-bordered input-xs w-full bg-white" />
-      <select name="tipo" class="select select-bordered select-xs w-full bg-white">
+      <input type="text" name="tarea" placeholder="Ej. Cambio cartucho 2 micras" required class="input input-bordered input-sm w-full bg-white" />
+      <select name="tipo" class="select select-bordered input-sm w-full bg-white">
         <option value="PREVENTIVO">PREVENTIVO</option><option value="REEMPLAZO">REEMPLAZO</option><option value="CALIBRACION">CALIBRACIÓN</option>
       </select>
       <div class="grid grid-cols-2 gap-2">
-        <input type="number" step="1" name="frecuencia_horas" placeholder="Cada X horas" class="input input-bordered input-xs bg-white" />
-        <input type="number" step="1" name="frecuencia_dias" placeholder="Cada X días" class="input input-bordered input-xs bg-white" />
+        <input type="number" step="1" name="frecuencia_horas" placeholder="Cada X horas" class="input input-bordered input-sm bg-white" />
+        <input type="number" step="1" name="frecuencia_dias" placeholder="Cada X días" class="input input-bordered input-sm bg-white" />
       </div>
-      <button type="submit" class="btn btn-warning btn-sm w-full">Crear Plan</button>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-nuevo-plan')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-warning btn-sm">Crear Plan</button>
+      </div>
     </form>
-  </section>
+  </div>
+</dialog>
 
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <h3 class="text-sm font-bold text-emerald-700">Registrar Mantenimiento Ejecutado</h3>
-    <form method="post" action="/activos/mantenimiento" class="space-y-2 text-xs">
-      <select name="activo_id" required class="select select-bordered select-xs w-full bg-white">
+<dialog id="modal-nuevo-mant" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="text-sm font-bold text-emerald-700">Registrar Mantenimiento Ejecutado</h3>
+      <button type="button" onclick="closeModal('modal-nuevo-mant')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/activos/mantenimiento" class="space-y-2.5 text-xs">
+      <select name="activo_id" required class="select select-bordered input-sm w-full bg-white">
         {% for a in activos %}<option value="{{ a.id }}">{{ a.codigo }} · {{ (a.nombre or '-')[:40] }}</option>{% endfor %}
       </select>
-      <select name="plan_id" class="select select-bordered select-xs w-full bg-white">
+      <select name="plan_id" class="select select-bordered input-sm w-full bg-white">
         <option value="">-- Sin plan (correctivo/general) --</option>
         {% for p in planes %}<option value="{{ p.id }}">{{ p.activo_codigo }}: {{ p.tarea }}</option>{% endfor %}
       </select>
       <div class="grid grid-cols-2 gap-2">
-        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
-        <select name="tipo" class="select select-bordered select-xs bg-white">
+        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm bg-white" />
+        <select name="tipo" class="select select-bordered input-sm bg-white">
           <option value="PREVENTIVO">PREVENTIVO</option><option value="CORRECTIVO">CORRECTIVO</option><option value="CALIBRACION">CALIBRACIÓN</option>
         </select>
       </div>
       <div class="grid grid-cols-2 gap-2">
-        <input type="number" step="0.01" name="costo" placeholder="Costo S/" value="0" class="input input-bordered input-xs bg-white" />
-        <input type="number" step="0.1" name="horas_parada" placeholder="Horas parada" value="0.5" class="input input-bordered input-xs bg-white" />
+        <input type="number" step="0.01" name="costo" placeholder="Costo S/" value="0" class="input input-bordered input-sm bg-white" />
+        <input type="number" step="0.1" name="horas_parada" placeholder="Horas parada" value="0.5" class="input input-bordered input-sm bg-white" />
       </div>
-      <input type="text" name="descripcion" placeholder="Descripción" class="input input-bordered input-xs w-full bg-white" />
-      <input type="text" name="tecnico" placeholder="Técnico" value="Carlos Mendoza" class="input input-bordered input-xs w-full bg-white" />
-      <button type="submit" class="btn btn-success btn-sm w-full text-white">Guardar Mantenimiento</button>
+      <input type="text" name="descripcion" placeholder="Descripción" class="input input-bordered input-sm w-full bg-white" />
+      <input type="text" name="tecnico" placeholder="Técnico" value="Carlos Mendoza" class="input input-bordered input-sm w-full bg-white" />
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-nuevo-mant')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-success btn-sm text-white">Guardar Mantenimiento</button>
+      </div>
     </form>
-  </section>
-</div>
+  </div>
+</dialog>
 
 <!-- Modal Editar Activo -->
 <dialog id="modal-edit-activo" class="modal">

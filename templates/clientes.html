@@ -1,62 +1,65 @@
 {% extends "base.html" %}
 {% block content %}
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-  <!-- Buscador + Directorio CRM -->
-  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
-    <form method="get" action="/clientes" class="flex flex-wrap gap-2 items-center justify-between">
-      <div class="flex flex-wrap gap-2 flex-1">
-        <input type="text" name="q" value="{{ q }}" placeholder="Buscar por nombre, RUC/DNI o teléfono..." class="input input-bordered input-sm flex-1 min-w-[200px] bg-white" />
-        <select name="zona" onchange="this.form.submit()" class="select select-bordered select-sm bg-white">
-          <option value="TODAS">Todas las Zonas</option>
-          {% for z in ZONAS %}<option value="{{ z }}" {{ 'selected' if zona==z }}>{{ z }}</option>{% endfor %}
-        </select>
-        <button type="submit" class="btn btn-primary btn-sm text-white">Buscar</button>
-      </div>
-      <span id="clientes-count-badge" class="text-xs text-slate-500">{{ clientes|length }} clientes</span>
+<!-- Buscador + Directorio CRM (Ancho completo) -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
+  <div class="flex flex-wrap gap-2 items-center justify-between">
+    <form method="get" action="/clientes" class="flex flex-wrap gap-2 flex-1">
+      <input type="text" name="q" value="{{ q }}" placeholder="Buscar por nombre, RUC/DNI o teléfono..." class="input input-bordered input-sm flex-1 min-w-[200px] bg-white" />
+      <select name="zona" onchange="this.form.submit()" class="select select-bordered select-sm bg-white">
+        <option value="TODAS">Todas las Zonas</option>
+        {% for z in ZONAS %}<option value="{{ z }}" {{ 'selected' if zona==z }}>{{ z }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="btn btn-outline btn-sm border-slate-300">Buscar</button>
     </form>
-
-    <div class="flex justify-end">
-      <input id="buscar-clientes-rapido" type="search" data-count-target="#clientes-count-badge" oninput="filtrarTabla('buscar-clientes-rapido', 'tbody-clientes')" placeholder="Filtro instantáneo en esta lista..." class="input input-bordered input-xs w-full sm:w-64 bg-white" />
+    <div class="flex items-center gap-2">
+      <span id="clientes-count-badge" class="text-xs text-slate-500">{{ clientes|length }} clientes</span>
+      <button type="button" onclick="abrirNuevoCliente()" class="btn btn-primary btn-sm text-white">+ Nuevo Cliente</button>
     </div>
+  </div>
 
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Cliente / Doc.</th><th>Zona</th><th>WhatsApp</th><th>Frec. (días)</th><th>Bidones Prest.</th><th>Total Compras</th><th>CxC</th><th>Acciones</th></tr></thead>
-      <tbody id="tbody-clientes">
-        {% for c in clientes %}
-        <tr class="hover">
-          <td>
-            <a href="/clientes/{{ c.id }}" class="font-bold text-sky-700 hover:underline">{{ c.nombre }}</a>
-            <div class="text-[10px] text-slate-400">
-              {{ 'RUC' if c.doc_tipo=='6' else 'DNI' }} {{ c.doc_num or '-' }}
-              {% if c.maps_url and c.maps_url.startswith(('http://', 'https://')) %} · <a href="{{ c.maps_url }}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 font-semibold hover:underline">🗺️ Maps</a>{% endif %}
-            </div>
-            {% if c.comentario %}<div class="text-[10px] text-slate-500 italic">{{ c.comentario }}</div>{% endif %}
-          </td>
-          <td><span class="pill pill-slate">{{ c.zona }}</span></td>
-          <td>{{ c.telefono or '—' }}</td>
-          <td>{{ c.frecuencia_estimada_dias or 'Auto' }}</td>
-          <td class="font-bold {{ 'text-amber-700' if c.bidones_prestados > 0 else 'text-slate-400' }}">{{ c.bidones_prestados }}</td>
-          <td class="tabular-nums">S/ {{ "{:,.2f}".format(c.total_compras or 0) }}</td>
-          <td class="tabular-nums {{ 'text-red-600 font-bold' if c.cxc > 0 else 'text-slate-400' }}">S/ {{ "{:,.2f}".format(c.cxc or 0) }}</td>
-          <td class="whitespace-nowrap space-x-1">
-            <a href="/clientes/{{ c.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ficha 360°</a>
-            <button type="button" onclick='editarCliente({{ c|tojson }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar cliente">✏️</button>
-            <form method="post" action="/clientes/{{ c.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar o desactivar cliente?')">
-              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
-            </form>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </section>
+  <div class="flex justify-end">
+    <input id="buscar-clientes-rapido" type="search" data-count-target="#clientes-count-badge" oninput="filtrarTabla('buscar-clientes-rapido', 'tbody-clientes')" placeholder="Filtro instantáneo en esta lista..." class="input input-bordered input-xs w-full sm:w-64 bg-white" />
+  </div>
 
-  <!-- Nuevo / Editar Cliente -->
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 h-fit">
-    <div class="flex items-center justify-between">
+  <table class="table table-xs w-full">
+    <thead><tr class="text-slate-500"><th>Cliente / Doc.</th><th>Zona</th><th>WhatsApp</th><th>Frec. (días)</th><th>Bidones Prest.</th><th>Total Compras</th><th>CxC</th><th>Acciones</th></tr></thead>
+    <tbody id="tbody-clientes">
+      {% for c in clientes %}
+      <tr class="hover">
+        <td>
+          <a href="/clientes/{{ c.id }}" class="font-bold text-sky-700 hover:underline">{{ c.nombre }}</a>
+          <div class="text-[10px] text-slate-400">
+            {{ 'RUC' if c.doc_tipo=='6' else 'DNI' }} {{ c.doc_num or '-' }}
+            {% if c.maps_url and c.maps_url.startswith(('http://', 'https://')) %} · <a href="{{ c.maps_url }}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 font-semibold hover:underline">🗺️ Maps</a>{% endif %}
+          </div>
+          {% if c.comentario %}<div class="text-[10px] text-slate-500 italic">{{ c.comentario }}</div>{% endif %}
+        </td>
+        <td><span class="pill pill-slate">{{ c.zona }}</span></td>
+        <td>{{ c.telefono or '—' }}</td>
+        <td>{{ c.frecuencia_estimada_dias or 'Auto' }}</td>
+        <td class="font-bold {{ 'text-amber-700' if c.bidones_prestados > 0 else 'text-slate-400' }}">{{ c.bidones_prestados }}</td>
+        <td class="tabular-nums">S/ {{ "{:,.2f}".format(c.total_compras or 0) }}</td>
+        <td class="tabular-nums {{ 'text-red-600 font-bold' if c.cxc > 0 else 'text-slate-400' }}">S/ {{ "{:,.2f}".format(c.cxc or 0) }}</td>
+        <td class="whitespace-nowrap space-x-1">
+          <a href="/clientes/{{ c.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ficha 360°</a>
+          <button type="button" onclick='editarCliente({{ c|tojson }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar cliente">✏️</button>
+          <form method="post" action="/clientes/{{ c.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar o desactivar cliente?')">
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<!-- Modal Nuevo / Editar Cliente -->
+<dialog id="modal-cliente" class="modal">
+  <div class="modal-box max-w-lg bg-white">
+    <div class="flex items-center justify-between mb-3">
       <h2 id="cli-title" class="text-sm font-bold text-slate-900">Nuevo Cliente CRM</h2>
-      <button type="button" id="cli-cancel" onclick="resetClienteForm()" class="hidden btn btn-xs btn-ghost">Cancelar</button>
+      <button type="button" onclick="closeModal('modal-cliente')" class="btn btn-ghost btn-xs">✕</button>
     </div>
     <form method="post" action="/clientes/guardar" class="space-y-2.5 text-xs">
       <input type="hidden" name="next_url" value="/clientes" />
@@ -77,34 +80,39 @@
         <input type="number" name="meta_mensual" id="cli-meta" placeholder="Meta bidones/mes (4)" class="input input-bordered input-sm bg-white" />
       </div>
       <input type="text" name="comentario" id="cli-com" placeholder="Comentario opcional (ej. portón verde, llamar antes)" class="input input-bordered input-sm w-full bg-white" />
-      <button type="submit" id="cli-submit" class="btn btn-primary btn-sm w-full text-white">Guardar Cliente</button>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-cliente')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" id="cli-submit" class="btn btn-primary btn-sm text-white">Guardar Cliente</button>
+      </div>
     </form>
-  </section>
-</div>
+  </div>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
 <script>
+function abrirNuevoCliente() {
+  resetClienteForm();
+  openModal('modal-cliente');
+}
 function editarCliente(c) {
   document.getElementById('cli-title').textContent = `Editando: ${c.nombre}`;
-  document.getElementById('cli-cancel').classList.remove('hidden');
   document.getElementById('cli-id').value = c.id;
   document.getElementById('cli-nombre').value = c.nombre || '';
   document.getElementById('cli-doctipo').value = c.doc_tipo || '1';
   document.getElementById('cli-docnum').value = c.doc_num || '';
   document.getElementById('cli-tel').value = c.telefono || '';
-  document.getElementById('cli-zona').value = c.zona || 'Ancón Centro';
+  document.getElementById('cli-zona').value = c.zona || 'Ancón';
   document.getElementById('cli-dir').value = c.direccion || '';
   document.getElementById('cli-maps').value = c.maps_url || '';
   document.getElementById('cli-frec').value = c.frecuencia_estimada_dias || '';
   document.getElementById('cli-meta').value = c.meta_mensual || '';
   document.getElementById('cli-com').value = c.comentario || '';
   document.getElementById('cli-submit').textContent = 'Actualizar Cliente';
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  openModal('modal-cliente');
 }
 function resetClienteForm() {
   document.getElementById('cli-title').textContent = 'Nuevo Cliente CRM';
-  document.getElementById('cli-cancel').classList.add('hidden');
   document.getElementById('cli-id').value = '';
   ['cli-nombre','cli-docnum','cli-tel','cli-dir','cli-maps','cli-frec','cli-meta','cli-com'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('cli-submit').textContent = 'Guardar Cliente';

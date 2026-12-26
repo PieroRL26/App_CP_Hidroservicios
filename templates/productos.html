@@ -5,7 +5,7 @@
 <section class="bg-gradient-to-r from-sky-50 via-white to-emerald-50 border border-sky-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
   <div class="space-y-1 text-xs">
     <h2 class="text-sm font-bold text-sky-900">🌐 Exportar Productos y Tarifario para Página Web</h2>
-    <p class="text-slate-600">Descarga tu catálogo actualizado (precios escalonados, zonas y bonos) o conéctalo en vivo mediante API JSON pública con CORS.</p>
+    <p class="text-slate-600">Precios escalonados, máximos por tarifario, stock web, reglas de envío y datos sanitarios conectados en vivo mediante API JSON pública con CORS.</p>
     <div class="text-[11px] text-slate-500 font-mono">
       API Pública: <a href="/api/public/catalogo.json" target="_blank" rel="noopener noreferrer" class="text-sky-700 underline">/api/public/catalogo.json</a>
       · Uso JS: <code>ACQUA_CATALOGO.cotizar('BID20R', 10)</code>
@@ -19,72 +19,142 @@
   <div class="flex flex-wrap gap-2 items-center">
     {% if can('productos_admin') %}
     <form method="post" action="/productos/publicar-web" class="inline">
-      <button type="submit" class="btn btn-success btn-xs text-white shadow-sm" title="Envía los precios, bonificaciones y reglas de entrega / pedidos mínimos por distrito a acqua-nova.pages.dev">
+      <button type="submit" class="btn btn-success btn-xs text-white shadow-sm" title="Envía precios, máximos, bonificaciones, stock, registro sanitario y reglas de entrega a acqua-nova.pages.dev">
         🚀 Publicar tarifario y envíos en la Web
       </button>
     </form>
     {% endif %}
-    <a href="/productos/export/json" class="btn btn-primary btn-xs">📥 Exportar JSON</a>
-    <a href="/productos/export/js" class="btn btn-secondary btn-xs">⚡ Exportar Script JS</a>
-    <a href="/productos/export/csv" class="btn btn-outline btn-xs border-emerald-500 text-emerald-700">📊 Exportar CSV</a>
+    <a href="/productos/export/json" class="btn btn-primary btn-xs">📥 JSON</a>
+    <a href="/productos/export/js" class="btn btn-secondary btn-xs">⚡ JS</a>
+    <a href="/productos/export/csv" class="btn btn-outline btn-xs border-emerald-500 text-emerald-700">📊 CSV</a>
     <button type="button" onclick="copiarApiCatalogo()" id="btn-copy-cat" class="btn btn-ghost btn-xs border border-slate-300 bg-white">🔗 Copiar URL API</button>
   </div>
 </section>
 
 <!-- 1. PRODUCTOS / PRESENTACIONES -->
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-    <h2 class="text-sm font-bold text-slate-900 mb-3">Catálogo de Productos y Presentaciones</h2>
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Código</th><th>Producto / Presentación</th><th>Litros</th><th>Tipo</th><th>Stock Web</th><th>Cuenta Bidón</th><th>Req. Lote</th><th>Acciones</th></tr></thead>
-      <tbody>
-        {% for p in productos_lista %}
-        {% set disp_web = (p.disponible_web if p.disponible_web is not none else 1) %}
-        <tr class="hover">
-          <td class="font-mono font-bold text-sky-700">{{ p.codigo }}</td>
-          <td class="font-semibold">{{ p.nombre }}</td>
-          <td>{{ p.litros }} L</td>
-          <td><span class="pill {{ 'pill-sky' if p.producible else 'pill-slate' }}">{{ 'Planta' if p.producible else 'Mercadería/Otro' }}</span></td>
-          <td class="whitespace-nowrap">
-            {% if can('productos_admin') %}
-            <form method="post" action="/productos/{{ p.codigo }}/toggle-stock-web" class="inline">
-              <button type="submit" class="btn btn-xs {{ 'btn-success text-white' if disp_web else 'btn-warning text-amber-950' }}" title="Clic para alternar stock en la página web y sincronizar automáticamente">
-                {{ '✅ En stock' if disp_web else '⛔ Sin stock' }}
-              </button>
-            </form>
-            {% else %}
-            <span class="pill {{ 'pill-green' if disp_web else 'pill-amber' }}">{{ 'En stock' if disp_web else 'Sin stock' }}</span>
-            {% endif %}
-          </td>
-          <td>{{ 'Sí' if p.cuenta_bidones else 'No' }}</td>
-          <td>{{ 'Sí' if p.requiere_lote else 'No' }}</td>
-          <td class="whitespace-nowrap space-x-1">
-            <button type="button" onclick='editarProducto({{ p|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
-            {% if p.codigo not in ('AGUA10', 'BID20C', 'BID20R') %}
-            <form method="post" action="/productos/{{ p.codigo }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar o desactivar producto?')">
-              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
-            </form>
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </section>
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+    <h2 class="text-sm font-bold text-slate-900">1. Catálogo de Productos y Presentaciones</h2>
+    <button type="button" onclick="abrirNuevoProducto()" class="btn btn-primary btn-xs text-white">+ Nuevo Producto</button>
+  </div>
+  <table class="table table-xs w-full">
+    <thead><tr class="text-slate-500"><th>Código</th><th>Producto / Presentación</th><th>Litros</th><th>Tipo</th><th>Stock Web</th><th>Cuenta Bidón</th><th>Req. Lote</th><th>Acciones</th></tr></thead>
+    <tbody>
+      {% for p in productos_lista %}
+      {% set disp_web = (p.disponible_web if p.disponible_web is not none else 1) %}
+      <tr class="hover">
+        <td class="font-mono font-bold text-sky-700">{{ p.codigo }}</td>
+        <td class="font-semibold">{{ p.nombre }}</td>
+        <td>{{ p.litros }} L</td>
+        <td><span class="pill {{ 'pill-sky' if p.producible else 'pill-slate' }}">{{ 'Planta' if p.producible else 'Mercadería/Otro' }}</span></td>
+        <td class="whitespace-nowrap">
+          {% if can('productos_admin') %}
+          <form method="post" action="/productos/{{ p.codigo }}/toggle-stock-web" class="inline">
+            <button type="submit" class="btn btn-xs {{ 'btn-success text-white' if disp_web else 'btn-warning text-amber-950' }}" title="Clic para alternar stock en la página web y sincronizar automáticamente">
+              {{ '✅ En stock' if disp_web else '⛔ Sin stock' }}
+            </button>
+          </form>
+          {% else %}
+          <span class="pill {{ 'pill-green' if disp_web else 'pill-amber' }}">{{ 'En stock' if disp_web else 'Sin stock' }}</span>
+          {% endif %}
+        </td>
+        <td>{{ 'Sí' if p.cuenta_bidones else 'No' }}</td>
+        <td>{{ 'Sí' if p.requiere_lote else 'No' }}</td>
+        <td class="whitespace-nowrap space-x-1">
+          <button type="button" onclick='editarProducto({{ p|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+          {% if p.codigo not in ('AGUA10', 'BID20C', 'BID20R') %}
+          <form method="post" action="/productos/{{ p.codigo }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar o desactivar producto?')">
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
 
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5 h-fit">
-    <div class="flex justify-between items-center">
-      <h3 class="text-sm font-bold text-slate-900" id="prod-form-title">Nuevo / Editar Producto</h3>
-      <button type="button" onclick="resetProdForm()" class="btn btn-ghost btn-xs">Limpiar</button>
+<!-- 2. TARIFARIO ESCALONADO Y BONIFICACIONES -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+    <h2 class="text-sm font-bold text-slate-900">2. Lista de Precios Escalonada y Bonificaciones por Volumen</h2>
+    <button type="button" onclick="abrirNuevaTarifa()" class="btn btn-primary btn-xs text-white">+ Nueva Tarifa / Bono</button>
+  </div>
+  <table class="table table-xs w-full">
+    <thead><tr class="text-slate-500"><th>Producto</th><th>Rango Mínimo</th><th>Rango Máximo</th><th>Precio c/u (S/)</th><th>Bonificación</th><th>Acciones</th></tr></thead>
+    <tbody>
+      {% for t in tarifas_lista %}
+      <tr class="hover">
+        <td class="font-semibold">{{ PRODUCTOS[t.producto].nombre if t.producto in PRODUCTOS else t.producto }}</td>
+        <td class="tabular-nums">{{ t.min_qty }}</td>
+        <td class="tabular-nums">{% if t.max_qty == t.min_qty %}{{ t.max_qty }} (exacto){% elif t.max_qty %}{{ t.max_qty }}{% else %}(sin límite){% endif %}</td>
+        <td class="font-bold text-emerald-700 tabular-nums">S/ {{ "%.2f"|format(t.precio) }}</td>
+        <td>
+          {% if t.bonificacion_unidades > 0 %}
+          <span class="pill pill-amber">🎁 +{{ t.bonificacion_unidades }} {{ (PRODUCTOS[t.bonificacion_producto].nombre or '')[:18] if t.bonificacion_producto in PRODUCTOS else t.bonificacion_producto }}</span>
+          {% else %}<span class="text-slate-400">—</span>{% endif %}
+        </td>
+        <td class="whitespace-nowrap space-x-1">
+          <button type="button" onclick='editarTarifa({{ t|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+          <form method="post" action="/productos/tarifa/{{ t.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar rango de tarifa?')">
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<!-- 3. REGLAS DE ENTREGA Y PEDIDOS MÍNIMOS POR DISTRITO (SYNC WEB) -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+    <div>
+      <h2 class="text-sm font-bold text-slate-900">3. Reglas de Entrega y Pedidos Mínimos por Distrito</h2>
+      <p class="text-[11px] text-slate-500">Sincronizadas automáticamente con cotizaciones y <code>/api/public/catalogo.json</code>. Recojo en planta no exige monto mínimo.</p>
     </div>
-    <form method="post" action="/productos/guardar" class="space-y-2 text-xs">
+    <button type="button" onclick="abrirNuevaZona()" class="btn btn-primary btn-xs text-white">+ Nuevo Distrito</button>
+  </div>
+  <table class="table table-xs w-full">
+    <thead><tr class="text-slate-500"><th>Zona</th><th>Distrito / Sector</th><th>Mín. Envío Prog.</th><th>Envío Gratis Desde</th><th>Delivery Aparte</th><th>Estado</th><th>Acciones</th></tr></thead>
+    <tbody>
+      {% for z in zonas_entrega_lista %}
+      <tr class="hover">
+        <td class="text-slate-600">{{ z.zona }}</td>
+        <td class="font-semibold">{{ z.distrito }}</td>
+        <td class="tabular-nums font-bold text-sky-700">S/ {{ "%.2f"|format(z.minimo_ruta) }}</td>
+        <td class="tabular-nums font-bold text-emerald-700">S/ {{ "%.2f"|format(z.minimo_inmediato) }}</td>
+        <td class="tabular-nums">S/ {{ "%.2f"|format(z.recargo_movilidad) }}</td>
+        <td><span class="pill {{ 'pill-green' if z.activo else 'pill-slate' }}">{{ 'Activo' if z.activo else 'Inactivo' }}</span></td>
+        <td class="whitespace-nowrap space-x-1">
+          <button type="button" onclick='editarZonaEntrega({{ z|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+          <form method="post" action="/productos/zona-entrega/{{ z.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar regla de distrito?')">
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="text-center text-slate-400 py-4">No hay distritos configurados.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<!-- Modal Producto -->
+<dialog id="modal-producto" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex justify-between items-center mb-3">
+      <h3 class="text-sm font-bold text-slate-900" id="prod-form-title">Nuevo / Editar Producto</h3>
+      <button type="button" onclick="closeModal('modal-producto')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/productos/guardar" class="space-y-2.5 text-xs">
       <div class="grid grid-cols-3 gap-2">
-        <div><label class="text-[11px] text-slate-500">Código</label><input type="text" name="codigo" id="pr-cod" placeholder="PACK6" required class="input input-bordered input-xs w-full bg-white uppercase" /></div>
-        <div class="col-span-2"><label class="text-[11px] text-slate-500">Nombre</label><input type="text" name="nombre" id="pr-nom" placeholder="Botellón / Pack / Servicio" required class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Código</label><input type="text" name="codigo" id="pr-cod" placeholder="PACK6" required class="input input-bordered input-sm w-full bg-white uppercase" /></div>
+        <div class="col-span-2"><label class="text-[11px] text-slate-500">Nombre</label><input type="text" name="nombre" id="pr-nom" placeholder="Botellón / Pack / Servicio" required class="input input-bordered input-sm w-full bg-white" /></div>
       </div>
       <div class="grid grid-cols-2 gap-2">
-        <div><label class="text-[11px] text-slate-500">Litros</label><input type="number" step="0.5" name="litros" id="pr-lit" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-500">Orden</label><input type="number" name="orden" id="pr-ord" value="50" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Litros</label><input type="number" step="0.5" name="litros" id="pr-lit" value="0" class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Orden</label><input type="number" name="orden" id="pr-ord" value="50" class="input input-bordered input-sm w-full bg-white" /></div>
       </div>
       <input type="hidden" name="disponible_web_present" value="1" />
       <div class="flex flex-wrap gap-3 text-slate-700 pt-1">
@@ -93,130 +163,84 @@
         <label class="flex items-center gap-1"><input type="checkbox" name="producible" id="pr-prod" class="checkbox checkbox-xs" /> Producible</label>
         <label class="flex items-center gap-1"><input type="checkbox" name="requiere_lote" id="pr-lote" class="checkbox checkbox-xs" /> Exige lote QC</label>
       </div>
-      <button type="submit" class="btn btn-primary btn-sm w-full">Guardar Producto</button>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-producto')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Producto</button>
+      </div>
     </form>
-  </section>
-</div>
+  </div>
+</dialog>
 
-<!-- 2. TARIFARIO ESCALONADO Y BONIFICACIONES -->
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-    <h2 class="text-sm font-bold text-slate-900 mb-3">Lista de Precios Escalonada y Bonificaciones por Volumen</h2>
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Producto</th><th>Rango Mínimo</th><th>Rango Máximo</th><th>Precio c/u (S/)</th><th>Bonificación</th><th>Acciones</th></tr></thead>
-      <tbody>
-        {% for t in tarifas_lista %}
-        <tr class="hover">
-          <td class="font-semibold">{{ PRODUCTOS[t.producto].nombre if t.producto in PRODUCTOS else t.producto }}</td>
-          <td class="tabular-nums">{{ t.min_qty }}</td>
-          <td class="tabular-nums">{% if t.max_qty == t.min_qty %}{{ t.max_qty }} (exacto){% elif t.max_qty %}{{ t.max_qty }}{% else %}(sin límite){% endif %}</td>
-          <td class="font-bold text-emerald-700 tabular-nums">S/ {{ "%.2f"|format(t.precio) }}</td>
-          <td>
-            {% if t.bonificacion_unidades > 0 %}
-            <span class="pill pill-amber">🎁 +{{ t.bonificacion_unidades }} {{ (PRODUCTOS[t.bonificacion_producto].nombre or '')[:18] if t.bonificacion_producto in PRODUCTOS else t.bonificacion_producto }}</span>
-            {% else %}<span class="text-slate-400">—</span>{% endif %}
-          </td>
-          <td class="whitespace-nowrap space-x-1">
-            <button type="button" onclick='editarTarifa({{ t|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
-            <form method="post" action="/productos/tarifa/{{ t.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar rango de tarifa?')">
-              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
-            </form>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </section>
-
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5 h-fit">
-    <div class="flex justify-between items-center">
+<!-- Modal Tarifa -->
+<dialog id="modal-tarifa" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex justify-between items-center mb-3">
       <h3 class="text-sm font-bold text-slate-900" id="tar-form-title">Agregar / Editar Tarifa y Bono</h3>
-      <button type="button" onclick="resetTarForm()" class="btn btn-ghost btn-xs">Limpiar</button>
+      <button type="button" onclick="closeModal('modal-tarifa')" class="btn btn-ghost btn-xs">✕</button>
     </div>
-    <form method="post" action="/productos/tarifa" class="space-y-2 text-xs">
+    <form method="post" action="/productos/tarifa" class="space-y-2.5 text-xs">
       <input type="hidden" name="tarifa_id" id="tf-id" value="" />
       <div>
         <label class="text-[11px] text-slate-500">Producto</label>
-        <select name="producto" id="tf-prod" class="select select-bordered select-xs w-full bg-white">
+        <select name="producto" id="tf-prod" class="select select-bordered input-sm w-full bg-white">
           {% for p in productos_lista %}<option value="{{ p.codigo }}">{{ p.nombre }}</option>{% endfor %}
         </select>
       </div>
       <div class="grid grid-cols-3 gap-2">
-        <div><label class="text-[11px] text-slate-500">Mínimo</label><input type="number" min="1" name="min_qty" id="tf-min" value="1" required class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-500">Máximo (vacío=∞)</label><input type="number" min="1" name="max_qty" id="tf-max" placeholder="∞" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-500">Precio S/</label><input type="number" step="0.01" min="0.01" name="precio" id="tf-pre" required class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Mínimo</label><input type="number" min="1" name="min_qty" id="tf-min" value="1" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Máximo (vacío=∞)</label><input type="number" min="1" name="max_qty" id="tf-max" placeholder="∞" class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Precio S/</label><input type="number" step="0.01" min="0.01" name="precio" id="tf-pre" required class="input input-bordered input-sm w-full bg-white" /></div>
       </div>
-      <div class="grid grid-cols-2 gap-2 bg-amber-50 border border-amber-200 rounded-xl p-2">
-        <div><label class="text-[11px] text-amber-800">Unid. Bono (0=sin)</label><input type="number" min="0" name="bonificacion_unidades" id="tf-bu" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
+      <div class="grid grid-cols-2 gap-2 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+        <div><label class="text-[11px] text-amber-800">Unid. Bono (0=sin)</label><input type="number" min="0" name="bonificacion_unidades" id="tf-bu" value="0" class="input input-bordered input-sm w-full bg-white" /></div>
         <div>
           <label class="text-[11px] text-amber-800">Producto Bonificado</label>
-          <select name="bonificacion_producto" id="tf-bp" class="select select-bordered select-xs w-full bg-white">
+          <select name="bonificacion_producto" id="tf-bp" class="select select-bordered input-sm w-full bg-white">
             <option value="">Mismo producto</option>
             {% for p in productos_lista %}<option value="{{ p.codigo }}">{{ p.nombre }}</option>{% endfor %}
           </select>
         </div>
       </div>
-      <button type="submit" class="btn btn-primary btn-sm w-full">Guardar Tarifa</button>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-tarifa')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Tarifa</button>
+      </div>
     </form>
-  </section>
-</div>
+  </div>
+</dialog>
 
-<!-- 3. REGLAS DE ENTREGA Y PEDIDOS MÍNIMOS POR DISTRITO (SYNC WEB) -->
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-    <h2 class="text-sm font-bold text-slate-900 mb-1">Reglas de Entrega y Pedidos Mínimos por Distrito</h2>
-    <p class="text-[11px] text-slate-500 mb-3">Sincronizadas automáticamente con el emisor de cotizaciones y <code>/api/public/catalogo.json</code>. Recojo en planta no exige monto mínimo.</p>
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Zona</th><th>Distrito / Sector</th><th>Mín. Envío Prog.</th><th>Envío Gratis Desde</th><th>Delivery Aparte</th><th>Estado</th><th>Acciones</th></tr></thead>
-      <tbody>
-        {% for z in zonas_entrega_lista %}
-        <tr class="hover">
-          <td class="text-slate-600">{{ z.zona }}</td>
-          <td class="font-semibold">{{ z.distrito }}</td>
-          <td class="tabular-nums font-bold text-sky-700">S/ {{ "%.2f"|format(z.minimo_ruta) }}</td>
-          <td class="tabular-nums font-bold text-emerald-700">S/ {{ "%.2f"|format(z.minimo_inmediato) }}</td>
-          <td class="tabular-nums">S/ {{ "%.2f"|format(z.recargo_movilidad) }}</td>
-          <td><span class="pill {{ 'pill-green' if z.activo else 'pill-slate' }}">{{ 'Activo' if z.activo else 'Inactivo' }}</span></td>
-          <td class="whitespace-nowrap space-x-1">
-            <button type="button" onclick='editarZonaEntrega({{ z|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
-            <form method="post" action="/productos/zona-entrega/{{ z.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar regla de distrito?')">
-              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
-            </form>
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="7" class="text-center text-slate-400 py-4">No hay distritos configurados.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </section>
-
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5 h-fit">
-    <div class="flex justify-between items-center">
+<!-- Modal Zona Entrega -->
+<dialog id="modal-zona-entrega" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex justify-between items-center mb-3">
       <h3 class="text-sm font-bold text-slate-900" id="ze-form-title">Agregar / Editar Distrito</h3>
-      <button type="button" onclick="resetZonaForm()" class="btn btn-ghost btn-xs">Limpiar</button>
+      <button type="button" onclick="closeModal('modal-zona-entrega')" class="btn btn-ghost btn-xs">✕</button>
     </div>
-    <form method="post" action="/productos/zona-entrega" class="space-y-2 text-xs">
+    <form method="post" action="/productos/zona-entrega" class="space-y-2.5 text-xs">
       <input type="hidden" name="zona_id" id="ze-id" value="" />
-      <div><label class="text-[11px] text-slate-500">Distrito / Sector</label><input type="text" name="distrito" id="ze-dist" placeholder="Ej. Puente Piedra" required class="input input-bordered input-xs w-full bg-white" /></div>
-      <div><label class="text-[11px] text-slate-500">Zona</label><input type="text" name="zona" id="ze-zona" placeholder="Ej. Zona 3 (Intermedia)" required class="input input-bordered input-xs w-full bg-white" /></div>
+      <div><label class="text-[11px] text-slate-500">Distrito / Sector</label><input type="text" name="distrito" id="ze-dist" placeholder="Ej. Puente Piedra" required class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="text-[11px] text-slate-500">Zona</label><input type="text" name="zona" id="ze-zona" placeholder="Ej. Zona 3 (Intermedia)" required class="input input-bordered input-sm w-full bg-white" /></div>
       <div class="grid grid-cols-2 gap-2">
-        <div><label class="text-[11px] text-slate-500">Mín. Ruta (S/)</label><input type="number" step="0.01" min="0" name="minimo_ruta" id="ze-ruta" value="30" required class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-500">Mín. Inmediato (S/)</label><input type="number" step="0.01" min="0" name="minimo_inmediato" id="ze-inm" value="55" required class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Mín. Ruta (S/)</label><input type="number" step="0.01" min="0" name="minimo_ruta" id="ze-ruta" value="30" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Envío Gratis Desde (S/)</label><input type="number" step="0.01" min="0" name="minimo_inmediato" id="ze-inm" value="55" required class="input input-bordered input-sm w-full bg-white" /></div>
       </div>
       <div class="grid grid-cols-2 gap-2">
-        <div><label class="text-[11px] text-slate-500">Recargo Mov. (S/)</label><input type="number" step="0.01" min="0" name="recargo_movilidad" id="ze-rec" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label class="text-[11px] text-slate-500">Orden</label><input type="number" name="orden" id="ze-ord" value="20" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Delivery Aparte (S/)</label><input type="number" step="0.01" min="0" name="recargo_movilidad" id="ze-rec" value="0" class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Orden</label><input type="number" name="orden" id="ze-ord" value="20" class="input input-bordered input-sm w-full bg-white" /></div>
       </div>
       <label class="flex items-center gap-1.5"><input type="checkbox" name="activo" id="ze-act" value="1" checked class="checkbox checkbox-xs" /> Activo en cotizaciones y web</label>
-      <button type="submit" class="btn btn-primary btn-sm w-full">Guardar Distrito</button>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-zona-entrega')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Distrito</button>
+      </div>
     </form>
-  </section>
-</div>
+  </div>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
 <script>
+function abrirNuevoProducto() { resetProdForm(); openModal('modal-producto'); }
 function editarProducto(p) {
   document.getElementById('prod-form-title').textContent = 'Editando Producto ' + p.codigo;
   document.getElementById('pr-cod').value = p.codigo;
@@ -227,14 +251,16 @@ function editarProducto(p) {
   document.getElementById('pr-prod').checked = Boolean(p.producible);
   document.getElementById('pr-lote').checked = Boolean(p.requiere_lote);
   document.getElementById('pr-dw').checked = p.disponible_web === undefined || p.disponible_web === null ? true : Boolean(p.disponible_web);
+  openModal('modal-producto');
 }
 function resetProdForm() {
-  document.getElementById('prod-form-title').textContent = 'Nuevo / Editar Producto';
+  document.getElementById('prod-form-title').textContent = 'Nuevo Producto';
   document.getElementById('pr-cod').value = '';
   document.getElementById('pr-nom').value = '';
   document.getElementById('pr-lit').value = 0;
   document.getElementById('pr-dw').checked = true;
 }
+function abrirNuevaTarifa() { resetTarForm(); openModal('modal-tarifa'); }
 function editarTarifa(t) {
   document.getElementById('tar-form-title').textContent = 'Editando Tramo #' + t.id;
   document.getElementById('tf-id').value = t.id;
@@ -244,6 +270,7 @@ function editarTarifa(t) {
   document.getElementById('tf-pre').value = t.precio;
   document.getElementById('tf-bu').value = t.bonificacion_unidades || 0;
   document.getElementById('tf-bp').value = t.bonificacion_producto || '';
+  openModal('modal-tarifa');
 }
 function copiarApiCatalogo() {
   const url = window.location.origin + '/api/public/catalogo.json';
@@ -254,13 +281,14 @@ function copiarApiCatalogo() {
   });
 }
 function resetTarForm() {
-  document.getElementById('tar-form-title').textContent = 'Agregar / Editar Tarifa y Bono';
+  document.getElementById('tar-form-title').textContent = 'Nueva Tarifa y Bono';
   document.getElementById('tf-id').value = '';
   document.getElementById('tf-min').value = 1;
   document.getElementById('tf-max').value = '';
   document.getElementById('tf-pre').value = '';
   document.getElementById('tf-bu').value = 0;
 }
+function abrirNuevaZona() { resetZonaForm(); openModal('modal-zona-entrega'); }
 function editarZonaEntrega(z) {
   document.getElementById('ze-form-title').textContent = 'Editando ' + z.distrito;
   document.getElementById('ze-id').value = z.id;
@@ -271,9 +299,10 @@ function editarZonaEntrega(z) {
   document.getElementById('ze-rec').value = z.recargo_movilidad || 0;
   document.getElementById('ze-ord').value = z.orden || 50;
   document.getElementById('ze-act').checked = Boolean(z.activo);
+  openModal('modal-zona-entrega');
 }
 function resetZonaForm() {
-  document.getElementById('ze-form-title').textContent = 'Agregar / Editar Distrito';
+  document.getElementById('ze-form-title').textContent = 'Nuevo Distrito';
   document.getElementById('ze-id').value = '';
   document.getElementById('ze-dist').value = '';
   document.getElementById('ze-zona').value = '';

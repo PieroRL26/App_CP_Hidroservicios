@@ -137,6 +137,30 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.classList.add('sidebar-collapsed');
   }
 
+  // Persistir estado abierto/plegado de cada grupo del menú lateral
+  let savedGroups = {};
+  try {
+    savedGroups = JSON.parse(localStorage.getItem('acqua_sidebar_groups') || '{}') || {};
+  } catch (_e) {
+    savedGroups = {};
+  }
+  document.querySelectorAll('details[data-sidebar-group]').forEach((det) => {
+    const g = det.dataset.sidebarGroup;
+    const hasActive = Boolean(det.querySelector('a.border-sky-400'));
+    if (hasActive) {
+      det.open = true;
+    } else if (g && Object.prototype.hasOwnProperty.call(savedGroups, g)) {
+      det.open = Boolean(savedGroups[g]);
+    }
+    det.addEventListener('toggle', () => {
+      try {
+        const curr = JSON.parse(localStorage.getItem('acqua_sidebar_groups') || '{}') || {};
+        curr[g] = det.open;
+        localStorage.setItem('acqua_sidebar_groups', JSON.stringify(curr));
+      } catch (_e) {}
+    });
+  });
+
   const catModal = document.getElementById('modal-catalogo-nuevo');
   if (catModal) {
     catModal.addEventListener('cancel', (ev) => {

@@ -20,9 +20,13 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "2.14.0"
+APP_VERSION = "2.15.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
+ENCARGADOS_CALIDAD = (
+    "Supervisor Piero Rondan Lopez",
+    "Gerente Cristian Del Rio",
+)
 PRODUCTOS_HIELO = ("ICE15KG", "ICE3KG")
 CATEGORIAS_GASTO_HIELO = (
     "Compra de Hielo",
@@ -342,6 +346,8 @@ class LoteIn(BaseModel):
     observaciones: str = ""
     lineas: List[LineaLote]
     lavado: Optional[LavadoIn] = None
+    omitir_bloqueo_calidad: bool = False
+    encargado_liberacion: str = ""
 
 
 class VentaItemIn(BaseModel):

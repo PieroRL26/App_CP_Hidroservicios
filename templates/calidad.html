@@ -2,10 +2,17 @@
 {% block content %}
 
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-  <div class="mb-3">
-    <h2 class="text-sm font-bold text-slate-900">Matriz de Liberación Sanitaria por Lote (Bloqueo Automático)</h2>
-    <p class="text-xs text-slate-500">Regla DIGESA: Ningún lote pasa a Disponible para Venta sin los 5 puntos de muestreo conformes.</p>
+<div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+  <div>
+    <h2 class="text-sm font-bold text-slate-900">Matriz de Liberación Sanitaria por Lote (Bloqueo Opcional con Encargado)</h2>
+    <p class="text-xs text-slate-500">Regla DIGESA: Se recomienda aprobar los 5 puntos de muestreo. Si se omite el bloqueo, se exige seleccionar encargado autorizado.</p>
   </div>
+  <div class="flex flex-wrap gap-1.5 no-print">
+    <button type="button" onclick="openModal('modal-qc-lectura')" class="btn btn-primary btn-xs text-white">+ Lectura Fisicoquímica</button>
+    <button type="button" onclick="openModal('modal-qc-micro')" class="btn btn-success btn-xs text-white">+ Ensayo Micro</button>
+    <button type="button" onclick="openModal('modal-qc-descarga')" class="btn btn-warning btn-xs">+ Descarga VMA</button>
+  </div>
+</div>
   <table class="table table-xs w-full">
     <thead>
       <tr class="text-slate-500">
@@ -20,7 +27,11 @@
       <tr class="{{ 'bg-red-50' if l.estado == 'CUARENTENA' else 'hover' }}">
         <td><div class="font-bold text-sky-700">{{ l.codigo }}</div><div class="text-[10px] text-slate-400">{{ l.fecha }}</div></td>
         <td>
-          {% if l.estado == 'LIBERADO' %}<span class="pill pill-green">✅ LIBERADO</span>
+          {% if l.estado == 'LIBERADO' %}
+            <span class="pill pill-green">✅ LIBERADO</span>
+            {% if l.liberado_sin_qc and l.encargado_liberacion %}
+            <div class="text-[10px] text-amber-700 font-semibold mt-0.5">Sin bloqueo QC · {{ l.encargado_liberacion }}</div>
+            {% endif %}
           {% elif l.estado == 'CUARENTENA' %}<span class="pill pill-red">🔴 CUARENTENA</span><div class="text-[10px] text-red-700 mt-1 max-w-xs">{{ l.motivo_bloqueo }}</div>
           {% elif l.estado == 'DESCARTADO' %}<span class="pill pill-slate">DESCARTADO</span>
           {% else %}<span class="pill pill-amber">⏳ EN ANÁLISIS</span>{% endif %}
@@ -33,7 +44,10 @@
           {% else %}<span class="text-red-700 font-bold" title="{{ q.desviaciones }}">NO OK</span>{% endif %}
         </td>
         {% endfor %}
-        <td>
+        <td class="space-y-1 whitespace-nowrap">
+          {% if l.estado in ('EN_ANALISIS', 'CUARENTENA') %}
+          <button type="button" onclick="abrirLiberarDirectoCal({{ l.id }}, '{{ l.codigo }}')" class="btn btn-xs btn-success text-white">🔓 Liberar</button>
+          {% endif %}
           {% if l.estado == 'CUARENTENA' %}
           <details class="text-[11px]">
             <summary class="cursor-pointer text-amber-700 font-semibold">Gestionar cuarentena</summary>
@@ -49,7 +63,7 @@
               </form>
             </div>
           </details>
-          {% else %}—{% endif %}
+          {% elif l.estado != 'EN_ANALISIS' %}—{% endif %}
         </td>
       </tr>
       {% endfor %}
@@ -57,20 +71,23 @@
   </table>
 </section>
 
-<!-- Formularios de Registro -->
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <h3 class="text-sm font-bold text-sky-700">Registrar Análisis Fisicoquímico</h3>
-    <form method="post" action="/calidad/lectura" class="space-y-2 text-xs">
-      <select name="lote_id" required class="select select-bordered select-xs w-full bg-white">
+<!-- Modales de Registro de Calidad -->
+<dialog id="modal-qc-lectura" class="modal">
+  <div class="modal-box bg-white max-w-lg">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="text-sm font-bold text-sky-700">Registrar Análisis Fisicoquímico</h3>
+      <button type="button" onclick="closeModal('modal-qc-lectura')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/calidad/lectura" class="space-y-2.5 text-xs">
+      <select name="lote_id" required class="select select-bordered input-sm w-full bg-white">
         {% for l in lotes if l.estado != 'DESCARTADO' %}<option value="{{ l.id }}">{{ l.codigo }} ({{ l.estado }})</option>{% endfor %}
       </select>
-      <select name="punto" required class="select select-bordered select-xs w-full bg-white">
+      <select name="punto" required class="select select-bordered input-sm w-full bg-white">
         {% for pk, pv in PUNTOS_MUESTREO.items() %}<option value="{{ pk }}">{{ pv.nombre }}</option>{% endfor %}
       </select>
       <div class="grid grid-cols-2 gap-2">
-        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
-        <input type="time" name="hora" value="10:30" class="input input-bordered input-xs bg-white" />
+        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm bg-white" />
+        <input type="time" name="hora" value="10:30" class="input input-bordered input-sm bg-white" />
       </div>
       <div class="grid grid-cols-2 gap-2">
         <div><label class="text-[10px] text-slate-500">pH (PT: 6.5-8.5)</label><input type="number" step="0.01" name="ph" class="input input-bordered input-xs w-full bg-white" /></div>
@@ -82,23 +99,31 @@
         <div><label class="text-[10px] text-slate-500">Turbiedad NTU (&lt;1)</label><input type="number" step="0.01" name="turbiedad" class="input input-bordered input-xs w-full bg-white" /></div>
         <div><label class="text-[10px] text-slate-500">Analista</label><input type="text" name="analista" value="Ing. Lucía Quispe" class="input input-bordered input-xs w-full bg-white" /></div>
       </div>
-      <button type="submit" class="btn btn-primary btn-sm w-full">Evaluar y Guardar Lectura</button>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-qc-lectura')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Evaluar y Guardar Lectura</button>
+      </div>
     </form>
-  </section>
+  </div>
+</dialog>
 
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <h3 class="text-sm font-bold text-emerald-700">Control Microbiológico / Lab.</h3>
-    <form method="post" action="/calidad/micro" class="space-y-2 text-xs">
-      <select name="lote_id" class="select select-bordered select-xs w-full bg-white">
+<dialog id="modal-qc-micro" class="modal">
+  <div class="modal-box bg-white max-w-lg">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="text-sm font-bold text-emerald-700">Control Microbiológico / Lab.</h3>
+      <button type="button" onclick="closeModal('modal-qc-micro')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/calidad/micro" class="space-y-2.5 text-xs">
+      <select name="lote_id" class="select select-bordered input-sm w-full bg-white">
         <option value="">-- Monitoreo periódico general --</option>
         {% for l in lotes %}<option value="{{ l.id }}">{{ l.codigo }}</option>{% endfor %}
       </select>
       <div class="grid grid-cols-2 gap-2">
-        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
-        <input type="text" name="laboratorio" value="CERTILAB INACAL" class="input input-bordered input-xs bg-white" />
+        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm bg-white" />
+        <input type="text" name="laboratorio" value="CERTILAB INACAL" class="input input-bordered input-sm bg-white" />
       </div>
       <div class="grid grid-cols-2 gap-2">
-        <input type="text" name="informe" placeholder="N° Informe" class="input input-bordered input-xs bg-white" />
+        <input type="text" name="informe" placeholder="N° Informe" class="input input-bordered input-sm bg-white" />
         <label class="flex items-center gap-2"><input type="checkbox" name="acreditado" checked class="checkbox checkbox-xs" /> Acreditado</label>
       </div>
       <div class="grid grid-cols-2 gap-2">
@@ -109,16 +134,24 @@
         <div><label class="text-[10px] text-slate-500">Heterótrofos (&le;500)</label><input type="number" step="1" name="heterotrofos" value="10" class="input input-bordered input-xs w-full bg-white" /></div>
         <div><label class="text-[10px] text-slate-500">Obs.</label><input type="text" name="observaciones" class="input input-bordered input-xs w-full bg-white" /></div>
       </div>
-      <button type="submit" class="btn btn-success btn-sm w-full text-white">Registrar Ensayo Micro</button>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-qc-micro')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-success btn-sm text-white">Registrar Ensayo Micro</button>
+      </div>
     </form>
-  </section>
+  </div>
+</dialog>
 
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <h3 class="text-sm font-bold text-amber-700">Descargas / Rechazo OI (VMA)</h3>
-    <form method="post" action="/calidad/descarga" class="space-y-2 text-xs">
+<dialog id="modal-qc-descarga" class="modal">
+  <div class="modal-box bg-white max-w-lg">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="text-sm font-bold text-amber-700">Descargas / Rechazo OI (VMA)</h3>
+      <button type="button" onclick="closeModal('modal-qc-descarga')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/calidad/descarga" class="space-y-2.5 text-xs">
       <div class="grid grid-cols-2 gap-2">
-        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs bg-white" />
-        <select name="lote_id" class="select select-bordered select-xs bg-white">
+        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm bg-white" />
+        <select name="lote_id" class="select select-bordered input-sm bg-white">
           <option value="">-- Lote (opc.) --</option>
           {% for l in lotes %}<option value="{{ l.id }}">{{ l.codigo }}</option>{% endfor %}
         </select>
@@ -131,11 +164,49 @@
         <div><label class="text-[10px] text-slate-500">SST mg/L</label><input type="number" step="1" name="sst" value="40" class="input input-bordered input-xs w-full bg-white" /></div>
         <div><label class="text-[10px] text-slate-500">DBO mg/L</label><input type="number" step="1" name="dbo" value="15" class="input input-bordered input-xs w-full bg-white" /></div>
       </div>
-      <input type="text" name="observaciones" placeholder="Observaciones..." class="input input-bordered input-xs w-full bg-white" />
-      <button type="submit" class="btn btn-warning btn-sm w-full">Registrar Descarga VMA</button>
+      <input type="text" name="observaciones" placeholder="Observaciones..." class="input input-bordered input-sm w-full bg-white" />
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-qc-descarga')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-warning btn-sm">Registrar Descarga VMA</button>
+      </div>
     </form>
-  </section>
-</div>
+  </div>
+</dialog>
+
+<dialog id="modal-liberar-directo-cal" class="modal">
+  <div class="modal-box max-w-md bg-white">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-sm text-slate-900">🔓 Liberar Lote <span id="ldc-cod" class="text-sky-700"></span></h3>
+      <button type="button" onclick="closeModal('modal-liberar-directo-cal')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form id="ldc-form" method="post" class="space-y-3 text-xs">
+      <input type="hidden" name="next_url" value="/calidad" />
+      <p class="text-slate-600">Para omitir el bloqueo automático de calidad debes indicar el encargado autorizado.</p>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Encargado autorizado *</label>
+        <select name="encargado" required class="select select-bordered select-sm w-full bg-white">
+          <option value="">— Seleccionar encargado —</option>
+          {% for enc in ENCARGADOS_CALIDAD %}<option value="{{ enc }}">{{ enc }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Motivo / Nota (opcional)</label>
+        <input type="text" name="motivo" placeholder="Ej. Liberación directa autorizada" class="input input-bordered input-sm w-full bg-white" />
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-liberar-directo-cal')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-success btn-sm text-white">Confirmar Liberación</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+<script>
+function abrirLiberarDirectoCal(id, codigo) {
+  document.getElementById('ldc-cod').textContent = codigo;
+  document.getElementById('ldc-form').action = `/calidad/liberar-directo/${id}`;
+  openModal('modal-liberar-directo-cal');
+}
+</script>
 
 <!-- Tabla Lecturas Fisicoquímicas con Editar / Eliminar -->
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">

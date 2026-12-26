@@ -2346,6 +2346,88 @@ def test_hielo_kardex_edicion_y_empresa_web_sync(seeded_env, monkeypatch):
         assert client.post("/configuracion/publicar-web", follow_redirects=False).status_code == 403
 
 
+def test_v215_calidad_opcional_encargado_y_max_catalogo(seeded_env):
+    import app as erp_app
+    from models import ENCARGADOS_CALIDAD
+    from services import lineas_disponibles
+
+    assert "Supervisor Piero Rondan Lopez" in ENCARGADOS_CALIDAD
+    assert "Gerente Cristian Del Rio" in ENCARGADOS_CALIDAD
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+            n_before = conn.execute("SELECT COUNT(*) FROM lotes").fetchone()[0]
+
+        base_lote = {
+            "fecha": date.today().isoformat(), "hora_inicio": "08:00", "hora_fin": "10:00",
+            "turno": "Mañana", "operador": "Carlos Mendoza",
+            "agua_cruda_l": "600", "permeado_l": "400",
+            "qty_agua10": "10", "merma_agua10": "0",
+            "qty_bid20c": "5", "merma_bid20c": "0",
+            "qty_bid20r": "0", "merma_bid20r": "0",
+        }
+
+        # 1) Omitir bloqueo SIN encargado -> rechazado
+        r_no_enc = client.post("/produccion/lotes", data={**base_lote, "omitir_bloqueo_calidad": "1", "encargado_liberacion": ""}, follow_redirects=False)
+        assert r_no_enc.status_code == 303 and "err=" in r_no_enc.headers["location"]
+
+        # 2) Omitir bloqueo con encargado NO autorizado -> rechazado
+        r_bad_enc = client.post("/produccion/lotes", data={**base_lote, "omitir_bloqueo_calidad": "1", "encargado_liberacion": "Juan Desconocido"}, follow_redirects=False)
+        assert r_bad_enc.status_code == 303 and "err=" in r_bad_enc.headers["location"]
+
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM lotes").fetchone()[0] == n_before
+
+        # 3) Omitir bloqueo con encargado autorizado -> LIBERADO directo y disponible para venta
+        r_ok = client.post("/produccion/lotes", data={
+            **base_lote, "omitir_bloqueo_calidad": "1",
+            "encargado_liberacion": "Supervisor Piero Rondan Lopez",
+        }, follow_redirects=False)
+        assert r_ok.status_code == 303 and "msg=" in r_ok.headers["location"]
+        with database.db_session(seeded_env) as conn:
+            l_dir = conn.execute("SELECT id, estado, liberado_sin_qc, encargado_liberacion, codigo FROM lotes ORDER BY id DESC LIMIT 1").fetchone()
+            assert l_dir["estado"] == "LIBERADO"
+            assert l_dir["liberado_sin_qc"] == 1
+            assert l_dir["encargado_liberacion"] == "Supervisor Piero Rondan Lopez"
+            disp_cods = {x["codigo"] for x in lineas_disponibles(conn)}
+            assert l_dir["codigo"] in disp_cods
+
+        # 4) Lote normal (EN_ANALISIS) -> liberar directo con Gerente Cristian Del Rio
+        r_norm = client.post("/produccion/lotes", data=base_lote, follow_redirects=False)
+        assert r_norm.status_code == 303 and "msg=" in r_norm.headers["location"]
+        with database.db_session(seeded_env) as conn:
+            l_norm = conn.execute("SELECT id, estado FROM lotes ORDER BY id DESC LIMIT 1").fetchone()
+            assert l_norm["estado"] == "EN_ANALISIS"
+        r_lib = client.post(f"/calidad/liberar-directo/{l_norm['id']}", data={
+            "encargado": "Gerente Cristian Del Rio", "motivo": "Aprobación directa", "next_url": "/calidad",
+        }, follow_redirects=False)
+        assert r_lib.status_code == 303 and "msg=" in r_lib.headers["location"]
+        with database.db_session(seeded_env) as conn:
+            l_norm2 = conn.execute("SELECT estado, liberado_sin_qc, encargado_liberacion FROM lotes WHERE id=?", (l_norm["id"],)).fetchone()
+            assert l_norm2["estado"] == "LIBERADO"
+            assert l_norm2["liberado_sin_qc"] == 1
+            assert l_norm2["encargado_liberacion"] == "Gerente Cristian Del Rio"
+
+        # 5) /api/public/catalogo.json exporta max_cantidad, disponible y registro_sanitario
+        pub = client.get("/api/public/catalogo.json")
+        assert pub.status_code == 200
+        prods = {p["codigo"]: p for p in pub.json()["productos"]}
+        assert prods["ICE15KG"]["max_cantidad"] == 50
+        assert prods["ICE3KG"]["max_cantidad"] == 25
+        assert "disponible" in prods["ICE15KG"]
+        assert "registro_sanitario" in pub.json()["empresa"]
+
+        # 6) Smoke test de todas las pantallas modalizadas + menú optimizado
+        for ruta in ("/hielo", "/produccion", "/calidad", "/clientes", "/compras", "/inventario",
+                     "/activos", "/finanzas", "/productos", "/ventas", "/cotizaciones", "/configuracion"):
+            resp = client.get(ruta)
+            assert resp.status_code == 200, f"Falló {ruta}: {resp.status_code}"
+            assert "<dialog" in resp.text, f"Sin modal <dialog> en {ruta}"
+            assert "data-sidebar-group=" in resp.text
+
+
+
 
 
 

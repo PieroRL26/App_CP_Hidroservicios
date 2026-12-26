@@ -112,6 +112,8 @@ CREATE TABLE IF NOT EXISTS lotes (
     qc_primera INTEGER,                  -- 1 aprobado a la primera, 0 falló en 1ra evaluación
     motivo_bloqueo TEXT,
     liberacion_manual TEXT,
+    liberado_sin_qc INTEGER DEFAULT 0,
+    encargado_liberacion TEXT DEFAULT '',
     observaciones TEXT,
     creado TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -613,6 +615,7 @@ CONFIG_DEFAULT: Dict[str, str] = {
     "doc_mostrar_lotes": "1",
     "doc_mostrar_bonos": "1",
     "erp_inicializado": "0",
+    "bloqueo_calidad_activo": "1",
 }
 
 
@@ -743,6 +746,8 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("productos", "disponible_web", "INTEGER DEFAULT 1")
     add_col("hielo_ventas", "dni", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "ubicacion_maps", "TEXT DEFAULT ''")
+    add_col("lotes", "liberado_sin_qc", "INTEGER DEFAULT 0")
+    add_col("lotes", "encargado_liberacion", "TEXT DEFAULT ''")
     conn.execute("UPDATE cotizaciones SET estado='PENDIENTE' WHERE estado IS NULL OR TRIM(estado)='' OR UPPER(TRIM(estado))='EMITIDA'")
     # Índices de rendimiento (consultas frecuentes en dashboard, ventas, cotizaciones y auditoría)
     for idx_sql in (
