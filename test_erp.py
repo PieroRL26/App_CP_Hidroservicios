@@ -221,10 +221,12 @@ def test_tiered_pricing_and_igv_breakdown(seeded_env):
         assert precio_unitario(conn, "ICE15KG", 9)[0] == 3.50
         assert precio_unitario(conn, "ICE15KG", 10)[0] == 2.50
         assert precio_unitario(conn, "ICE15KG", 25)[0] == 2.00
+        assert precio_unitario(conn, "ICE15KG", 50)[0] == 2.00
         assert precio_unitario(conn, "ICE3KG", 1)[0] == 6.50
         assert precio_unitario(conn, "ICE3KG", 4)[0] == 6.50
         assert precio_unitario(conn, "ICE3KG", 5)[0] == 5.00
         assert precio_unitario(conn, "ICE3KG", 15)[0] == 4.00
+        assert precio_unitario(conn, "ICE3KG", 25)[0] == 4.00
         assert precio_unitario(conn, "ACC", 1)[0] == 50.00
 
         cli = conn.execute("SELECT id FROM clientes WHERE doc_tipo='6' LIMIT 1").fetchone()[0]
@@ -1413,15 +1415,15 @@ def test_v28_cotizacion_prospecto_distritos_minimos_impresion(seeded_env, tmp_pa
         assert len(it3) == 1 and it3[0]["cantidad"] == 10
         cli_col = next(r for r in conn.execute("PRAGMA table_info(cotizaciones)").fetchall() if r[1] == "cliente_id")
         assert cli_col[3] == 0  # nullable!
-        assert len(zonas_entrega_listado(conn)) == 16
+        assert len(zonas_entrega_listado(conn)) == 7
 
     # 2) Configurar productos y tarifas reales (min_qty > 1 en AGUA10, ICE15KG, ICE3KG)
     with database.db_session(seeded_env) as conn:
-        assert len(zonas_entrega_listado(conn)) == 16
+        assert len(zonas_entrega_listado(conn)) == 7
         pp = obtener_distrito_cfg(conn, "Puente Piedra")
         ancon = obtener_distrito_cfg(conn, "Ancón")
-        assert pp["minimo_ruta"] == 75.0 and pp["minimo_inmediato"] == 150.0
-        assert ancon["minimo_ruta"] == 30.0 and ancon["minimo_inmediato"] == 55.0
+        assert pp["minimo_ruta"] == 80.0 and pp["minimo_inmediato"] == 150.0
+        assert ancon["minimo_ruta"] == 30.0 and ancon["minimo_inmediato"] == 50.0
 
         # 4 estados de evaluar_pedido_distrito
         assert evaluar_pedido_distrito(5, pp, es_recojo_planta=True)["estado"] == "recojo_en_planta"
@@ -1430,7 +1432,7 @@ def test_v28_cotizacion_prospecto_distritos_minimos_impresion(seeded_env, tmp_pa
         assert ev_ruta["estado"] == "dia_de_ruta" and ev_ruta["cumple_ruta"] and not ev_ruta["cumple_inmediato"]
         assert ev_ruta["falta_inmediato"] == pytest.approx(70.0)
         ev_bajo = evaluar_pedido_distrito(40, pp)
-        assert ev_bajo["estado"] == "bajo_minimo" and ev_bajo["falta_ruta"] == pytest.approx(35.0)
+        assert ev_bajo["estado"] == "bajo_minimo" and ev_bajo["falta_ruta"] == pytest.approx(40.0)
         assert ev_bajo["falta_inmediato"] == pytest.approx(110.0)
 
         # Tarifas reales de producción
@@ -1469,7 +1471,7 @@ def test_v28_cotizacion_prospecto_distritos_minimos_impresion(seeded_env, tmp_pa
         assert d["cumple_minimos_producto"] is False
         assert d["alertas_minimo_producto"][0]["min_cantidad"] == 10
         assert d["evaluacion_distrito"]["estado"] == "bajo_minimo"
-        assert d["recomendaciones"]["ajuste_ruta"]["qty_sugerida"] == 20  # 20 x 3.80 = 76.00 >= 75
+        assert d["recomendaciones"]["ajuste_ruta"]["qty_sugerida"] == 22  # 22 x 3.80 = 83.60 >= 80
 
         # 4) /api/cotizaciones PERMITE guardar AGUA10 x 5 (bajo mínimo solo muestra aviso, no bloquea)
         r_warn = client.post("/api/cotizaciones?vigencia_dias=7", json={
@@ -1515,7 +1517,7 @@ def test_v28_cotizacion_prospecto_distritos_minimos_impresion(seeded_env, tmp_pa
         cat = r_cat.json()
         assert cat["reglas_entrega"]["recojo_sin_minimo"] is True
         assert cat["reglas_entrega"]["recojo_en_planta"]["etiqueta"] == "Recojo en planta (Ancón)"
-        assert len(cat["reglas_entrega"]["distritos"]) == 16
+        assert len(cat["reglas_entrega"]["distritos"]) == 7
         for d_item in cat["reglas_entrega"]["distritos"]:
             assert "envio_gratis" in d_item
             assert "coordinar_whatsapp" in d_item
@@ -1687,18 +1689,16 @@ def test_tarifario_35_tramos_estrategia_minorista_mayorista(seeded_env):
         ("BID20R", 16, 6.20, 0, ""), ("BID20R", 19, 6.20, 0, ""),
         ("BID20R", 20, 6.00, 1, "AGUA10"), ("BID20R", 39, 6.00, 1, "AGUA10"),
         ("BID20R", 40, 6.00, 2, "AGUA10"),
-        # ICE15KG (5: 1 minorista + 4 mayoristas)
+        # ICE15KG (4: 1 minorista + 3 mayoristas, tope 50 unid.)
         ("ICE15KG", 1, 3.50, 0, ""), ("ICE15KG", 9, 3.50, 0, ""),
         ("ICE15KG", 10, 2.50, 0, ""), ("ICE15KG", 24, 2.50, 0, ""),
         ("ICE15KG", 25, 2.00, 0, ""), ("ICE15KG", 49, 2.00, 0, ""),
-        ("ICE15KG", 50, 2.00, 1, "ICE15KG"), ("ICE15KG", 99, 2.00, 1, "ICE15KG"),
-        ("ICE15KG", 100, 2.00, 4, "ICE15KG"),
-        # ICE3KG (5: 1 minorista + 4 mayoristas)
+        ("ICE15KG", 50, 2.00, 1, "ICE15KG"), ("ICE15KG", 60, 2.00, 1, "ICE15KG"),
+        # ICE3KG (4: 1 minorista + 3 mayoristas, tope 25 unid.)
         ("ICE3KG", 1, 6.50, 0, ""), ("ICE3KG", 4, 6.50, 0, ""),
         ("ICE3KG", 5, 5.00, 0, ""), ("ICE3KG", 14, 5.00, 0, ""),
         ("ICE3KG", 15, 4.00, 0, ""), ("ICE3KG", 24, 4.00, 0, ""),
-        ("ICE3KG", 25, 4.00, 1, "ICE3KG"), ("ICE3KG", 49, 4.00, 1, "ICE3KG"),
-        ("ICE3KG", 50, 4.00, 2, "ICE3KG"),
+        ("ICE3KG", 25, 4.00, 1, "ICE3KG"), ("ICE3KG", 35, 4.00, 1, "ICE3KG"),
     ]
     with database.db_session(seeded_env) as conn:
         for cod, qty, precio_esp, bono_u, bono_p in esperados:
@@ -1707,30 +1707,31 @@ def test_tarifario_35_tramos_estrategia_minorista_mayorista(seeded_env):
             assert precio_real == pytest.approx(precio_esp), f"{cod} x{qty}: {precio_real} != {precio_esp}"
             assert bu_real == bono_u, f"{cod} x{qty} bono: {bu_real} != {bono_u}"
             assert bp_real == bono_p, f"{cod} x{qty} bono prod: {bp_real} != {bono_p}"
-        # Exactamente 28 filas bicanal (5 minoristas + 23 mayoristas) y 16 distritos individuales
+        #Exacto sin "o más" ni infinito en el tope
+        assert tarifa_detalle(conn, "ICE15KG", 50)["tramo"] == "50 unid."
+        assert tarifa_detalle(conn, "ICE3KG", 25)["tramo"] == "25 unid."
+        # Exactamente 26 filas bicanal (5 minoristas + 21 mayoristas) y 7 distritos simplificados
         total_bicanal = conn.execute(
             "SELECT COUNT(*) FROM tarifas WHERE producto IN ('AGUA10','BID20C','BID20R','ICE15KG','ICE3KG')"
         ).fetchone()[0]
-        assert total_bicanal == 28
-        zonas_dist = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT distrito, minimo_ruta, minimo_inmediato FROM zonas_entrega")}
-        assert len(zonas_dist) == 16
-        assert "Los Olivos, Comas, otros" not in zonas_dist
-        for d, mr, mi in [
-            ("Ancón", 30, 55), ("Villas de Ancón", 30, 55), ("Miramar", 30, 55),
-            ("Playa Hermosa", 40, 75), ("Santa Rosa", 40, 75), ("Arboleda", 40, 75), ("Profam", 40, 75),
-            ("Pachacútec", 75, 150), ("Mi Perú", 75, 150), ("Puente Piedra", 75, 150), ("Ventanilla", 75, 150),
-            ("Carabayllo", 115, 220),
-            ("Los Olivos", 150, 300), ("Comas", 150, 300),
-            ("San Martín de Porres", 160, 320),
-            ("Otros distritos", 180, 360),
+        assert total_bicanal == 26
+        zonas_dist = {r[0]: (r[1], r[2], r[3]) for r in conn.execute("SELECT distrito, minimo_ruta, minimo_inmediato, recargo_movilidad FROM zonas_entrega")}
+        assert len(zonas_dist) == 7
+        for eliminado in ("Comas", "Los Olivos", "Carabayllo", "San Martín de Porres", "Ventanilla"):
+            assert eliminado not in zonas_dist
+        for d, mr, mi, rec in [
+            ("Ancón", 30, 50, 5), ("Villas de Ancón", 30, 50, 5), ("Miramar", 30, 50, 5),
+            ("Santa Rosa", 40, 70, 7), ("Arboleda", 40, 70, 7),
+            ("Puente Piedra", 80, 150, 12),
+            ("Otros distritos (Consultar)", 0, 0, 0),
         ]:
-            assert zonas_dist[d] == (mr, mi), f"Zona {d}: {zonas_dist.get(d)}"
+            assert zonas_dist[d] == (mr, mi, rec), f"Zona {d}: {zonas_dist.get(d)}"
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         r = client.get("/api/public/catalogo.json")
         assert r.status_code == 200
         assert "General" not in r.json()["zonas_reparto"]
-        assert len(r.json()["zonas_reparto"]) == 16
+        assert len(r.json()["zonas_reparto"]) == 7
         por_cod = {p["codigo"]: p for p in r.json()["productos"]}
         for cod, pb, pd in [
             ("AGUA10", 5.5, 3.8),
@@ -1742,6 +1743,12 @@ def test_tarifario_35_tramos_estrategia_minorista_mayorista(seeded_env):
             assert por_cod[cod]["min_cantidad"] == 1
             assert por_cod[cod]["precio_base"] == pytest.approx(pb)
             assert por_cod[cod]["precio_desde"] == pytest.approx(pd)
+        # Stock web inicial: AGUA10 y BID20R sin stock; ICE15KG, ICE3KG y BID20C en stock
+        assert por_cod["AGUA10"]["disponible"] is False
+        assert por_cod["BID20R"]["disponible"] is False
+        assert por_cod["ICE15KG"]["disponible"] is True
+        assert por_cod["ICE3KG"]["disponible"] is True
+        assert por_cod["BID20C"]["disponible"] is True
 
 
 def test_modulo_cotizaciones_y_conversion_a_venta(seeded_env):
@@ -1875,6 +1882,36 @@ def test_publicar_web_boton_rbac_y_dispatch(seeded_env, monkeypatch):
         with database.db_session(seeded_env) as conn:
             ev = conn.execute("SELECT accion FROM audit_log WHERE accion='PUBLICAR_WEB'").fetchone()
             assert ev is not None
+
+
+def test_toggle_stock_web_rbac_y_autosync(seeded_env, monkeypatch):
+    import app as erp_app
+    import routers.productos as rp
+    import security
+
+    dispatches = []
+    monkeypatch.setattr(rp, "_disparar_sync_web_github", lambda repo, tok: (dispatches.append((repo, tok)) or (True, "HTTP 204")))
+    monkeypatch.setenv("ERP_GITHUB_DISPATCH_TOKEN", "ghp_stock_test")
+    monkeypatch.setenv("ERP_GITHUB_WEB_REPO", "PieroRL26/web-planta-de-agua")
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '1')")
+
+        # VENTAS no puede cambiar stock web (403)
+        assert client.post("/login", data={"usuario": "ventas", "password": "ventas123"}, follow_redirects=False).status_code == 303
+        assert client.post("/productos/AGUA10/toggle-stock-web", follow_redirects=False).status_code == 403
+
+        # ADMIN alterna AGUA10: 0 -> 1 -> 0 y dispara auto-sync
+        client.cookies.delete(security.SESSION_COOKIE)
+        assert client.post("/login", data={"usuario": "admin", "password": "admin123"}, follow_redirects=False).status_code == 303
+        r1 = client.post("/productos/AGUA10/toggle-stock-web", follow_redirects=False)
+        assert r1.status_code == 303 and "EN+STOCK" in r1.headers["location"]
+        assert client.get("/api/public/catalogo.json").json()["productos"][0]["disponible"] is True
+        r2 = client.post("/productos/AGUA10/toggle-stock-web", follow_redirects=False)
+        assert r2.status_code == 303 and "SIN+STOCK" in r2.headers["location"]
+        assert client.get("/api/public/catalogo.json").json()["productos"][0]["disponible"] is False
+        assert len(dispatches) == 2
 
 
 def test_integridad_crud_ventas_cotizaciones_compras_y_flujo_caja(seeded_env):

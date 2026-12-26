@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS productos (
     cuenta_bidones INTEGER DEFAULT 0,
     requiere_lote INTEGER DEFAULT 0,
     activo INTEGER DEFAULT 1,
+    disponible_web INTEGER DEFAULT 1,
     orden INTEGER DEFAULT 99
 );
 
@@ -684,6 +685,7 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     # Asegurar columnas de estado/conversión en cotizaciones (v2.9)
     add_col("cotizaciones", "estado", "TEXT DEFAULT 'PENDIENTE'")
     add_col("cotizaciones", "venta_id", "INTEGER DEFAULT NULL")
+    add_col("productos", "disponible_web", "INTEGER DEFAULT 1")
     conn.execute("UPDATE cotizaciones SET estado='PENDIENTE' WHERE estado IS NULL OR TRIM(estado)='' OR UPPER(TRIM(estado))='EMITIDA'")
     # Índices de rendimiento (consultas frecuentes en dashboard, ventas, cotizaciones y auditoría)
     for idx_sql in (
@@ -755,6 +757,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_bid20r_v291(conn)
         _migrar_bicanal_v210(conn)
         _migrar_hielo_v211(conn)
+        _migrar_v212_stock_distritos_hielo(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -894,6 +897,42 @@ def _migrar_hielo_v211(conn: sqlite3.Connection) -> None:
         nuevos_tramos,
     )
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('tarifario_hielo_v211', '1')")
+
+
+def _migrar_v212_stock_distritos_hielo(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v2.12: tope 50/25 en hielo, 7 distritos con delivery aparte y stock web."""
+    from models import PRODUCTOS, TARIFAS_DEFAULT, ZONAS_ENTREGA_DEFAULT
+
+    flag = conn.execute("SELECT valor FROM config WHERE clave='migracion_v212'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+    # 1. Reemplazar tarifas de hielo por los 4+4 tramos con tope exacto (50 / 25)
+    codigos_hielo = ("ICE15KG", "ICE3KG")
+    for cod in codigos_hielo:
+        p = PRODUCTOS[cod]
+        conn.execute(
+            "INSERT OR IGNORE INTO productos(codigo,nombre,litros,producible,cuenta_bidones,requiere_lote,activo,disponible_web,orden) "
+            "VALUES (?,?,?,?,?,?,1,1,?)",
+            (cod, p["nombre"], p["litros"], int(p["producible"]), int(p["cuenta_bidones"]),
+             int(p["requiere_lote"]), p["orden"]),
+        )
+    conn.execute("DELETE FROM tarifas WHERE producto IN ('ICE15KG', 'ICE3KG')")
+    conn.executemany(
+        "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
+        "VALUES (?,?,?,?,?,?)",
+        [t for t in TARIFAS_DEFAULT if t[0] in codigos_hielo],
+    )
+    # 2. Reemplazar zonas_entrega con los 7 distritos simplificados (envío programado + delivery aparte)
+    conn.execute("DELETE FROM zonas_entrega")
+    conn.executemany(
+        "INSERT INTO zonas_entrega(orden, zona, distrito, minimo_ruta, minimo_inmediato, recargo_movilidad, activo) "
+        "VALUES (?,?,?,?,?,?,1)",
+        ZONAS_ENTREGA_DEFAULT,
+    )
+    # 3. Stock web inicial: AGUA10 y BID20R (y ICE5KG si existe) en Sin stock (0)
+    conn.execute("UPDATE productos SET disponible_web=0 WHERE codigo IN ('AGUA10', 'BID20R', 'ICE5KG')")
+    conn.execute("UPDATE productos SET disponible_web=1 WHERE codigo IN ('ICE15KG', 'ICE3KG', 'BID20C')")
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v212', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

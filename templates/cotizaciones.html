@@ -103,11 +103,15 @@
 
   <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 items-end">
     <div class="sm:col-span-2">
-      <label class="block text-[11px] font-semibold text-slate-700 mb-1">Distrito / Zona de Entrega</label>
-      <select id="cot-distrito" onchange="recalcularCot()" class="select select-bordered select-xs w-full bg-white">
+      <label class="block text-[11px] font-semibold text-slate-700 mb-1">Distrito / Zona de Envío Programado</label>
+      <select id="cot-distrito" onchange="syncDelivDestino(); recalcularCot();" class="select select-bordered select-xs w-full bg-white">
         <option value="">— Seleccionar distrito —</option>
         {% for z in zonas_entrega %}
-        <option value="{{ z.distrito }}">{{ z.distrito }} — {{ z.zona }} [Ruta S/ {{ "%.0f"|format(z.minimo_ruta) }} · Inm. S/ {{ "%.0f"|format(z.minimo_inmediato) }}]</option>
+        {% if 'otros' in z.distrito|lower %}
+        <option value="{{ z.distrito }}">{{ z.distrito }} — {{ z.zona }} [Evaluar por km / Google Maps]</option>
+        {% else %}
+        <option value="{{ z.distrito }}">{{ z.distrito }} — {{ z.zona }} [Prog. S/ {{ "%.0f"|format(z.minimo_ruta) }} · Gratis ≥ S/ {{ "%.0f"|format(z.minimo_inmediato) }}{% if z.recargo_movilidad > 0 %} · Deliv. S/ {{ "%.0f"|format(z.recargo_movilidad) }}{% endif %}]</option>
+        {% endif %}
         {% endfor %}
       </select>
     </div>
@@ -115,6 +119,43 @@
       <input type="checkbox" id="cot-recojo" onchange="toggleCotRecojo()" class="checkbox checkbox-xs checkbox-primary" />
       Recojo en planta (sin mínimo)
     </label>
+  </div>
+
+  <!-- EVALUADOR DE DELIVERY POR KILÓMETROS (GOOGLE MAPS) -->
+  <div id="deliv-calc-card" class="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <strong class="text-sky-950">📍 Evaluador de Delivery por Kilómetros (Google Maps)</strong>
+        <span class="block text-[11px] text-slate-600">Origen: AA. HH. 21 de Marzo Mz. C Lt. 20, Ancón</span>
+      </div>
+      <a id="deliv-maps-link" href="https://www.google.com/maps/dir/?api=1&origin=AA.+HH.+21+de+Marzo+Mz.+C+Lt.+20,+Anc%C3%B3n,+Lima,+Per%C3%BA&destination=Anc%C3%B3n,+Lima,+Per%C3%BA&travelmode=driving" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-info text-white">🗺️ Abrir ruta en Google Maps</a>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-6 gap-2 items-end">
+      <div class="sm:col-span-2">
+        <label class="block text-[10px] font-semibold text-slate-700 mb-0.5">Destino (dirección o distrito)</label>
+        <input type="text" id="deliv-destino" oninput="actualizarLinkMaps()" placeholder="Ej. Av. Puente Piedra 450, Lima" class="input input-bordered input-xs w-full bg-white" />
+      </div>
+      <div>
+        <label class="block text-[10px] font-semibold text-slate-700 mb-0.5">Distancia ida (km)</label>
+        <input type="number" step="0.1" min="0" id="deliv-km" value="0" oninput="calcularDeliveryKm()" class="input input-bordered input-xs w-full bg-white" />
+      </div>
+      <div>
+        <label class="block text-[10px] font-semibold text-slate-700 mb-0.5">Base (S/)</label>
+        <input type="number" step="0.5" min="0" id="deliv-base" value="3.00" oninput="calcularDeliveryKm()" class="input input-bordered input-xs w-full bg-white" />
+      </div>
+      <div>
+        <label class="block text-[10px] font-semibold text-slate-700 mb-0.5">Tarifa / km (S/)</label>
+        <input type="number" step="0.1" min="0" id="deliv-tarifa-km" value="1.50" oninput="calcularDeliveryKm()" class="input input-bordered input-xs w-full bg-white" />
+      </div>
+      <label class="flex items-center gap-1.5 h-6 cursor-pointer text-[11px] font-semibold text-slate-700">
+        <input type="checkbox" id="deliv-ida-vuelta" onchange="calcularDeliveryKm()" class="checkbox checkbox-xs checkbox-info" />
+        Ida y vuelta (×2)
+      </label>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/80 pt-2">
+      <div id="deliv-res-txt" class="text-[11px] font-medium text-sky-950">Ingresa los km vistos en Google Maps para calcular el costo de delivery y cuidar tu margen.</div>
+      <button type="button" onclick="agregarDeliveryObs()" class="btn btn-xs btn-outline border-sky-400 text-sky-900 bg-white">➕ Agregar a Observaciones</button>
+    </div>
   </div>
 
   <div class="space-y-2">
@@ -254,8 +295,8 @@ const COT_QUICK = {
   AGUA10: [1, 10, 15, 20, 40, 100],
   BID20C: [1, 5, 10, 20],
   BID20R: [1, 5, 12, 20, 40],
-  ICE15KG: [1, 10, 25, 50, 100],
-  ICE3KG: [1, 5, 15, 25, 50],
+  ICE15KG: [1, 10, 25, 50],
+  ICE3KG: [1, 5, 15, 25],
 };
 
 function esCotNuevo() {
@@ -424,28 +465,93 @@ async function recalcularCot() {
   const evTxt = document.getElementById('cot-envio-txt');
   const evBar = document.getElementById('cot-envio-bar');
   const ev = d.evaluacion_distrito || {};
+  window._ultimoTotalCot = Number(d.total || 0);
+  calcularDeliveryKm();
   if (ev.estado === 'recojo_en_planta') {
     evBox.className = 'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1.5';
     evTxt.textContent = '✅ Recojo en planta (Ancón): sin mínimo (desde 1 unidad).';
     evBar.value = 100;
+  } else if (ev.distrito && ev.distrito.toLowerCase().includes('otros')) {
+    evBox.className = 'rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1.5';
+    evTxt.innerHTML = '📍 <strong>Otros distritos:</strong> Usa el evaluador de kilómetros con Google Maps arriba para calcular el costo de delivery según distancia y cuidar tu margen.';
+    evBar.value = 0;
   } else if (ev.minimo_ruta) {
     const pct = Math.min(100, Math.round((Number(d.total || 0) / Number(ev.minimo_ruta)) * 100));
     evBar.value = pct;
+    const rec = Number(ev.recargo_movilidad || 0);
+    const recTxt = rec > 0 ? ` (delivery aparte: S/ ${rec.toFixed(2)})` : '';
     if (ev.estado === 'envio_inmediato') {
       evBox.className = 'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1.5';
-      evTxt.textContent = `✅ Cumple envío inmediato en ${ev.distrito} (≥ S/ ${Number(ev.minimo_inmediato).toFixed(2)}).`;
+      evTxt.textContent = `✅ ¡Cumple envío programado GRATIS en ${ev.distrito}! (≥ S/ ${Number(ev.minimo_inmediato).toFixed(2)}).`;
     } else if (ev.estado === 'dia_de_ruta') {
-      evBox.className = 'rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-1.5';
-      evTxt.textContent = `✅ Cumple ruta en ${ev.distrito} (S/ ${Number(ev.minimo_ruta).toFixed(2)}). Faltan S/ ${Number(ev.falta_inmediato).toFixed(2)} para envío inmediato.`;
+      evBox.className = 'rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 space-y-1.5';
+      evTxt.textContent = `✅ Envío programado habilitado en ${ev.distrito}${recTxt}. Faltan S/ ${Number(ev.falta_inmediato).toFixed(2)} para envío GRATIS (S/ ${Number(ev.minimo_inmediato).toFixed(2)}).`;
     } else {
-      const esGratis = Number(ev.minimo_ruta) <= 40;
       evBox.className = 'rounded-xl border border-orange-300 bg-orange-50 p-3 text-xs text-orange-950 space-y-2';
-      evTxt.innerHTML = `<div>Te faltan <strong>S/ ${Number(ev.falta_ruta).toFixed(2)}</strong> para ${esGratis ? 'envío gratis' : 'el mínimo de envío'} en ${escapeHtml(ev.distrito)} (S/ ${Number(ev.minimo_ruta).toFixed(2)}).</div>` +
+      evTxt.innerHTML = `<div>Te faltan <strong>S/ ${Number(ev.falta_ruta).toFixed(2)}</strong> para envío programado en ${escapeHtml(ev.distrito)} (mín. S/ ${Number(ev.minimo_ruta).toFixed(2)}${escapeHtml(recTxt)}).</div>` +
         `<button type="button" class="btn-cot-recojo-planta btn btn-xs btn-outline border-orange-400 text-orange-900 mt-1.5">Cambiar a Recojo en Planta (sin mínimo)</button>`;
     }
   } else {
     evBox.classList.add('hidden');
   }
+}
+
+const DELIV_ORIGEN = 'AA. HH. 21 de Marzo Mz. C Lt. 20, Ancón, Lima, Perú';
+function syncDelivDestino() {
+  const dirEl = document.getElementById('cot-prosp-dir');
+  const distEl = document.getElementById('cot-distrito');
+  const destEl = document.getElementById('deliv-destino');
+  if (!destEl) return;
+  const dir = dirEl && !document.getElementById('cot-cli-nuevo-wrap').classList.contains('hidden') ? dirEl.value.trim() : '';
+  const dist = distEl ? distEl.value.trim() : '';
+  if (dir) destEl.value = dist && !dist.toLowerCase().includes('otros') ? `${dir}, ${dist}, Lima, Perú` : `${dir}, Lima, Perú`;
+  else if (dist && !dist.toLowerCase().includes('otros')) destEl.value = `${dist}, Lima, Perú`;
+  actualizarLinkMaps();
+}
+
+function actualizarLinkMaps() {
+  const link = document.getElementById('deliv-maps-link');
+  const dest = (document.getElementById('deliv-destino')?.value || 'Ancón, Lima, Perú').trim();
+  if (!link) return;
+  link.href = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(DELIV_ORIGEN)}&destination=${encodeURIComponent(dest || 'Ancón, Lima, Perú')}&travelmode=driving`;
+}
+
+function calcularDeliveryKm() {
+  const km = Math.max(0, parseFloat(document.getElementById('deliv-km')?.value || '0') || 0);
+  const base = Math.max(0, parseFloat(document.getElementById('deliv-base')?.value || '0') || 0);
+  const tkm = Math.max(0, parseFloat(document.getElementById('deliv-tarifa-km')?.value || '0') || 0);
+  const idaVuelta = Boolean(document.getElementById('deliv-ida-vuelta')?.checked);
+  const resEl = document.getElementById('deliv-res-txt');
+  if (!resEl) return;
+  if (km <= 0) {
+    window._ultimoCostoDeliv = 0;
+    resEl.innerHTML = 'Ingresa los km vistos en Google Maps para calcular el costo de delivery y cuidar tu margen.';
+    return;
+  }
+  const distCalc = idaVuelta ? km * 2 : km;
+  const costo = Number((base + distCalc * tkm).toFixed(2));
+  window._ultimoCostoDeliv = costo;
+  const totalCot = Number(window._ultimoTotalCot || 0);
+  let margenHtml = '';
+  if (totalCot > 0) {
+    const pct = (costo / totalCot) * 100;
+    margenHtml = pct > 15
+      ? ` · <span class="text-amber-800 font-bold">⚠️ Representa ${pct.toFixed(1)}% del pedido (cuida tu margen: cobrar delivery aparte)</span>`
+      : ` · <span class="text-emerald-700 font-semibold">Representa ${pct.toFixed(1)}% del pedido</span>`;
+  }
+  resEl.innerHTML = `Costo delivery estimado (${distCalc.toFixed(1)} km${idaVuelta ? ' ida/vuelta' : ' ida'}): <strong class="text-sky-900">S/ ${costo.toFixed(2)}</strong>${margenHtml}`;
+}
+
+function agregarDeliveryObs() {
+  const km = Math.max(0, parseFloat(document.getElementById('deliv-km')?.value || '0') || 0);
+  const costo = Number(window._ultimoCostoDeliv || 0);
+  if (km <= 0 || costo <= 0) {
+    alert('Primero ingresa los kilómetros de la ruta en el evaluador.');
+    return;
+  }
+  const obs = document.getElementById('cot-obs');
+  const nota = `Delivery programado estimado (~${km.toFixed(1)} km): S/ ${costo.toFixed(2)} (cobro aparte)`;
+  obs.value = obs.value.trim() ? `${obs.value.trim()} | ${nota}` : nota;
 }
 
 async function guardarCotizacion() {

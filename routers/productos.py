@@ -21,6 +21,7 @@ from routers.deps import base_ctx, redir, require_module, templates
 from services import (
     BusinessError,
     agregar_catalogo,
+    cambiar_disponibilidad_web,
     eliminar_producto,
     eliminar_tarifa,
     eliminar_zona_entrega,
@@ -120,6 +121,39 @@ def post_publicar_tarifario_web(request: Request):
     )
 
 
+@router.post("/productos/{codigo}/toggle-stock-web")
+def post_toggle_stock_web(request: Request, codigo: str):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "productos_admin")
+            cod = codigo.strip().upper()
+            row = conn.execute("SELECT nombre, disponible_web FROM productos WHERE codigo=?", (cod,)).fetchone()
+            if not row:
+                return redir("/productos", err=f"Producto {cod} no encontrado.")
+            actual = bool(row["disponible_web"] if row["disponible_web"] is not None else 1)
+            nuevo = not actual
+            cambiar_disponibilidad_web(conn, cod, nuevo)
+            estado_txt = "EN STOCK" if nuevo else "SIN STOCK"
+            security.log_audit(conn, user, "productos", "STOCK_WEB", "producto", cod,
+                               f"Cambió disponibilidad web de {cod} a {estado_txt}")
+            msg = f"Stock web de {row['nombre']} actualizado a: {estado_txt}."
+            token = (os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()
+            repo = (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip()
+            if token and security.check_web_publish_rate_limit(str(user.get("id") or user.get("usuario"))):
+                ok, detalle = _disparar_sync_web_github(repo, token)
+                if ok:
+                    security.log_audit(conn, user, "productos", "PUBLICAR_WEB", "catalogo", repo,
+                                       f"Auto-sync web tras cambio de stock {cod} -> {estado_txt}")
+                    msg += " Web actualizándose automáticamente (~1 min)."
+                else:
+                    msg += f" Aviso: no se pudo auto-publicar ({detalle}); usa el botón 'Publicar'."
+            elif not token:
+                msg += " Configura ERP_GITHUB_DISPATCH_TOKEN para sincronización automática al instante."
+        return redir("/productos", msg=msg)
+    except BusinessError as e:
+        return redir("/productos", err=str(e))
+
+
 @router.post("/productos/guardar")
 def post_guardar_producto(
     request: Request,
@@ -129,16 +163,21 @@ def post_guardar_producto(
     producible: Optional[str] = Form(None),
     cuenta_bidones: Optional[str] = Form(None),
     requiere_lote: Optional[str] = Form(None),
+    disponible_web: Optional[str] = Form(None),
+    disponible_web_present: Optional[str] = Form(None),
     orden: int = Form(50),
 ):
     try:
         with db_session() as conn:
             user = require_module(request, conn, "productos_admin")
-            cod = guardar_producto(conn, {
+            payload = {
                 "codigo": codigo, "nombre": nombre, "litros": litros,
                 "producible": bool(producible), "cuenta_bidones": bool(cuenta_bidones),
                 "requiere_lote": bool(requiere_lote), "orden": orden,
-            })
+            }
+            if disponible_web_present == "1":
+                payload["disponible_web"] = bool(disponible_web)
+            cod = guardar_producto(conn, payload)
             security.log_audit(conn, user, "productos", "GUARDAR", "producto", cod,
                                f"Guardó producto {cod} - {nombre}")
         return redir("/productos", msg=f"Producto {cod} guardado.")

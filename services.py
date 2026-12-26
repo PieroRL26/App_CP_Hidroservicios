@@ -95,6 +95,11 @@ def productos_map(conn, solo_activos: bool = False) -> Dict[str, Dict]:
             "cuenta_bidones": bool(r["cuenta_bidones"]),
             "requiere_lote": bool(r["requiere_lote"]),
             "activo": bool(r["activo"]),
+            "disponible_web": bool(
+                r["disponible_web"]
+                if "disponible_web" in r.keys() and r["disponible_web"] is not None
+                else 1
+            ),
             "orden": int(r["orden"] or 99),
         }
     return res or dict(PRODUCTOS)
@@ -110,20 +115,33 @@ def guardar_producto(conn, d: Dict[str, Any]) -> str:
     cuenta_bidones = int(bool(d.get("cuenta_bidones")))
     requiere_lote = int(bool(d.get("requiere_lote")))
     orden = int(d.get("orden") or 50)
-    existe = conn.execute("SELECT codigo FROM productos WHERE codigo=?", (cod,)).fetchone()
+    existe = conn.execute("SELECT codigo, disponible_web FROM productos WHERE codigo=?", (cod,)).fetchone()
+    disp_web = d.get("disponible_web")
     if existe:
+        disp_val = int(bool(disp_web)) if disp_web is not None else int(existe["disponible_web"] if existe["disponible_web"] is not None else 1)
         conn.execute(
-            "UPDATE productos SET nombre=?, litros=?, producible=?, cuenta_bidones=?, requiere_lote=?, activo=1, orden=? "
+            "UPDATE productos SET nombre=?, litros=?, producible=?, cuenta_bidones=?, requiere_lote=?, activo=1, disponible_web=?, orden=? "
             "WHERE codigo=?",
-            (nombre, litros, producible, cuenta_bidones, requiere_lote, orden, cod),
+            (nombre, litros, producible, cuenta_bidones, requiere_lote, disp_val, orden, cod),
         )
     else:
+        disp_val = 1 if disp_web is None else int(bool(disp_web))
         conn.execute(
-            "INSERT INTO productos(codigo, nombre, litros, producible, cuenta_bidones, requiere_lote, activo, orden) "
-            "VALUES (?,?,?,?,?,?,1,?)",
-            (cod, nombre, litros, producible, cuenta_bidones, requiere_lote, orden),
+            "INSERT INTO productos(codigo, nombre, litros, producible, cuenta_bidones, requiere_lote, activo, disponible_web, orden) "
+            "VALUES (?,?,?,?,?,?,1,?,?)",
+            (cod, nombre, litros, producible, cuenta_bidones, requiere_lote, disp_val, orden),
         )
     return cod
+
+
+def cambiar_disponibilidad_web(conn, codigo: str, disponible: bool) -> bool:
+    cod = (codigo or "").strip().upper()
+    existe = conn.execute("SELECT codigo FROM productos WHERE codigo=?", (cod,)).fetchone()
+    if not existe:
+        raise BusinessError(f"Producto no encontrado: {cod}")
+    val = 1 if disponible else 0
+    conn.execute("UPDATE productos SET disponible_web=? WHERE codigo=?", (val, cod))
+    return bool(val)
 
 
 def eliminar_producto(conn, codigo: str) -> str:
@@ -181,13 +199,30 @@ def tarifa_detalle(conn, producto: str, qty: int) -> Dict[str, Any]:
     prods = productos_map(conn)
     if producto not in prods:
         raise BusinessError(f"Producto desconocido: {producto}")
-    for t in conn.execute("SELECT * FROM tarifas WHERE producto=? ORDER BY min_qty DESC", (producto,)):
+    tramos = list(conn.execute("SELECT * FROM tarifas WHERE producto=? ORDER BY min_qty ASC", (producto,)))
+    if not tramos:
+        raise BusinessError(f"No hay tarifa configurada para {producto} x {qty}.")
+    elegido = None
+    for t in reversed(tramos):
         if qty >= t["min_qty"] and (t["max_qty"] is None or qty <= t["max_qty"]):
-            tramo = f"{t['min_qty']} a {t['max_qty'] if t['max_qty'] else 'sin límite'}"
-            bono_u = int(t["bonificacion_unidades"] or 0)
-            bono_p = t["bonificacion_producto"] or (producto if bono_u > 0 else "")
-            return {"precio": float(t["precio"]), "tramo": tramo, "bono_unidades": bono_u, "bono_producto": bono_p}
-    raise BusinessError(f"No hay tarifa configurada para {producto} x {qty}.")
+            elegido = t
+            break
+    # Si supera el tramo máximo finito (ej. >50 bolsas hielo 1.5 kg), aplica el último tramo sin fallar
+    if elegido is None and qty > tramos[-1]["min_qty"]:
+        elegido = tramos[-1]
+    if elegido is None:
+        raise BusinessError(f"No hay tarifa configurada para {producto} x {qty}.")
+    min_q = int(elegido["min_qty"])
+    max_q = int(elegido["max_qty"]) if elegido["max_qty"] is not None else None
+    if max_q is None:
+        tramo = f"{min_q} o más"
+    elif max_q == min_q:
+        tramo = f"{min_q} unid."
+    else:
+        tramo = f"{min_q} a {max_q}"
+    bono_u = int(elegido["bonificacion_unidades"] or 0)
+    bono_p = elegido["bonificacion_producto"] or (producto if bono_u > 0 else "")
+    return {"precio": float(elegido["precio"]), "tramo": tramo, "bono_unidades": bono_u, "bono_producto": bono_p}
 
 
 def precio_unitario(conn, producto: str, qty: int) -> Tuple[float, str]:
@@ -216,11 +251,10 @@ _ALIAS_DISTRITO = {
     "ancon": "ancón",
     "ancón centro": "ancón",
     "ancon centro": "ancón",
+    "villas": "villas de ancón",
     "villas de ancon": "villas de ancón",
-    "pachacutec": "pachacútec",
-    "mi peru": "mi perú",
-    "los olivos": "los olivos, comas, otros",
-    "comas": "los olivos, comas, otros",
+    "otros": "otros distritos (consultar)",
+    "otros distritos": "otros distritos (consultar)",
 }
 
 
@@ -383,11 +417,19 @@ def _cotizar_producto_qty(conn, producto: str, qty: int) -> Optional[Dict[str, A
             break
     cumple_min = qty >= min_cfg
     if not elegido:
-        elegido = tramos[0]
+        # Si supera el tramo máximo finito (ej. >50 bolsas), mantener el último tramo mayorista
+        elegido = tramos[-1] if qty > int(tramos[-1]["min_qty"]) else tramos[0]
     precio = float(elegido["precio"])
     bono_u = int(elegido["bonificacion_unidades"] or 0) if cumple_min else 0
     bono_p = (elegido["bonificacion_producto"] or producto) if bono_u > 0 else ""
-    tramo_txt = f"{elegido['min_qty']} a {elegido['max_qty'] if elegido['max_qty'] else 'sin límite'}"
+    t_min = int(elegido["min_qty"])
+    t_max = int(elegido["max_qty"]) if elegido["max_qty"] is not None else None
+    if t_max is None:
+        tramo_txt = f"{t_min} o más"
+    elif t_min == t_max:
+        tramo_txt = f"{t_min} unid."
+    else:
+        tramo_txt = f"{t_min} a {t_max}"
     if not cumple_min:
         tramo_txt = f"Bajo mínimo (mín. {min_cfg} und)"
     return {
@@ -2960,6 +3002,7 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
             "nombre": p["nombre"],
             "litros": float(p.get("litros") or 0),
             "producible": bool(p.get("producible")),
+            "disponible": bool(p.get("disponible_web", 1) if p.get("disponible_web") is not None else True),
             "min_cantidad": tramos[0]["min_cantidad"] if tramos else 1,
             "precio_base": precios[0] if precios else 0.0,
             "precio_desde": min(precios) if precios else 0.0,
@@ -2972,17 +3015,17 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
         min_r = r2(float(z["minimo_ruta"]))
         min_i = r2(float(z["minimo_inmediato"]))
         recargo = r2(float(z["recargo_movilidad"]))
-        envio_gratis = bool(min_r <= 40.0)
         coordinar_whatsapp = "otros" in (z["distrito"] or "").lower()
+        envio_gratis = bool(not coordinar_whatsapp and recargo == 0)
         equivalentes: Dict[str, int] = {}
-        for eq_cod in eq_codes:
-            res_eq = cantidad_minima_para_monto(conn, eq_cod, min_r)
-            equivalentes[eq_cod] = int(res_eq["cantidad"]) if res_eq else 1
-        if coordinar_whatsapp:
-            equivalente_texto = (
-                f"Mínimo referencial desde S/ {min_r:.2f} — coordinar cobertura y costo de envío por WhatsApp"
-            )
+        if coordinar_whatsapp or min_r <= 0:
+            for eq_cod in eq_codes:
+                equivalentes[eq_cod] = 1
+            equivalente_texto = "Consultar cobertura y costo de delivery según distancia por WhatsApp"
         else:
+            for eq_cod in eq_codes:
+                res_eq = cantidad_minima_para_monto(conn, eq_cod, min_r)
+                equivalentes[eq_cod] = int(res_eq["cantidad"]) if res_eq else 1
             equivalente_texto = (
                 f"{equivalentes['AGUA10']} U Agua 10L · "
                 f"{equivalentes['BID20R']} U Recarga 20L · "
@@ -3002,7 +3045,7 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
             "equivalentes": equivalentes,
         })
     zonas_unicas: List[str] = []
-    for z_nom in [d["distrito"] for d in distritos_entrega] + obtener_catalogo(conn, "ZONA", ZONAS):
+    for z_nom in [d["distrito"] for d in distritos_entrega]:
         if z_nom and z_nom.strip().lower() != "general" and z_nom not in zonas_unicas:
             zonas_unicas.append(z_nom)
 

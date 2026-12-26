@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "2.10.0"
+APP_VERSION = "2.12.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 UMBRAL_BANCARIZACION_PEN = 2000.0     # Ley 28194 (modif. DL 1529): desde S/ 2,000
@@ -32,25 +32,17 @@ UMBRAL_BOLETA_DNI = 700.0             # Boletas > S/ 700 deben identificar al ad
 LIMITE_BOLETAS_RUS_PCT = 0.06         # Art. 37 LIR: gastos con boletas RUS hasta 6% de compras con factura
 LIMITE_BOLETAS_RUS_UIT = 200
 
-# Reglas de pedido mínimo por distrito / sector (16 opciones individuales + Recojo en planta)
+# Reglas de pedido mínimo por distrito / sector (7 opciones simplificadas + Recojo en planta)
+# Todos son envíos programados; recargo_movilidad = delivery aparte hasta alcanzar minimo_inmediato (envío gratis)
 ZONAS_ENTREGA_DEFAULT: List[Tuple[int, str, str, float, float, float]] = [
-    # orden, zona, distrito, minimo_ruta, minimo_inmediato, recargo_movilidad
-    (1, "Zona 1 (Local)", "Ancón", 30.00, 55.00, 0.00),
-    (2, "Zona 1 (Local)", "Villas de Ancón", 30.00, 55.00, 0.00),
-    (3, "Zona 1 (Local)", "Miramar", 30.00, 55.00, 0.00),
-    (4, "Zona 2 (Cercana)", "Playa Hermosa", 40.00, 75.00, 0.00),
-    (5, "Zona 2 (Cercana)", "Santa Rosa", 40.00, 75.00, 0.00),
-    (6, "Zona 2 (Cercana)", "Arboleda", 40.00, 75.00, 0.00),
-    (7, "Zona 2 (Cercana)", "Profam", 40.00, 75.00, 0.00),
-    (8, "Zona 3 (Intermedia)", "Pachacútec", 75.00, 150.00, 0.00),
-    (9, "Zona 3 (Intermedia)", "Mi Perú", 75.00, 150.00, 0.00),
-    (10, "Zona 3 (Intermedia)", "Puente Piedra", 75.00, 150.00, 0.00),
-    (11, "Zona 3 (Intermedia)", "Ventanilla", 75.00, 150.00, 0.00),
-    (12, "Zona 4A (Lejana)", "Carabayllo", 115.00, 220.00, 0.00),
-    (13, "Zona 4B (Lima Norte)", "Los Olivos", 150.00, 300.00, 0.00),
-    (14, "Zona 4B (Lima Norte)", "Comas", 150.00, 300.00, 0.00),
-    (15, "Zona 4C (Lima Norte Sur)", "San Martín de Porres", 160.00, 320.00, 0.00),
-    (16, "Zona 5 (Otros Distritos)", "Otros distritos", 180.00, 360.00, 0.00),
+    # orden, zona, distrito, minimo_ruta (mín. envío prog.), minimo_inmediato (envío gratis desde), recargo_movilidad (delivery aparte)
+    (1, "Zona 1 (Local)", "Ancón", 30.00, 50.00, 5.00),
+    (2, "Zona 1 (Local)", "Villas de Ancón", 30.00, 50.00, 5.00),
+    (3, "Zona 1 (Local)", "Miramar", 30.00, 50.00, 5.00),
+    (4, "Zona 2 (Cercana)", "Santa Rosa", 40.00, 70.00, 7.00),
+    (5, "Zona 2 (Cercana)", "Arboleda", 40.00, 70.00, 7.00),
+    (6, "Zona 3 (Intermedia)", "Puente Piedra", 80.00, 150.00, 12.00),
+    (7, "Zona 4 (Consultar)", "Otros distritos (Consultar)", 0.00, 0.00, 0.00),
 ]
 
 ZONAS = [d for _, _, d, _, _, _ in ZONAS_ENTREGA_DEFAULT] + ["General"]
@@ -77,7 +69,8 @@ PRODUCTOS: Dict[str, Dict] = {
                "cuenta_bidones": False, "requiere_lote": False, "orden": 6},
 }
 
-# Tarifario BICANAL (29 filas exactas: 5 minoristas + 24 mayoristas CON IGV + bonificación). max=None => sin límite
+# Tarifario BICANAL (26 filas exactas: 5 minoristas + 21 mayoristas CON IGV + bonificación).
+# Hielo topado a 50 unid. (1.5 kg) y 25 unid. (3 kg) sin infinito.
 TARIFAS_DEFAULT: List[Tuple[str, int, Optional[int], float, int, str]] = [
     # Botella Agua 10L (8 tramos: 1 minorista + 7 mayoristas)
     ("AGUA10", 1, 9, 5.50, 0, ""),
@@ -100,18 +93,16 @@ TARIFAS_DEFAULT: List[Tuple[str, int, Optional[int], float, int, str]] = [
     ("BID20R", 16, 19, 6.20, 0, ""),
     ("BID20R", 20, 39, 6.00, 1, "AGUA10"),
     ("BID20R", 40, None, 6.00, 2, "AGUA10"),
-    # Hielo bolsa 1.5 kg (5 tramos: 1 minorista + 4 mayoristas)
+    # Hielo bolsa 1.5 kg (4 tramos: 1 minorista + 3 mayoristas, tope 50 unid.)
     ("ICE15KG", 1, 9, 3.50, 0, ""),
     ("ICE15KG", 10, 24, 2.50, 0, ""),
     ("ICE15KG", 25, 49, 2.00, 0, ""),
-    ("ICE15KG", 50, 99, 2.00, 1, "ICE15KG"),
-    ("ICE15KG", 100, None, 2.00, 4, "ICE15KG"),
-    # Hielo bolsa 3 kg (5 tramos: 1 minorista + 4 mayoristas)
+    ("ICE15KG", 50, 50, 2.00, 1, "ICE15KG"),
+    # Hielo bolsa 3 kg (4 tramos: 1 minorista + 3 mayoristas, tope 25 unid. equivalente)
     ("ICE3KG", 1, 4, 6.50, 0, ""),
     ("ICE3KG", 5, 14, 5.00, 0, ""),
     ("ICE3KG", 15, 24, 4.00, 0, ""),
-    ("ICE3KG", 25, 49, 4.00, 1, "ICE3KG"),
-    ("ICE3KG", 50, None, 4.00, 2, "ICE3KG"),
+    ("ICE3KG", 25, 25, 4.00, 1, "ICE3KG"),
     # Accesorios
     ("ACC", 1, None, 50.00, 0, ""),
 ]
