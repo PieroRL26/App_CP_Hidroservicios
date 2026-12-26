@@ -27,7 +27,7 @@ from models import (
     BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
     LIMITE_BOLETAS_RUS_UIT, LIMITES_MICRO, LIMITES_VMA, MEDIOS_BANCARIZADOS, MEDIOS_PAGO_VENTA,
     PARAMETROS_QC, PRODUCTOS, PRODUCTOS_HIELO, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
-    TIPOS_DOC_COMPRA, UMBRAL_BANCARIZACION_PEN, UMBRAL_BANCARIZACION_USD, UMBRAL_BOLETA_DNI,
+    TIPOS_DOC_COMPRA, TIPOS_MOV_HIELO, UMBRAL_BANCARIZACION_PEN, UMBRAL_BANCARIZACION_USD, UMBRAL_BOLETA_DNI,
     UMBRAL_RETENCION_4TA, VENTA_DIRECTA_ITEM, ZONAS, LoteIn, VentaIn, VentaItemIn,
 )
 
@@ -3049,6 +3049,22 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
         if z_nom and z_nom.strip().lower() != "general" and z_nom not in zonas_unicas:
             zonas_unicas.append(z_nom)
 
+    tel_digits = "".join(ch for ch in (cfg.get("telefono") or "981190707") if ch.isdigit())
+    if len(tel_digits) == 9 and tel_digits.startswith("9"):
+        wa_num = f"51{tel_digits}"
+        wa_vis = f"+51 {tel_digits[:3]} {tel_digits[3:6]} {tel_digits[6:]}"
+    elif len(tel_digits) == 11 and tel_digits.startswith("51"):
+        wa_num = tel_digits
+        loc = tel_digits[2:]
+        wa_vis = f"+51 {loc[:3]} {loc[3:6]} {loc[6:]}"
+    elif len(tel_digits) >= 9:
+        wa_num = tel_digits
+        wa_vis = f"+{tel_digits}"
+    else:
+        tel_digits = "981190707"
+        wa_num = "51981190707"
+        wa_vis = "+51 981 190 707"
+
     return {
         "schema_version": "1.1",
         "generado_en": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
@@ -3061,6 +3077,9 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
             "ruc": cfg.get("ruc", ""),
             "direccion": cfg.get("direccion", ""),
             "registro_sanitario": cfg.get("registro_sanitario", ""),
+            "telefono": tel_digits,
+            "whatsapp": wa_num,
+            "whatsapp_visible": wa_vis,
         },
         "zonas_reparto": zonas_unicas,
         "reglas_entrega": {
@@ -3791,6 +3810,41 @@ def analisis_rentabilidad_productos(
 # MÓDULO INDEPENDIENTE: NEGOCIO HIELO (1.5 KG Y 3 KG)
 # Totalmente aislado de ventas/compras/flujo/tributos de la empresa.
 # =============================================================================
+HIELO_MOV_ENTRADAS = {"PRODUCCION", "COMPRA_STOCK", "AJUSTE_ENTRADA"}
+HIELO_MOV_SALIDAS = {"VENTA", "MERMA", "AJUSTE_SALIDA"}
+
+
+def _sanitizar_maps_hielo(raw: str) -> str:
+    s = (raw or "").strip()[:300]
+    low = s.lower()
+    if low.startswith(("javascript:", "data:", "vbscript:")):
+        return ""
+    return s
+
+
+def _sync_kardex_venta_hielo(
+    conn,
+    venta_id: int,
+    fecha: str,
+    producto: str,
+    cantidad: int,
+    bonificacion: int,
+    cliente_nombre: str,
+    creado_por: str = "",
+) -> None:
+    conn.execute("DELETE FROM hielo_stock_mov WHERE venta_id=?", (venta_id,))
+    total_bolsas = int(cantidad) + max(0, int(bonificacion or 0))
+    nota_bono = f" (+{int(bonificacion)} bono)" if int(bonificacion or 0) > 0 else ""
+    conn.execute(
+        "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, notas, creado_por) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (
+            fecha[:10], producto, "VENTA", total_bolsas, venta_id,
+            f"Venta #{venta_id} — {cliente_nombre[:80]}{nota_bono}", creado_por[:64],
+        ),
+    )
+
+
 def cotizar_hielo_rapido(conn, producto: str, cantidad: int) -> Dict[str, Any]:
     prod = (producto or "").strip().upper()
     if prod not in PRODUCTOS_HIELO:
@@ -3832,6 +3886,8 @@ def crear_venta_hielo(
     bonificacion: Optional[int] = None,
     observaciones: str = "",
     creado_por: str = "",
+    dni: str = "",
+    ubicacion_maps: str = "",
 ) -> int:
     parse_date(fecha)
     prod = (producto or "").strip().upper()
@@ -3869,18 +3925,98 @@ def crear_venta_hielo(
         estado_pago = "PENDIENTE"
 
     cli = (cliente_nombre or "").strip() or "Cliente Varios"
-    return int(conn.execute(
+    dni_clean = "".join(ch for ch in (dni or "").strip() if ch.isalnum())[:20]
+    maps_clean = _sanitizar_maps_hielo(ubicacion_maps)
+    vid = int(conn.execute(
         "INSERT INTO hielo_ventas("
-        "fecha, cliente_nombre, telefono, distrito, producto, cantidad, bonificacion, "
+        "fecha, cliente_nombre, dni, telefono, distrito, ubicacion_maps, producto, cantidad, bonificacion, "
         "precio_unit, delivery_cobrado, subtotal, total, medio_pago, pagado, estado_pago, "
         "observaciones, creado_por"
-        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
-            fecha[:10], cli[:120], (telefono or "").strip()[:40], (distrito or "Ancón").strip()[:80],
+            fecha[:10], cli[:120], dni_clean, (telefono or "").strip()[:40],
+            (distrito or "Ancón").strip()[:80], maps_clean,
             prod, qty, bono_val, r2(p_unit), r2(deliv), subtotal, total,
             medio, pagado_real, estado_pago, (observaciones or "").strip()[:300], creado_por[:64],
         ),
     ).lastrowid)
+    _sync_kardex_venta_hielo(conn, vid, fecha, prod, qty, bono_val, cli, creado_por)
+    return vid
+
+
+def actualizar_venta_hielo(
+    conn,
+    venta_id: int,
+    fecha: str,
+    cliente_nombre: str,
+    dni: str,
+    telefono: str,
+    distrito: str,
+    ubicacion_maps: str,
+    producto: str,
+    cantidad: int,
+    precio_unit: float,
+    delivery_cobrado: float = 0.0,
+    medio_pago: str = "EFECTIVO",
+    pagado: Optional[float] = None,
+    bonificacion: int = 0,
+    observaciones: str = "",
+    creado_por: str = "",
+) -> Dict[str, Any]:
+    prev = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (venta_id,)).fetchone()
+    if not prev:
+        raise BusinessError("Venta de hielo no encontrada.")
+    parse_date(fecha)
+    prod = (producto or "").strip().upper()
+    if prod not in PRODUCTOS_HIELO:
+        raise BusinessError("Solo se permiten productos de hielo (ICE15KG o ICE3KG).")
+    qty = int(cantidad)
+    if qty < 1:
+        raise BusinessError("La cantidad debe ser mayor o igual a 1.")
+    p_unit = float(precio_unit)
+    deliv = float(delivery_cobrado or 0.0)
+    bono_val = max(0, int(bonificacion or 0))
+    if p_unit < 0 or deliv < 0:
+        raise BusinessError("El precio y el delivery no pueden ser negativos.")
+
+    subtotal = r2(qty * p_unit)
+    total = r2(subtotal + deliv)
+    medio = (medio_pago or prev["medio_pago"] or "EFECTIVO").strip().upper()
+    if pagado is None:
+        if medio != "CREDITO" and prev["estado_pago"] == "PAGADO":
+            pagado_real = total
+        else:
+            pagado_real = r2(min(max(float(prev["pagado"] or 0.0), 0.0), total))
+    else:
+        pagado_real = r2(min(max(float(pagado), 0.0), total))
+
+    if pagado_real >= total - 0.01:
+        estado_pago = "PAGADO"
+        pagado_real = total
+    elif pagado_real > 0:
+        estado_pago = "PARCIAL"
+    else:
+        estado_pago = "PENDIENTE"
+
+    cli = (cliente_nombre or "").strip() or "Cliente Varios"
+    dni_clean = "".join(ch for ch in (dni or "").strip() if ch.isalnum())[:20]
+    maps_clean = _sanitizar_maps_hielo(ubicacion_maps)
+    conn.execute(
+        "UPDATE hielo_ventas SET "
+        "fecha=?, cliente_nombre=?, dni=?, telefono=?, distrito=?, ubicacion_maps=?, "
+        "producto=?, cantidad=?, bonificacion=?, precio_unit=?, delivery_cobrado=?, "
+        "subtotal=?, total=?, medio_pago=?, pagado=?, estado_pago=?, observaciones=? "
+        "WHERE id=?",
+        (
+            fecha[:10], cli[:120], dni_clean, (telefono or "").strip()[:40],
+            (distrito or "Ancón").strip()[:80], maps_clean,
+            prod, qty, bono_val, r2(p_unit), r2(deliv),
+            subtotal, total, medio, pagado_real, estado_pago,
+            (observaciones or "").strip()[:300], venta_id,
+        ),
+    )
+    _sync_kardex_venta_hielo(conn, venta_id, fecha, prod, qty, bono_val, cli, creado_por or prev["creado_por"])
+    return {"venta_id": venta_id, "total": total, "pagado": pagado_real, "estado_pago": estado_pago}
 
 
 def cobrar_venta_hielo(
@@ -3919,6 +4055,7 @@ def cobrar_venta_hielo(
 
 
 def eliminar_venta_hielo(conn, venta_id: int) -> None:
+    conn.execute("DELETE FROM hielo_stock_mov WHERE venta_id=?", (venta_id,))
     cur = conn.execute("DELETE FROM hielo_ventas WHERE id=?", (venta_id,))
     if cur.rowcount == 0:
         raise BusinessError("Venta de hielo no encontrada.")
@@ -3942,7 +4079,7 @@ def crear_gasto_hielo(
     m = float(monto)
     if m <= 0:
         raise BusinessError("El monto del gasto debe ser mayor a 0.")
-    cat = (categoria or "Publicidad y Otros").strip()[:80]
+    cat = (categoria or "Otros").strip()[:80]
     medio = (medio_pago or "EFECTIVO").strip().upper()
     return int(conn.execute(
         "INSERT INTO hielo_gastos("
@@ -3955,10 +4092,124 @@ def crear_gasto_hielo(
     ).lastrowid)
 
 
+def actualizar_gasto_hielo(
+    conn,
+    gasto_id: int,
+    fecha: str,
+    categoria: str,
+    descripcion: str,
+    monto: float,
+    proveedor: str = "",
+    medio_pago: str = "EFECTIVO",
+    observaciones: str = "",
+) -> None:
+    if not conn.execute("SELECT id FROM hielo_gastos WHERE id=?", (gasto_id,)).fetchone():
+        raise BusinessError("Gasto de hielo no encontrado.")
+    parse_date(fecha)
+    desc = (descripcion or "").strip()
+    if not desc:
+        raise BusinessError("La descripción del gasto es obligatoria.")
+    m = float(monto)
+    if m <= 0:
+        raise BusinessError("El monto del gasto debe ser mayor a 0.")
+    cat = (categoria or "Otros").strip()[:80]
+    medio = (medio_pago or "EFECTIVO").strip().upper()
+    conn.execute(
+        "UPDATE hielo_gastos SET "
+        "fecha=?, categoria=?, descripcion=?, proveedor=?, monto=?, medio_pago=?, observaciones=? "
+        "WHERE id=?",
+        (
+            fecha[:10], cat, desc[:200], (proveedor or "").strip()[:120],
+            r2(m), medio, (observaciones or "").strip()[:300], gasto_id,
+        ),
+    )
+
+
 def eliminar_gasto_hielo(conn, gasto_id: int) -> None:
     cur = conn.execute("DELETE FROM hielo_gastos WHERE id=?", (gasto_id,))
     if cur.rowcount == 0:
         raise BusinessError("Gasto de hielo no encontrado.")
+
+
+def crear_mov_stock_hielo(
+    conn,
+    fecha: str,
+    producto: str,
+    tipo: str,
+    cantidad: int,
+    notas: str = "",
+    creado_por: str = "",
+) -> int:
+    parse_date(fecha)
+    prod = (producto or "").strip().upper()
+    if prod not in PRODUCTOS_HIELO:
+        raise BusinessError("Solo se permiten productos de hielo (ICE15KG o ICE3KG).")
+    tp = (tipo or "").strip().upper()
+    if tp not in TIPOS_MOV_HIELO:
+        raise BusinessError(f"Tipo de movimiento de stock inválido: {tp}")
+    qty = int(cantidad)
+    if qty < 1:
+        raise BusinessError("La cantidad debe ser al menos 1 bolsa.")
+    return int(conn.execute(
+        "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, notas, creado_por) "
+        "VALUES (?,?,?,?,NULL,?,?)",
+        (fecha[:10], prod, tp, qty, (notas or "").strip()[:240], creado_por[:64]),
+    ).lastrowid)
+
+
+def actualizar_mov_stock_hielo(
+    conn,
+    mov_id: int,
+    fecha: str,
+    producto: str,
+    tipo: str,
+    cantidad: int,
+    notas: str = "",
+) -> None:
+    row = conn.execute("SELECT * FROM hielo_stock_mov WHERE id=?", (mov_id,)).fetchone()
+    if not row:
+        raise BusinessError("Movimiento de Kardex de hielo no encontrado.")
+    if row["venta_id"] is not None:
+        raise BusinessError("Este movimiento proviene de una venta: edítalo desde la tabla de Ventas de Hielo.")
+    parse_date(fecha)
+    prod = (producto or "").strip().upper()
+    if prod not in PRODUCTOS_HIELO:
+        raise BusinessError("Solo se permiten productos de hielo (ICE15KG o ICE3KG).")
+    tp = (tipo or "").strip().upper()
+    if tp not in TIPOS_MOV_HIELO:
+        raise BusinessError(f"Tipo de movimiento de stock inválido: {tp}")
+    qty = int(cantidad)
+    if qty < 1:
+        raise BusinessError("La cantidad debe ser al menos 1 bolsa.")
+    conn.execute(
+        "UPDATE hielo_stock_mov SET fecha=?, producto=?, tipo=?, cantidad=?, notas=? WHERE id=?",
+        (fecha[:10], prod, tp, qty, (notas or "").strip()[:240], mov_id),
+    )
+
+
+def eliminar_mov_stock_hielo(conn, mov_id: int) -> None:
+    row = conn.execute("SELECT id, venta_id FROM hielo_stock_mov WHERE id=?", (mov_id,)).fetchone()
+    if not row:
+        raise BusinessError("Movimiento de Kardex de hielo no encontrado.")
+    if row["venta_id"] is not None:
+        raise BusinessError("Este movimiento proviene de una venta: elimínalo desde la tabla de Ventas de Hielo.")
+    conn.execute("DELETE FROM hielo_stock_mov WHERE id=?", (mov_id,))
+
+
+def stock_hielo_actual(conn) -> Dict[str, Dict[str, int]]:
+    out = {c: {"entradas": 0, "salidas": 0, "stock_actual": 0} for c in PRODUCTOS_HIELO}
+    for r in conn.execute("SELECT producto, tipo, SUM(cantidad) AS s FROM hielo_stock_mov GROUP BY producto, tipo"):
+        prod = r["producto"]
+        if prod not in out:
+            continue
+        cant = int(r["s"] or 0)
+        if r["tipo"] in HIELO_MOV_ENTRADAS:
+            out[prod]["entradas"] += cant
+        else:
+            out[prod]["salidas"] += cant
+    for c in PRODUCTOS_HIELO:
+        out[c]["stock_actual"] = out[c]["entradas"] - out[c]["salidas"]
+    return out
 
 
 def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
@@ -3999,6 +4250,28 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
     acum_gas = float(conn.execute("SELECT COALESCE(SUM(monto), 0) FROM hielo_gastos").fetchone()[0] or 0)
     saldo_acumulado_caja = r2(acum_cob - acum_gas)
 
+    # Kardex cronológico con saldo acumulado por producto
+    all_movs = rows(conn.execute("SELECT * FROM hielo_stock_mov ORDER BY fecha ASC, id ASC"))
+    saldo_running: Dict[str, int] = {c: 0 for c in PRODUCTOS_HIELO}
+    produccion_periodo: Dict[str, int] = {c: 0 for c in PRODUCTOS_HIELO}
+    kardex_calc: List[Dict[str, Any]] = []
+    for m in all_movs:
+        prod = m["producto"]
+        if prod not in saldo_running:
+            saldo_running[prod] = 0
+        cant = int(m["cantidad"] or 0)
+        es_entrada = m["tipo"] in HIELO_MOV_ENTRADAS
+        saldo_running[prod] += cant if es_entrada else -cant
+        m["signo"] = 1 if es_entrada else -1
+        m["saldo_resultante"] = saldo_running[prod]
+        en_periodo = es_todos or str(m["fecha"])[:7] == periodo
+        if en_periodo:
+            if es_entrada and prod in produccion_periodo:
+                produccion_periodo[prod] += cant
+            kardex_calc.append(m)
+    kardex_desc = list(reversed(kardex_calc))
+    stock_actual = stock_hielo_actual(conn)
+
     por_producto: Dict[str, Dict[str, Any]] = {}
     for code in PRODUCTOS_HIELO:
         sub = [v for v in ventas if v["producto"] == code]
@@ -4008,6 +4281,7 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
             "bonificacion": sum(int(v["bonificacion"] or 0) for v in sub),
             "total": r2(sum(float(v["total"] or 0) for v in sub)),
             "cobrado": r2(sum(float(v["pagado"] or 0) for v in sub)),
+            "producido_periodo": produccion_periodo.get(code, 0),
         }
 
     # Serie últimos 6 meses (incluyendo mes actual o seleccionado)
@@ -4060,6 +4334,8 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
         "margen_caja_pct": margen_caja_pct,
         "saldo_acumulado_caja": saldo_acumulado_caja,
         "por_producto": por_producto,
+        "stock": stock_actual,
+        "kardex": kardex_desc,
         "gastos_por_categoria": gastos_cat,
         "serie_6m": serie_6m,
         "ventas": ventas,

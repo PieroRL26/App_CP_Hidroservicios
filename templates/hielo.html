@@ -1,17 +1,26 @@
 {% extends "base.html" %}
 {% block content %}
 
+{% set LABELS_MOV = {
+  'PRODUCCION': 'Producción (+)',
+  'COMPRA_STOCK': 'Compra de stock (+)',
+  'AJUSTE_ENTRADA': 'Ajuste entrada (+)',
+  'VENTA': 'Venta (-)',
+  'MERMA': 'Merma / Rotura (-)',
+  'AJUSTE_SALIDA': 'Ajuste salida (-)'
+} %}
+
 <!-- Aviso de Aislamiento Financiero -->
 <div class="rounded-2xl border border-cyan-200 bg-gradient-to-r from-cyan-50 via-sky-50 to-white px-4 py-3 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
   <div class="flex items-start gap-3">
     <div class="w-9 h-9 rounded-xl bg-cyan-600/10 border border-cyan-200 flex items-center justify-center text-lg shrink-0">🧊</div>
     <div>
       <div class="flex items-center gap-2 flex-wrap">
-        <span class="font-bold text-sm text-slate-900">Caja Independiente de Hielo (1.5 kg y 3 kg)</span>
+        <span class="font-bold text-sm text-slate-900">Caja y Kardex Independiente de Hielo (1.5 kg y 3 kg)</span>
         <span class="pill pill-sky">Aislado de Finanzas Empresa</span>
       </div>
       <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">
-        Los ingresos y gastos registrados aquí se calculan en un flujo de caja propio y <strong>NO ingresan</strong> a las ventas, compras, flujo de caja ni tributos (SUNAT) de {{ cfg.razon_social }}.
+        Ingresos, gastos y stock listo para vender se calculan en un flujo propio y <strong>NO ingresan</strong> a las ventas, compras, inventario ni tributos (SUNAT) de {{ cfg.razon_social }}.
       </p>
     </div>
   </div>
@@ -83,25 +92,31 @@
   </div>
 </div>
 
-<!-- Desglose por Presentación: 1.5 kg vs 3 kg -->
+<!-- Desglose por Presentación + Stock listo para vender -->
 <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
   {% set p15 = res.por_producto.ICE15KG %}
+  {% set s15 = res.stock.ICE15KG %}
   {% set p30 = res.por_producto.ICE3KG %}
+  {% set s30 = res.stock.ICE3KG %}
+
   <div class="card bg-white border border-cyan-100 shadow-2xs">
     <div class="card-body p-4 flex-row items-center justify-between gap-4">
       <div class="space-y-1">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
           <span class="text-lg">❄️</span>
           <h3 class="font-bold text-sm text-slate-900">Hielo Bolsa 1.5 kg</h3>
           <span class="pill pill-sky">ICE15KG</span>
+          <span class="pill {{ 'pill-green' if s15.stock_actual >= 10 else ('pill-amber' if s15.stock_actual > 0 else 'pill-red') }}">
+            Stock: {{ s15.stock_actual }} bol.
+          </span>
         </div>
         <div class="text-xs text-slate-500">
-          {{ p15.pedidos }} pedido(s) · {{ p15.bonificacion }} bolsa(s) de bonificación
+          {{ p15.pedidos }} pedido(s) · {{ p15.bonificacion }} bono · Ingresado: +{{ p15.producido_periodo }} bol.
         </div>
       </div>
-      <div class="text-right tabular-nums">
-        <div class="text-lg font-extrabold text-slate-900">{{ p15.unidades }} <span class="text-xs font-semibold text-slate-500">bolsas</span></div>
-        <div class="text-xs font-bold text-sky-700">S/ {{ '%.2f'|format(p15.total) }} <span class="font-normal text-slate-400">(cobrado S/ {{ '%.2f'|format(p15.cobrado) }})</span></div>
+      <div class="text-right tabular-nums shrink-0">
+        <div class="text-lg font-extrabold text-slate-900">{{ p15.unidades }} <span class="text-xs font-semibold text-slate-500">vend.</span></div>
+        <div class="text-xs font-bold text-sky-700">S/ {{ '%.2f'|format(p15.total) }} <span class="font-normal text-slate-400">(cob. S/ {{ '%.2f'|format(p15.cobrado) }})</span></div>
       </div>
     </div>
   </div>
@@ -109,18 +124,21 @@
   <div class="card bg-white border border-sky-100 shadow-2xs">
     <div class="card-body p-4 flex-row items-center justify-between gap-4">
       <div class="space-y-1">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
           <span class="text-lg">🧊</span>
           <h3 class="font-bold text-sm text-slate-900">Hielo Bolsa 3 kg</h3>
           <span class="pill pill-sky">ICE3KG</span>
+          <span class="pill {{ 'pill-green' if s30.stock_actual >= 10 else ('pill-amber' if s30.stock_actual > 0 else 'pill-red') }}">
+            Stock: {{ s30.stock_actual }} bol.
+          </span>
         </div>
         <div class="text-xs text-slate-500">
-          {{ p30.pedidos }} pedido(s) · {{ p30.bonificacion }} bolsa(s) de bonificación
+          {{ p30.pedidos }} pedido(s) · {{ p30.bonificacion }} bono · Ingresado: +{{ p30.producido_periodo }} bol.
         </div>
       </div>
-      <div class="text-right tabular-nums">
-        <div class="text-lg font-extrabold text-slate-900">{{ p30.unidades }} <span class="text-xs font-semibold text-slate-500">bolsas</span></div>
-        <div class="text-xs font-bold text-sky-700">S/ {{ '%.2f'|format(p30.total) }} <span class="font-normal text-slate-400">(cobrado S/ {{ '%.2f'|format(p30.cobrado) }})</span></div>
+      <div class="text-right tabular-nums shrink-0">
+        <div class="text-lg font-extrabold text-slate-900">{{ p30.unidades }} <span class="text-xs font-semibold text-slate-500">vend.</span></div>
+        <div class="text-xs font-bold text-sky-700">S/ {{ '%.2f'|format(p30.total) }} <span class="font-normal text-slate-400">(cob. S/ {{ '%.2f'|format(p30.cobrado) }})</span></div>
       </div>
     </div>
   </div>
@@ -134,7 +152,7 @@
       <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
         <div>
           <h2 class="font-bold text-sm text-slate-900">➕ Registrar Venta de Hielo</h2>
-          <p class="text-[11px] text-slate-500">El precio y la bonificación se sugieren del tarifario (editable).</p>
+          <p class="text-[11px] text-slate-500">Descuenta automáticamente del Kardex de hielo (incluye bonificación).</p>
         </div>
         <span id="hielo-tramo-badge" class="pill pill-slate">Tarifa auto</span>
       </div>
@@ -148,7 +166,7 @@
             <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Fecha</label>
             <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" />
           </div>
-          <div class="col-span-2 sm:col-span-2">
+          <div class="col-span-2">
             <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Presentación</label>
             <select id="hv-producto" name="producto" onchange="cotizarHielo()" class="select select-bordered select-sm w-full bg-white">
               <option value="ICE15KG">❄️ Hielo bolsa 1.5 kg (ICE15KG)</option>
@@ -182,9 +200,16 @@
             <input type="text" name="cliente_nombre" value="Cliente Varios" required placeholder="Nombre o bodega" class="input input-bordered input-sm w-full bg-white" />
           </div>
           <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">DNI / RUC (opc.)</label>
+            <input type="text" name="dni" maxlength="20" placeholder="Opcional" class="input input-bordered input-sm w-full bg-white font-mono" />
+          </div>
+          <div>
             <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Teléfono</label>
             <input type="text" name="telefono" placeholder="981..." class="input input-bordered input-sm w-full bg-white" />
           </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div>
             <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Distrito</label>
             <select name="distrito" class="select select-bordered select-sm w-full bg-white">
@@ -192,6 +217,10 @@
               <option value="{{ z }}">{{ z }}</option>
               {% endfor %}
             </select>
+          </div>
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Ubicación / Google Maps (opc.)</label>
+            <input type="text" name="ubicacion_maps" maxlength="300" placeholder="https://maps.google.com/..." class="input input-bordered input-sm w-full bg-white" />
           </div>
         </div>
 
@@ -287,11 +316,116 @@
 
         <div>
           <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Observaciones</label>
-          <textarea name="observaciones" rows="2" placeholder="Detalle adicional, nro de recibo interno o movilidad..." class="textarea textarea-bordered textarea-sm w-full bg-white"></textarea>
+          <textarea name="observaciones" rows="3" placeholder="Detalle adicional, nro de recibo interno o movilidad..." class="textarea textarea-bordered textarea-sm w-full bg-white"></textarea>
         </div>
 
         <button type="submit" class="btn btn-sm w-full bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">Registrar Gasto de Hielo</button>
       </form>
+    </div>
+  </div>
+</div>
+
+<!-- Kardex / Almacenamiento Simple Independiente -->
+<div class="card bg-white border border-cyan-200/80 shadow-2xs">
+  <div class="card-body p-5 space-y-4">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
+      <div>
+        <h2 class="font-bold text-sm text-slate-900">📦 Kardex de Hielo Listo para Vender (Almacenamiento Independiente)</h2>
+        <p class="text-[11px] text-slate-500">Registra producción, compras o mermas. Las ventas de hielo descuentan stock automáticamente.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="pill {{ 'pill-green' if s15.stock_actual >= 10 else ('pill-amber' if s15.stock_actual > 0 else 'pill-red') }}">1.5 kg: {{ s15.stock_actual }}</span>
+        <span class="pill {{ 'pill-green' if s30.stock_actual >= 10 else ('pill-amber' if s30.stock_actual > 0 else 'pill-red') }}">3 kg: {{ s30.stock_actual }}</span>
+      </div>
+    </div>
+
+    <form method="post" action="/hielo/stock" class="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs items-end bg-slate-50/70 p-3 rounded-xl border border-slate-200/70 no-print">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <div>
+        <label class="label py-0.5 text-[10px] font-semibold text-slate-600">Fecha</label>
+        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs h-8 w-full bg-white" />
+      </div>
+      <div>
+        <label class="label py-0.5 text-[10px] font-semibold text-slate-600">Presentación</label>
+        <select name="producto" class="select select-bordered select-xs h-8 w-full bg-white">
+          <option value="ICE15KG">Hielo 1.5 kg</option>
+          <option value="ICE3KG">Hielo 3 kg</option>
+        </select>
+      </div>
+      <div>
+        <label class="label py-0.5 text-[10px] font-semibold text-slate-600">Movimiento</label>
+        <select name="tipo" class="select select-bordered select-xs h-8 w-full bg-white">
+          {% for t in TIPOS_MOV_HIELO %}
+          <option value="{{ t }}">{{ LABELS_MOV.get(t, t) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="label py-0.5 text-[10px] font-semibold text-slate-600">Cantidad (bolsas)</label>
+        <input type="number" name="cantidad" min="1" value="20" required class="input input-bordered input-xs h-8 w-full bg-white tabular-nums" />
+      </div>
+      <div>
+        <label class="label py-0.5 text-[10px] font-semibold text-slate-600">Notas / Lote</label>
+        <input type="text" name="notas" placeholder="Ej. Tanda mañana" class="input input-bordered input-xs h-8 w-full bg-white" />
+      </div>
+      <div>
+        <button type="submit" class="btn btn-xs h-8 w-full bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Registrar Stock</button>
+      </div>
+    </form>
+
+    <div class="flex justify-end no-print">
+      <input type="text" placeholder="Buscar movimiento, producto o nota..." oninput="filtrarTabla('tbl-hielo-kardex', this.value)" class="input input-bordered input-xs w-full sm:w-64 bg-white" />
+    </div>
+
+    <div class="overflow-x-auto">
+      <table id="tbl-hielo-kardex" class="table table-xs w-full">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Producto</th>
+            <th>Tipo</th>
+            <th class="text-right">Movimiento</th>
+            <th class="text-right">Saldo Resultante</th>
+            <th>Notas / Referencia</th>
+            <th class="text-right no-print">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in res.kardex %}
+          <tr>
+            <td class="whitespace-nowrap tabular-nums text-slate-600">{{ m.fecha }}</td>
+            <td><span class="pill {{ 'pill-sky' if m.producto == 'ICE15KG' else 'pill-purple' }}">{{ '1.5 kg' if m.producto == 'ICE15KG' else '3 kg' }}</span></td>
+            <td>
+              <span class="pill {{ 'pill-green' if m.signo > 0 else 'pill-amber' }}">{{ LABELS_MOV.get(m.tipo, m.tipo) }}</span>
+            </td>
+            <td class="text-right tabular-nums font-bold {{ 'text-emerald-700' if m.signo > 0 else 'text-rose-700' }}">
+              {{ '+' if m.signo > 0 else '-' }}{{ m.cantidad }} bol.
+            </td>
+            <td class="text-right tabular-nums font-extrabold text-slate-900">{{ m.saldo_resultante }} bol.</td>
+            <td class="text-slate-600">{{ m.notas or '—' }}</td>
+            <td class="text-right whitespace-nowrap no-print">
+              {% if m.venta_id %}
+              <span class="pill pill-slate">Venta #{{ m.venta_id }}</span>
+              {% else %}
+              <div class="flex items-center justify-end gap-1">
+                <button type="button" onclick="abrirEditarStockHielo({{ m.id }})" class="btn btn-xs btn-ghost text-sky-700 hover:bg-sky-50" title="Editar movimiento">✏️</button>
+                <form method="post" action="/hielo/stock/{{ m.id }}/eliminar" onsubmit="return confirm('¿Eliminar este movimiento de Kardex?')">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                  <input type="hidden" name="periodo" value="{{ periodo }}" />
+                  <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50" title="Eliminar movimiento">🗑️</button>
+                </form>
+              </div>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="7" class="text-center text-slate-400 py-5">Aún no hay movimientos de Kardex en este periodo. Registra tu producción o compra de hielo arriba.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 </div>
@@ -346,14 +480,14 @@
   <div class="card-body p-5 space-y-3">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       <h2 class="font-bold text-sm text-slate-900">Historial de Ventas de Hielo ({{ res.ventas|length }})</h2>
-      <input type="text" placeholder="Buscar cliente, producto o distrito..." oninput="filtrarTabla('tbl-hielo-ventas', this.value)" class="input input-bordered input-xs w-full sm:w-64 bg-white no-print" />
+      <input type="text" placeholder="Buscar cliente, DNI, producto o distrito..." oninput="filtrarTabla('tbl-hielo-ventas', this.value)" class="input input-bordered input-xs w-full sm:w-64 bg-white no-print" />
     </div>
     <div class="overflow-x-auto">
       <table id="tbl-hielo-ventas" class="table table-xs w-full">
         <thead>
           <tr>
             <th>Fecha</th>
-            <th>Cliente</th>
+            <th>Cliente / Ubicación</th>
             <th>Producto</th>
             <th class="text-right">Cant.</th>
             <th class="text-right">P. Unit.</th>
@@ -371,7 +505,18 @@
             <td class="whitespace-nowrap tabular-nums text-slate-600">{{ v.fecha }}</td>
             <td>
               <div class="font-semibold text-slate-800">{{ v.cliente_nombre }}</div>
-              <div class="text-[10px] text-slate-400">{{ v.distrito }}{% if v.telefono %} · {{ v.telefono }}{% endif %}</div>
+              <div class="text-[10px] text-slate-400 flex flex-wrap items-center gap-1.5 mt-0.5">
+                <span>{{ v.distrito }}</span>
+                {% if v.dni %}<span class="font-mono text-slate-600 bg-slate-100 px-1 rounded">DNI/RUC: {{ v.dni }}</span>{% endif %}
+                {% if v.telefono %}<span>· {{ v.telefono }}</span>{% endif %}
+                {% if v.ubicacion_maps %}
+                  {% if v.ubicacion_maps.startswith('https://') or v.ubicacion_maps.startswith('http://') %}
+                  <a href="{{ v.ubicacion_maps }}" target="_blank" rel="noopener noreferrer" class="text-sky-600 hover:underline font-semibold">📍 Maps</a>
+                  {% else %}
+                  <span>· 📍 {{ v.ubicacion_maps }}</span>
+                  {% endif %}
+                {% endif %}
+              </div>
             </td>
             <td>
               <span class="pill {{ 'pill-sky' if v.producto == 'ICE15KG' else 'pill-purple' }}">{{ '1.5 kg' if v.producto == 'ICE15KG' else '3 kg' }}</span>
@@ -395,12 +540,13 @@
             <td class="text-right whitespace-nowrap no-print">
               <div class="flex items-center justify-end gap-1">
                 {% if saldo > 0.01 %}
-                <button type="button" onclick="abrirModalCobroHielo({{ v.id }}, '{{ v.cliente_nombre|replace("'", "") }}', {{ '%.2f'|format(saldo) }})" class="btn btn-xs btn-success text-white">Cobrar</button>
+                <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-xs btn-success text-white">Cobrar</button>
                 {% endif %}
-                <form method="post" action="/hielo/ventas/{{ v.id }}/eliminar" onsubmit="return confirm('¿Eliminar esta venta de hielo?')">
+                <button type="button" onclick="abrirEditarVentaHielo({{ v.id }})" class="btn btn-xs btn-ghost text-sky-700 hover:bg-sky-50" title="Editar venta">✏️</button>
+                <form method="post" action="/hielo/ventas/{{ v.id }}/eliminar" onsubmit="return confirm('¿Eliminar esta venta de hielo y devolver el stock al Kardex?')">
                   <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
                   <input type="hidden" name="periodo" value="{{ periodo }}" />
-                  <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50">🗑️</button>
+                  <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50" title="Eliminar venta">🗑️</button>
                 </form>
               </div>
             </td>
@@ -433,7 +579,7 @@
             <th>Proveedor</th>
             <th>Medio</th>
             <th class="text-right">Monto</th>
-            <th class="text-right no-print">Acción</th>
+            <th class="text-right no-print">Acciones</th>
           </tr>
         </thead>
         <tbody>
@@ -448,12 +594,15 @@
             <td class="text-slate-600">{{ g.proveedor or '—' }}</td>
             <td class="text-slate-500">{{ g.medio_pago }}</td>
             <td class="text-right tabular-nums font-bold text-rose-700">S/ {{ '%.2f'|format(g.monto) }}</td>
-            <td class="text-right no-print">
-              <form method="post" action="/hielo/gastos/{{ g.id }}/eliminar" onsubmit="return confirm('¿Eliminar este gasto de hielo?')">
-                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-                <input type="hidden" name="periodo" value="{{ periodo }}" />
-                <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50">🗑️</button>
-              </form>
+            <td class="text-right whitespace-nowrap no-print">
+              <div class="flex items-center justify-end gap-1">
+                <button type="button" onclick="abrirEditarGastoHielo({{ g.id }})" class="btn btn-xs btn-ghost text-sky-700 hover:bg-sky-50" title="Editar gasto">✏️</button>
+                <form method="post" action="/hielo/gastos/{{ g.id }}/eliminar" onsubmit="return confirm('¿Eliminar este gasto de hielo?')">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                  <input type="hidden" name="periodo" value="{{ periodo }}" />
+                  <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50" title="Eliminar gasto">🗑️</button>
+                </form>
+              </div>
             </td>
           </tr>
           {% else %}
@@ -494,11 +643,144 @@
   </div>
 </dialog>
 
+<!-- Modal Editar Venta Hielo -->
+<dialog id="modal-editar-venta-hielo" class="modal">
+  <div class="modal-box bg-white max-w-xl">
+    <h3 class="font-bold text-sm text-slate-900">✏️ Editar Venta de Hielo #<span id="ev-id-lbl"></span></h3>
+    <form id="ev-form" method="post" action="" class="space-y-3 mt-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        <div><label class="label py-0.5 font-semibold text-slate-600">Fecha</label><input type="date" id="ev-fecha" name="fecha" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div class="col-span-2">
+          <label class="label py-0.5 font-semibold text-slate-600">Presentación</label>
+          <select id="ev-producto" name="producto" class="select select-bordered select-sm w-full bg-white">
+            <option value="ICE15KG">❄️ Hielo bolsa 1.5 kg (ICE15KG)</option>
+            <option value="ICE3KG">🧊 Hielo bolsa 3 kg (ICE3KG)</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div><label class="label py-0.5 font-semibold text-slate-600">Cantidad</label><input type="number" id="ev-cantidad" name="cantidad" min="1" required oninput="recalcEditVenta()" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="label py-0.5 font-semibold text-slate-600">P. Unit. (S/)</label><input type="number" id="ev-precio" name="precio_unit" min="0" step="0.01" required oninput="recalcEditVenta()" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="label py-0.5 font-semibold text-slate-600">Bono</label><input type="number" id="ev-bono" name="bonificacion" min="0" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="label py-0.5 font-semibold text-slate-600">Delivery (S/)</label><input type="number" id="ev-delivery" name="delivery_cobrado" min="0" step="0.01" value="0" oninput="recalcEditVenta()" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div><label class="label py-0.5 font-semibold text-slate-600">Cliente</label><input type="text" id="ev-cliente" name="cliente_nombre" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="label py-0.5 font-semibold text-slate-600">DNI / RUC (opc.)</label><input type="text" id="ev-dni" name="dni" maxlength="20" class="input input-bordered input-sm w-full bg-white font-mono" /></div>
+        <div><label class="label py-0.5 font-semibold text-slate-600">Teléfono</label><input type="text" id="ev-telefono" name="telefono" class="input input-bordered input-sm w-full bg-white" /></div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Distrito</label>
+          <select id="ev-distrito" name="distrito" class="select select-bordered select-sm w-full bg-white">
+            {% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}
+          </select>
+        </div>
+        <div><label class="label py-0.5 font-semibold text-slate-600">Ubicación Maps (opc.)</label><input type="text" id="ev-maps" name="ubicacion_maps" maxlength="300" class="input input-bordered input-sm w-full bg-white" /></div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Medio</label>
+          <select id="ev-medio" name="medio_pago" class="select select-bordered select-sm w-full bg-white">
+            {% for m in MEDIOS_PAGO_HIELO %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+          </select>
+        </div>
+        <div><label class="label py-0.5 font-semibold text-slate-600">Pagado (S/)</label><input type="number" id="ev-pagado" name="pagado" min="0" step="0.01" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div class="col-span-2 sm:col-span-1"><label class="label py-0.5 font-semibold text-slate-600">Notas</label><input type="text" id="ev-obs" name="observaciones" class="input input-bordered input-sm w-full bg-white" /></div>
+      </div>
+      <div class="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 flex items-center justify-between text-xs">
+        <span class="text-slate-600">Recálculo automático de caja y Kardex</span>
+        <strong class="text-sky-800 tabular-nums">Nuevo Total: <span id="ev-total-lbl">S/ 0.00</span></strong>
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-editar-venta-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Cambios</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal Editar Gasto Hielo -->
+<dialog id="modal-editar-gasto-hielo" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <h3 class="font-bold text-sm text-slate-900">✏️ Editar Gasto de Hielo #<span id="eg-id-lbl"></span></h3>
+    <form id="eg-form" method="post" action="" class="space-y-3 mt-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <div class="grid grid-cols-2 gap-2.5">
+        <div><label class="label py-0.5 font-semibold text-slate-600">Fecha</label><input type="date" id="eg-fecha" name="fecha" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Categoría</label>
+          <select id="eg-categoria" name="categoria" class="select select-bordered select-sm w-full bg-white">
+            {% for cat in CATEGORIAS_GASTO_HIELO %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div><label class="label py-0.5 font-semibold text-slate-600">Monto (S/)</label><input type="number" id="eg-monto" name="monto" min="0.01" step="0.01" required class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Medio de pago</label>
+          <select id="eg-medio" name="medio_pago" class="select select-bordered select-sm w-full bg-white">
+            {% for m in MEDIOS_PAGO_GASTO %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div><label class="label py-0.5 font-semibold text-slate-600">Descripción</label><input type="text" id="eg-desc" name="descripcion" required class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="label py-0.5 font-semibold text-slate-600">Proveedor</label><input type="text" id="eg-prov" name="proveedor" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="label py-0.5 font-semibold text-slate-600">Observaciones</label><textarea id="eg-obs" name="observaciones" rows="2" class="textarea textarea-bordered textarea-sm w-full bg-white"></textarea></div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-editar-gasto-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Cambios</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal Editar Movimiento Kardex -->
+<dialog id="modal-editar-stock-hielo" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <h3 class="font-bold text-sm text-slate-900">✏️ Editar Movimiento Kardex #<span id="es-id-lbl"></span></h3>
+    <form id="es-form" method="post" action="" class="space-y-3 mt-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <div class="grid grid-cols-2 gap-2.5">
+        <div><label class="label py-0.5 font-semibold text-slate-600">Fecha</label><input type="date" id="es-fecha" name="fecha" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Presentación</label>
+          <select id="es-producto" name="producto" class="select select-bordered select-sm w-full bg-white">
+            <option value="ICE15KG">Hielo 1.5 kg</option>
+            <option value="ICE3KG">Hielo 3 kg</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Tipo</label>
+          <select id="es-tipo" name="tipo" class="select select-bordered select-sm w-full bg-white">
+            {% for t in TIPOS_MOV_HIELO %}<option value="{{ t }}">{{ LABELS_MOV.get(t, t) }}</option>{% endfor %}
+          </select>
+        </div>
+        <div><label class="label py-0.5 font-semibold text-slate-600">Cantidad (bolsas)</label><input type="number" id="es-cantidad" name="cantidad" min="1" required class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+      </div>
+      <div><label class="label py-0.5 font-semibold text-slate-600">Notas / Lote</label><input type="text" id="es-notas" name="notas" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-editar-stock-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Cambios</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 {% endblock %}
 
 {% block scripts %}
 <script>
   const HIELO_SERIE = {{ res.serie_6m | tojson }};
+  const HIELO_VENTAS_MAP = Object.fromEntries(({{ res.ventas | tojson }}).map(x => [x.id, x]));
+  const HIELO_GASTOS_MAP = Object.fromEntries(({{ res.gastos | tojson }}).map(x => [x.id, x]));
+  const HIELO_KARDEX_MAP = Object.fromEntries(({{ res.kardex | tojson }}).map(x => [x.id, x]));
 
   async function cotizarHielo() {
     const prod = document.getElementById('hv-producto').value;
@@ -509,8 +791,7 @@
         const d = await r.json();
         document.getElementById('hv-precio').value = Number(d.precio_unit).toFixed(2);
         document.getElementById('hv-bono').value = Number(d.bonificacion || 0);
-        const badge = document.getElementById('hielo-tramo-badge');
-        badge.textContent = d.tramo || 'Tarifa auto';
+        document.getElementById('hielo-tramo-badge').textContent = d.tramo || 'Tarifa auto';
       }
     } catch (_e) {}
     recalcHieloTotal();
@@ -527,21 +808,87 @@
     document.getElementById('hv-total-lbl').textContent = `S/ ${tot.toFixed(2)}`;
   }
 
+  function recalcEditVenta() {
+    const qty = Math.max(0, parseInt(document.getElementById('ev-cantidad').value || '0', 10));
+    const p = Math.max(0, parseFloat(document.getElementById('ev-precio').value || '0'));
+    const del = Math.max(0, parseFloat(document.getElementById('ev-delivery').value || '0'));
+    document.getElementById('ev-total-lbl').textContent = `S/ ${(qty * p + del).toFixed(2)}`;
+  }
+
   function syncHieloPagado() {
     const medio = document.getElementById('hv-medio').value;
     const input = document.getElementById('hv-pagado');
-    if (medio === 'CREDITO') {
-      input.value = '0.00';
-    } else {
-      input.value = '';
-    }
+    input.value = medio === 'CREDITO' ? '0.00' : '';
   }
 
-  function abrirModalCobroHielo(id, cliente, saldo) {
-    document.getElementById('mh-cliente').textContent = cliente;
-    document.getElementById('mh-monto').value = Number(saldo).toFixed(2);
+  function abrirModalCobroHielo(id) {
+    const v = HIELO_VENTAS_MAP[id];
+    if (!v) return;
+    const saldo = Math.max(0, Number(v.total) - Number(v.pagado));
+    document.getElementById('mh-cliente').textContent = v.cliente_nombre;
+    document.getElementById('mh-monto').value = saldo.toFixed(2);
     document.getElementById('mh-form').action = `/hielo/ventas/${id}/cobrar`;
     openModal('modal-cobro-hielo');
+  }
+
+  function abrirEditarVentaHielo(id) {
+    const v = HIELO_VENTAS_MAP[id];
+    if (!v) return;
+    document.getElementById('ev-id-lbl').textContent = id;
+    document.getElementById('ev-form').action = `/hielo/ventas/${id}/editar`;
+    document.getElementById('ev-fecha').value = v.fecha || '';
+    document.getElementById('ev-producto').value = v.producto || 'ICE15KG';
+    document.getElementById('ev-cantidad').value = v.cantidad || 1;
+    document.getElementById('ev-precio').value = Number(v.precio_unit || 0).toFixed(2);
+    document.getElementById('ev-bono').value = v.bonificacion || 0;
+    document.getElementById('ev-delivery').value = Number(v.delivery_cobrado || 0).toFixed(2);
+    document.getElementById('ev-cliente').value = v.cliente_nombre || '';
+    document.getElementById('ev-dni').value = v.dni || '';
+    document.getElementById('ev-telefono').value = v.telefono || '';
+    const distSel = document.getElementById('ev-distrito');
+    if (v.distrito && !Array.from(distSel.options).some(o => o.value === v.distrito)) {
+      const opt = new Option(v.distrito, v.distrito);
+      distSel.add(opt);
+    }
+    distSel.value = v.distrito || 'Ancón';
+    document.getElementById('ev-maps').value = v.ubicacion_maps || '';
+    document.getElementById('ev-medio').value = v.medio_pago || 'EFECTIVO';
+    document.getElementById('ev-pagado').value = Number(v.pagado || 0).toFixed(2);
+    document.getElementById('ev-obs').value = v.observaciones || '';
+    recalcEditVenta();
+    openModal('modal-editar-venta-hielo');
+  }
+
+  function abrirEditarGastoHielo(id) {
+    const g = HIELO_GASTOS_MAP[id];
+    if (!g) return;
+    document.getElementById('eg-id-lbl').textContent = id;
+    document.getElementById('eg-form').action = `/hielo/gastos/${id}/editar`;
+    document.getElementById('eg-fecha').value = g.fecha || '';
+    const catSel = document.getElementById('eg-categoria');
+    if (g.categoria && !Array.from(catSel.options).some(o => o.value === g.categoria)) {
+      catSel.add(new Option(g.categoria, g.categoria));
+    }
+    catSel.value = g.categoria || 'Otros';
+    document.getElementById('eg-monto').value = Number(g.monto || 0).toFixed(2);
+    document.getElementById('eg-medio').value = g.medio_pago || 'EFECTIVO';
+    document.getElementById('eg-desc').value = g.descripcion || '';
+    document.getElementById('eg-prov').value = g.proveedor || '';
+    document.getElementById('eg-obs').value = g.observaciones || '';
+    openModal('modal-editar-gasto-hielo');
+  }
+
+  function abrirEditarStockHielo(id) {
+    const m = HIELO_KARDEX_MAP[id];
+    if (!m || m.venta_id) return;
+    document.getElementById('es-id-lbl').textContent = id;
+    document.getElementById('es-form').action = `/hielo/stock/${id}/editar`;
+    document.getElementById('es-fecha').value = m.fecha || '';
+    document.getElementById('es-producto').value = m.producto || 'ICE15KG';
+    document.getElementById('es-tipo').value = m.tipo || 'PRODUCCION';
+    document.getElementById('es-cantidad').value = m.cantidad || 1;
+    document.getElementById('es-notas').value = m.notas || '';
+    openModal('modal-editar-stock-hielo');
   }
 
   document.addEventListener('DOMContentLoaded', () => {

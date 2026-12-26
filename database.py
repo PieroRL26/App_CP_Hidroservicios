@@ -524,8 +524,10 @@ CREATE TABLE IF NOT EXISTS hielo_ventas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     fecha TEXT NOT NULL,
     cliente_nombre TEXT NOT NULL DEFAULT 'Cliente Varios',
+    dni TEXT DEFAULT '',
     telefono TEXT DEFAULT '',
     distrito TEXT DEFAULT 'Ancón',
+    ubicacion_maps TEXT DEFAULT '',
     producto TEXT NOT NULL,              -- ICE15KG | ICE3KG
     cantidad INTEGER NOT NULL,
     bonificacion INTEGER NOT NULL DEFAULT 0,
@@ -537,6 +539,18 @@ CREATE TABLE IF NOT EXISTS hielo_ventas (
     pagado REAL NOT NULL DEFAULT 0,
     estado_pago TEXT NOT NULL DEFAULT 'PAGADO', -- PAGADO | PARCIAL | PENDIENTE
     observaciones TEXT DEFAULT '',
+    creado_por TEXT DEFAULT '',
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hielo_stock_mov (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    producto TEXT NOT NULL,              -- ICE15KG | ICE3KG
+    tipo TEXT NOT NULL,                  -- PRODUCCION | COMPRA_STOCK | AJUSTE_ENTRADA | VENTA | MERMA | AJUSTE_SALIDA
+    cantidad INTEGER NOT NULL,
+    venta_id INTEGER REFERENCES hielo_ventas(id) ON DELETE CASCADE,
+    notas TEXT DEFAULT '',
     creado_por TEXT DEFAULT '',
     creado TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -563,13 +577,16 @@ CREATE INDEX IF NOT EXISTS ix_audit_fecha ON audit_log(fecha_hora);
 CREATE INDEX IF NOT EXISTS ix_costos_hist_periodo ON producto_costos_historial(periodo);
 CREATE INDEX IF NOT EXISTS ix_hielo_ventas_fecha ON hielo_ventas(fecha);
 CREATE INDEX IF NOT EXISTS ix_hielo_gastos_fecha ON hielo_gastos(fecha);
+CREATE INDEX IF NOT EXISTS ix_hielo_stock_fecha ON hielo_stock_mov(fecha);
+CREATE INDEX IF NOT EXISTS ix_hielo_stock_venta ON hielo_stock_mov(venta_id);
 """
 
 CONFIG_DEFAULT: Dict[str, str] = {
     "razon_social": "ACQUA NOVA HIDROSERVICIOS S.A.C.",
     "nombre_comercial": "ACQUA Nova",
-    "ruc": "20612345678",
+    "ruc": "20617024960",
     "ruc_fecha_obtencion": "2026-09-15",
+    "telefono": "981190707",
     "direccion": "Av. Industrial Mz. B Lt. 4, Ancón, Lima",
     "registro_sanitario": "DIGESA P1234526N-NAAQUA",
     "fecha_instalacion": "2026-10-05",
@@ -590,7 +607,7 @@ CONFIG_DEFAULT: Dict[str, str] = {
     "doc_formato": "A4",
     "doc_color": "#0f2942",
     "doc_subtitulo": "Agua de Mesa Purificada por Ósmosis Inversa · 300 LPH",
-    "doc_cuentas_pago": "BCP Soles · Yape/Plin: 987 654 321",
+    "doc_cuentas_pago": "BCP Soles · Yape/Plin: 981 190 707",
     "doc_pie_pagina": "Gracias por su preferencia. Conserve el envase en un lugar fresco y alejado del sol.",
     "doc_terminos_cot": "Validez: 7 días calendario. Precios incluyen IGV (18%).",
     "doc_mostrar_lotes": "1",
@@ -724,6 +741,8 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("cotizaciones", "estado", "TEXT DEFAULT 'PENDIENTE'")
     add_col("cotizaciones", "venta_id", "INTEGER DEFAULT NULL")
     add_col("productos", "disponible_web", "INTEGER DEFAULT 1")
+    add_col("hielo_ventas", "dni", "TEXT DEFAULT ''")
+    add_col("hielo_ventas", "ubicacion_maps", "TEXT DEFAULT ''")
     conn.execute("UPDATE cotizaciones SET estado='PENDIENTE' WHERE estado IS NULL OR TRIM(estado)='' OR UPPER(TRIM(estado))='EMITIDA'")
     # Índices de rendimiento (consultas frecuentes en dashboard, ventas, cotizaciones y auditoría)
     for idx_sql in (
@@ -796,6 +815,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_bicanal_v210(conn)
         _migrar_hielo_v211(conn)
         _migrar_v212_stock_distritos_hielo(conn)
+        _migrar_v214_empresa_y_hielo(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -971,6 +991,44 @@ def _migrar_v212_stock_distritos_hielo(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE productos SET disponible_web=0 WHERE codigo IN ('AGUA10', 'BID20R', 'ICE5KG')")
     conn.execute("UPDATE productos SET disponible_web=1 WHERE codigo IN ('ICE15KG', 'ICE3KG', 'BID20C')")
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v212', '1')")
+
+
+def _migrar_v214_empresa_y_hielo(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v2.14: RUC 20617024960, teléfono 981190707 y backfill Kardex Hielo."""
+    flag = conn.execute("SELECT valor FROM config WHERE clave='empresa_datos_v214'").fetchone()
+    if not flag or flag["valor"] != "1":
+        ruc_row = conn.execute("SELECT valor FROM config WHERE clave='ruc'").fetchone()
+        if not ruc_row or (ruc_row["valor"] or "").strip() in ("", "20612345678", "20600000000"):
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('ruc', '20617024960')")
+        tel_row = conn.execute("SELECT valor FROM config WHERE clave='telefono'").fetchone()
+        if not tel_row or not (tel_row["valor"] or "").strip():
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('telefono', '981190707')")
+        cta_row = conn.execute("SELECT valor FROM config WHERE clave='doc_cuentas_pago'").fetchone()
+        if cta_row and "987 654 321" in (cta_row["valor"] or ""):
+            conn.execute(
+                "INSERT OR REPLACE INTO config(clave, valor) VALUES ('doc_cuentas_pago', ?)",
+                (cta_row["valor"].replace("987 654 321", "981 190 707"),),
+            )
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('empresa_datos_v214', '1')")
+
+    # Backfill Kardex de ventas de hielo preexistentes sin salida registrada
+    huerfanas = conn.execute(
+        "SELECT id, fecha, producto, cantidad, bonificacion, cliente_nombre, creado_por "
+        "FROM hielo_ventas "
+        "WHERE id NOT IN (SELECT venta_id FROM hielo_stock_mov WHERE venta_id IS NOT NULL)"
+    ).fetchall()
+    for hv in huerfanas:
+        tot_b = int(hv["cantidad"] or 0) + max(0, int(hv["bonificacion"] or 0))
+        bono_txt = f" (+{int(hv['bonificacion'])} bono)" if int(hv["bonificacion"] or 0) > 0 else ""
+        conn.execute(
+            "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, notas, creado_por) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (
+                str(hv["fecha"])[:10], hv["producto"], "VENTA", tot_b, hv["id"],
+                f"Venta #{hv['id']} — {(hv['cliente_nombre'] or '')[:80]}{bono_txt}",
+                hv["creado_por"] or "",
+            ),
+        )
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

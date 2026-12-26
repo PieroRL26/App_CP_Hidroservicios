@@ -20,17 +20,28 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "2.13.0"
+APP_VERSION = "2.14.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 PRODUCTOS_HIELO = ("ICE15KG", "ICE3KG")
 CATEGORIAS_GASTO_HIELO = (
     "Compra de Hielo",
     "Bolsas y Precintos",
-    "Transporte / Movilidad",
+    "Agua / Insumos Producción",
     "Energía / Congeladora",
-    "Mano de Obra / Reparto",
-    "Publicidad y Otros",
+    "Combustible / Movilidad",
+    "Reparto / Mano de Obra",
+    "Mantenimiento / Repuestos",
+    "Publicidad y Marketing",
+    "Alquiler / Local",
+    "Otros",
+)
+TIPOS_MOV_HIELO = (
+    "PRODUCCION",
+    "COMPRA_STOCK",
+    "AJUSTE_ENTRADA",
+    "MERMA",
+    "AJUSTE_SALIDA",
 )
 UMBRAL_BANCARIZACION_PEN = 2000.0     # Ley 28194 (modif. DL 1529): desde S/ 2,000
 UMBRAL_BANCARIZACION_USD = 500.0      # o US$ 500

@@ -283,17 +283,17 @@ def test_purchases_bancarizacion_and_tax_rules(seeded_env):
 def test_sunat_exporters_and_excel(seeded_env):
     with database.db_session(seeded_env) as conn:
         fn_v, txt_v, prev_v = sunat_exporter.generar_rvie_ple14_1(conn, "202612")
-        assert fn_v.startswith("LE20612345678202612001401")
+        assert fn_v.startswith("LE20617024960202612001401")
         assert len(prev_v) > 0
         assert len(txt_v.splitlines()[0].split("|")) == 36  # 35 campos + pipe final
 
         fn_c, txt_c, prev_c = sunat_exporter.generar_rce_ple8_1(conn, "202610")
-        assert fn_c.startswith("LE20612345678202610000801")
+        assert fn_c.startswith("LE20617024960202610000801")
         assert len(prev_c) > 0
         assert len(txt_c.splitlines()[0].split("|")) == 43  # 42 campos + pipe final
 
         fn_d, txt_d, prev_d = sunat_exporter.generar_diario_ple5_3(conn, "202612")
-        assert fn_d.startswith("LE20612345678202612000503")
+        assert fn_d.startswith("LE20617024960202612000503")
         assert len(txt_d.splitlines()[0].split("|")) == 22  # 21 campos + pipe final
         assert sum(e["debe"] for e in prev_d) == pytest.approx(sum(e["haber"] for e in prev_d))
 
@@ -2141,7 +2141,7 @@ def test_modulo_hielo_independiente_y_login_version(seeded_env):
         # 5) Verificar vista /hielo y cálculo de flujo de caja independiente
         r_page = client.get(f"/hielo?periodo={periodo_str}")
         assert r_page.status_code == 200
-        assert "Caja Independiente de Hielo" in r_page.text
+        assert "Caja y Kardex Independiente de Hielo" in r_page.text
         assert "Bodega Polar" in r_page.text
         assert "Compra bolsas fábrica" in r_page.text
 
@@ -2188,6 +2188,162 @@ def test_modulo_hielo_independiente_y_login_version(seeded_env):
         security.reset_rate_limits()
         assert client.post("/login", data={"usuario": "ventas", "password": "ventas123"}, follow_redirects=False).status_code == 303
         assert client.get("/hielo").status_code == 200
+
+
+def test_hielo_kardex_edicion_y_empresa_web_sync(seeded_env, monkeypatch):
+    import app as erp_app
+    import security
+    from models import CATEGORIAS_GASTO_HIELO
+    from routers import productos as prod_router
+    from services import estado_resultados_y_flujo, resumen_hielo, stock_hielo_actual
+
+    assert CATEGORIAS_GASTO_HIELO[-1] == "Otros"
+    assert len(CATEGORIAS_GASTO_HIELO) >= 8
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+            cfg0 = database.get_config(conn)
+            assert cfg0["ruc"] == "20617024960"
+            assert cfg0["telefono"] == "981190707"
+            hoy = date.today()
+            per = f"{hoy.year:04d}-{hoy.month:02d}"
+            base_v = conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM ventas").fetchone()
+            base_c = conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM compras").fetchone()
+            base_m = conn.execute("SELECT COUNT(*) FROM movimientos_inv").fetchone()[0]
+            base_fin = estado_resultados_y_flujo(conn, hoy.year)
+
+        # 1) Registrar producción/stock en Kardex independiente
+        assert client.post("/hielo/stock", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "tipo": "PRODUCCION",
+            "cantidad": "100", "notas": "Tanda A", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/stock", data={
+            "fecha": hoy.isoformat(), "producto": "ICE3KG", "tipo": "PRODUCCION",
+            "cantidad": "40", "notas": "Tanda B", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            st0 = stock_hielo_actual(conn)
+            assert st0["ICE15KG"]["stock_actual"] == 100
+            assert st0["ICE3KG"]["stock_actual"] == 40
+            mov_manual_id = conn.execute("SELECT id FROM hielo_stock_mov WHERE notas='Tanda B'").fetchone()[0]
+
+        # 2) Venta con DNI + Maps (incluyendo intento XSS javascript: que debe bloquearse)
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "20", "bonificacion": "1",
+            "precio_unit": "2.00", "delivery_cobrado": "5.00", "cliente_nombre": "Bodega Sol",
+            "dni": "71234567", "ubicacion_maps": "https://maps.google.com/?q=-11.77,-77.17",
+            "distrito": "Ancón", "medio_pago": "YAPE_PLIN", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE3KG", "cantidad": "2", "bonificacion": "0",
+            "precio_unit": "6.50", "delivery_cobrado": "0", "cliente_nombre": "Test XSS",
+            "ubicacion_maps": "javascript:alert(1)", "distrito": "Ancón",
+            "medio_pago": "EFECTIVO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            st1 = stock_hielo_actual(conn)
+            assert st1["ICE15KG"]["stock_actual"] == 79  # 100 - (20 + 1 bono)
+            assert st1["ICE3KG"]["stock_actual"] == 38
+            v_sol = conn.execute("SELECT id, dni, ubicacion_maps FROM hielo_ventas WHERE cliente_nombre='Bodega Sol'").fetchone()
+            v_xss = conn.execute("SELECT id, ubicacion_maps FROM hielo_ventas WHERE cliente_nombre='Test XSS'").fetchone()
+            assert v_sol["dni"] == "71234567"
+            assert v_sol["ubicacion_maps"].startswith("https://maps.google.com/")
+            assert v_xss["ubicacion_maps"] == ""
+            mov_venta_id = conn.execute("SELECT id FROM hielo_stock_mov WHERE venta_id=?", (v_sol["id"],)).fetchone()[0]
+
+        r_h = client.get(f"/hielo?periodo={per}")
+        assert r_h.status_code == 200
+        assert "71234567" in r_h.text
+        assert "https://maps.google.com/?q=-11.77,-77.17" in r_h.text
+        assert "javascript:alert(1)" not in r_h.text
+
+        # 3) No permitir editar/eliminar movimiento de Kardex vinculado a una venta
+        r_blk_e = client.post(f"/hielo/stock/{mov_venta_id}/editar", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "tipo": "PRODUCCION", "cantidad": "5", "periodo": per,
+        }, follow_redirects=False)
+        assert r_blk_e.status_code == 303 and "err=" in r_blk_e.headers["location"]
+        r_blk_d = client.post(f"/hielo/stock/{mov_venta_id}/eliminar", data={"periodo": per}, follow_redirects=False)
+        assert r_blk_d.status_code == 303 and "err=" in r_blk_d.headers["location"]
+
+        # 4) Editar venta y verificar recálculo de caja + Kardex
+        assert client.post(f"/hielo/ventas/{v_sol['id']}/editar", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "10", "bonificacion": "0",
+            "precio_unit": "2.50", "delivery_cobrado": "0", "cliente_nombre": "Bodega Sol Edit",
+            "dni": "71234567", "telefono": "981190707", "distrito": "Ancón",
+            "ubicacion_maps": "https://maps.google.com/?q=-11.77,-77.17",
+            "medio_pago": "EFECTIVO", "pagado": "25.00", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        # 5) Registrar y editar gasto con categoría "Otros"
+        assert client.post("/hielo/gastos", data={
+            "fecha": hoy.isoformat(), "categoria": "Publicidad y Marketing",
+            "descripcion": "Volantes hielo", "monto": "20.00", "medio_pago": "EFECTIVO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            gid = conn.execute("SELECT id FROM hielo_gastos WHERE descripcion='Volantes hielo'").fetchone()[0]
+        assert client.post(f"/hielo/gastos/{gid}/editar", data={
+            "fecha": hoy.isoformat(), "categoria": "Otros",
+            "descripcion": "Gasto diverso editado", "monto": "15.00", "medio_pago": "YAPE_PLIN", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        # 6) Editar y eliminar movimiento manual de Kardex
+        assert client.post(f"/hielo/stock/{mov_manual_id}/editar", data={
+            "fecha": hoy.isoformat(), "producto": "ICE3KG", "tipo": "PRODUCCION",
+            "cantidad": "50", "notas": "Tanda B edit", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            res = resumen_hielo(conn, per)
+            assert res["stock"]["ICE15KG"]["stock_actual"] == 90   # 100 - 10
+            assert res["stock"]["ICE3KG"]["stock_actual"] == 48    # 50 - 2
+            assert res["cobrado_total"] == pytest.approx(38.00)    # 25 + 13
+            assert res["gastos_total"] == pytest.approx(15.00)
+            assert res["flujo_neto"] == pytest.approx(23.00)
+            assert any(c["categoria"] == "Otros" for c in res["gastos_por_categoria"])
+
+        assert client.post(f"/hielo/stock/{mov_manual_id}/eliminar", data={"periodo": per}, follow_redirects=False).status_code == 303
+        assert client.post(f"/hielo/ventas/{v_sol['id']}/eliminar", data={"periodo": per}, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            st_end = stock_hielo_actual(conn)
+            assert st_end["ICE15KG"]["stock_actual"] == 100
+            assert st_end["ICE3KG"]["stock_actual"] == -2
+            # Aislamiento empresa 100% intacto
+            assert conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM ventas").fetchone() == base_v
+            assert conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM compras").fetchone() == base_c
+            assert conn.execute("SELECT COUNT(*) FROM movimientos_inv").fetchone()[0] == base_m
+            assert estado_resultados_y_flujo(conn, hoy.year) == base_fin
+
+        # 7) Configuración empresa editable + /api/public/catalogo.json + botón publicar web
+        assert client.post("/configuracion/empresa", data={
+            "nombre_comercial": "ACQUA NOVA", "razon_social": "C&P HIDROSERVICIOS S.A.C.",
+            "ruc": "20617024960", "telefono": "981190707", "direccion": "Ancón",
+            "registro_sanitario": "DIGESA P9998887N-NAAQUA", "capacidad_lph": "300",
+            "vida_util_dias": "180", "uit": "5500",
+        }, follow_redirects=False).status_code == 303
+        pub = client.get("/api/public/catalogo.json")
+        assert pub.status_code == 200
+        emp = pub.json()["empresa"]
+        assert emp["ruc"] == "20617024960"
+        assert emp["registro_sanitario"] == "DIGESA P9998887N-NAAQUA"
+        assert emp["telefono"] == "981190707"
+        assert emp["whatsapp"] == "51981190707"
+        assert emp["whatsapp_visible"] == "+51 981 190 707"
+
+        monkeypatch.setenv("ERP_GITHUB_DISPATCH_TOKEN", "ghp_test_token")
+        dispatched = []
+        monkeypatch.setattr(prod_router, "_disparar_sync_web_github", lambda repo, tok: (dispatched.append(repo) or True, "HTTP 204"))
+        r_pub_cfg = client.post("/configuracion/publicar-web", follow_redirects=False)
+        assert r_pub_cfg.status_code == 303 and "msg=" in r_pub_cfg.headers["location"]
+        assert len(dispatched) == 1
+
+        # RBAC: VENTAS no puede publicar configuración
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '1')")
+        security.reset_rate_limits()
+        assert client.post("/login", data={"usuario": "ventas", "password": "ventas123"}, follow_redirects=False).status_code == 303
+        assert client.post("/configuracion/publicar-web", follow_redirects=False).status_code == 403
 
 
 

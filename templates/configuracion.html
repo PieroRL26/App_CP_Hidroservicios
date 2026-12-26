@@ -5,10 +5,18 @@
 <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
-      <h2 class="text-sm font-bold text-slate-900">1. Configuración de Marca, Empresa, RUC y Registro Sanitario DIGESA</h2>
-      <p class="text-xs text-slate-500">Estos datos alimentan rótulos, comprobantes, reportes SUNAT TXT, Excel RMT y WhatsApp.</p>
+      <h2 class="text-sm font-bold text-slate-900">1. Configuración de Marca, Empresa, RUC, Teléfono y Registro Sanitario DIGESA</h2>
+      <p class="text-xs text-slate-500">Estos datos alimentan rótulos, comprobantes, reportes SUNAT TXT, Excel RMT, WhatsApp y se sincronizan con la Web al pulsar "Publicar datos a la Web".</p>
     </div>
-    <a href="/backups" class="btn btn-outline btn-sm border-sky-300 text-sky-700">💾 Abrir Gestor Independiente de Backups BD →</a>
+    <div class="flex flex-wrap items-center gap-2">
+      <form method="post" action="/configuracion/publicar-web" class="inline">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+        <button type="submit" class="btn btn-sm bg-sky-600 hover:bg-sky-700 border-sky-600 text-white" title="{% if github_sync_configurado %}Envía RUC, Registro Sanitario, Teléfono, tarifario y stock hacia {{ github_web_repo }}{% else %}Configura ERP_GITHUB_DISPATCH_TOKEN en .env para publicación inmediata{% endif %}">
+          🚀 Publicar datos a la Web
+        </button>
+      </form>
+      <a href="/backups" class="btn btn-outline btn-sm border-sky-300 text-sky-700">💾 Gestor de Backups →</a>
+    </div>
   </div>
   <form method="post" action="/configuracion/empresa" class="space-y-3 text-xs">
     <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -16,11 +24,12 @@
       <div><label class="block text-slate-500 mb-1">Razón Social / Empresa</label><input type="text" name="razon_social" value="{{ cfg.razon_social }}" required class="input input-bordered input-sm w-full bg-white" /></div>
       <div><label class="block text-slate-500 mb-1">Dirección de Planta</label><input type="text" name="direccion" value="{{ cfg.direccion }}" class="input input-bordered input-sm w-full bg-white" /></div>
       <div><label class="block text-slate-500 mb-1">RUC (11 dígitos)</label><input type="text" name="ruc" value="{{ cfg.ruc }}" required class="input input-bordered input-sm w-full bg-white font-mono" /></div>
-      <div><label class="block text-slate-500 mb-1">Fecha Obtención RUC</label><input type="date" name="ruc_fecha_obtencion" value="{{ cfg.ruc_fecha_obtencion }}" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="block text-slate-500 mb-1">Teléfono / WhatsApp Oficial</label><input type="text" name="telefono" value="{{ cfg.telefono or '981190707' }}" required placeholder="981190707" class="input input-bordered input-sm w-full bg-white font-mono" /></div>
       <div><label class="block text-slate-500 mb-1">Registro Sanitario DIGESA</label><input type="text" name="registro_sanitario" value="{{ cfg.registro_sanitario }}" required class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="block text-slate-500 mb-1">Fecha Obtención RUC</label><input type="date" name="ruc_fecha_obtencion" value="{{ cfg.ruc_fecha_obtencion }}" class="input input-bordered input-sm w-full bg-white" /></div>
       <div><label class="block text-slate-500 mb-1">Fecha Instalación de Planta</label><input type="date" name="fecha_instalacion" value="{{ cfg.fecha_instalacion }}" class="input input-bordered input-sm w-full bg-white" /></div>
       <div><label class="block text-slate-500 mb-1">Inicio de Operaciones</label><input type="date" name="fecha_inicio_operaciones" value="{{ cfg.fecha_inicio_operaciones }}" class="input input-bordered input-sm w-full bg-white" /></div>
-      <div class="grid grid-cols-3 gap-2">
+      <div class="grid grid-cols-3 gap-2 md:col-span-3 md:max-w-md">
         <div><label class="block text-slate-500 mb-1">LPH</label><input type="number" name="capacidad_lph" value="{{ cfg.capacidad_lph }}" class="input input-bordered input-sm w-full bg-white" /></div>
         <div><label class="block text-slate-500 mb-1">Vida (d)</label><input type="number" name="vida_util_dias" value="{{ cfg.vida_util_dias }}" class="input input-bordered input-sm w-full bg-white" /></div>
         <div><label class="block text-slate-500 mb-1">UIT S/</label><input type="number" name="uit" value="{{ cfg.uit }}" class="input input-bordered input-sm w-full bg-white" /></div>
@@ -100,7 +109,7 @@
       <form method="get" action="/configuracion" class="flex gap-2">
         <select name="modulo_filtro" onchange="this.form.submit()" class="select select-bordered select-xs bg-white">
           <option value="TODOS" {{ 'selected' if modulo_filtro=='TODOS' }}>Todos los módulos</option>
-          {% for m in ['produccion','calidad','productos','ventas','comprobantes','clientes','logistica','whatsapp','compras','finanzas','tributario','backups','configuracion'] %}
+          {% for m in ['produccion','calidad','productos','ventas','cotizaciones','hielo','comprobantes','clientes','logistica','whatsapp','compras','finanzas','tributario','backups','configuracion'] %}
           <option value="{{ m }}" {{ 'selected' if modulo_filtro==m }}>{{ m }}</option>
           {% endfor %}
         </select>

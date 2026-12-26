@@ -155,6 +155,8 @@ def configuracion_page(request: Request, modulo_filtro: str = "TODOS"):
             "backups": listar_backups(),
             "ROLES": security.ROLES,
             "PERMISOS": security.PERMISOS_MODULO,
+            "github_sync_configurado": bool((os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()),
+            "github_web_repo": (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip(),
         })
         return templates.TemplateResponse(request, "configuracion.html", ctx)
 
@@ -168,6 +170,7 @@ def post_config_empresa(
     ruc_fecha_obtencion: str = Form(""),
     direccion: str = Form(""),
     registro_sanitario: str = Form(...),
+    telefono: str = Form("981190707"),
     fecha_instalacion: str = Form(""),
     fecha_inicio_operaciones: str = Form(""),
     capacidad_lph: str = Form("300"),
@@ -177,6 +180,9 @@ def post_config_empresa(
 ):
     if len(ruc.strip()) != 11 or not ruc.strip().isdigit():
         return redir("/configuracion", err="El RUC debe tener exactamente 11 dígitos numéricos.")
+    tel_digits = "".join(ch for ch in (telefono or "") if ch.isdigit())
+    if tel_digits and not (9 <= len(tel_digits) <= 15):
+        return redir("/configuracion", err="El teléfono / WhatsApp debe tener entre 9 y 15 dígitos numéricos.")
     auth_val = "1" if security.is_production() else ("1" if auth_requerida else "0")
     updates = {
         "nombre_comercial": nombre_comercial.strip(),
@@ -185,6 +191,7 @@ def post_config_empresa(
         "ruc_fecha_obtencion": ruc_fecha_obtencion.strip(),
         "direccion": direccion.strip(),
         "registro_sanitario": registro_sanitario.strip(),
+        "telefono": tel_digits or "981190707",
         "fecha_instalacion": fecha_instalacion.strip(),
         "fecha_inicio_operaciones": fecha_inicio_operaciones.strip(),
         "capacidad_lph": capacidad_lph.strip() or "300",
@@ -197,8 +204,36 @@ def post_config_empresa(
         for k, v in updates.items():
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES (?, ?)", (k, v))
         security.log_audit(conn, user, "configuracion", "EDITAR", "config", "empresa",
-                           f"Actualizó datos empresa: {updates['nombre_comercial']} · RUC {updates['ruc']} · DIGESA {updates['registro_sanitario']}")
+                           f"Actualizó datos empresa: {updates['nombre_comercial']} · RUC {updates['ruc']} · Tel {updates['telefono']} · DIGESA {updates['registro_sanitario']}")
     return redir("/configuracion", msg="Configuración de empresa y parámetros guardada.")
+
+
+@router.post("/configuracion/publicar-web")
+def post_config_publicar_web(request: Request):
+    from routers.productos import _disparar_sync_web_github
+
+    with db_session() as conn:
+        user = require_module(request, conn, "configuracion")
+        if not security.check_web_publish_rate_limit(str(user.get("id") or user.get("usuario"))):
+            return redir("/configuracion", err="Espera unos minutos antes de volver a publicar (máx. 5 veces cada 5 min).")
+        token = (os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()
+        repo = (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip()
+        if not token:
+            return redir(
+                "/configuracion",
+                err="Falta configurar ERP_GITHUB_DISPATCH_TOKEN en el archivo .env del servidor para publicar al instante (el ciclo automático cada 2h sigue activo).",
+            )
+        ok, detalle = _disparar_sync_web_github(repo, token)
+        if not ok:
+            security.log_audit(conn, user, "configuracion", "PUBLICAR_WEB_ERROR", "empresa", repo,
+                               f"Falló publicación de datos empresa a web: {detalle}")
+            return redir("/configuracion", err=f"No se pudo disparar la actualización web ({detalle}).")
+        security.log_audit(conn, user, "configuracion", "PUBLICAR_WEB", "empresa", repo,
+                           f"Disparó sincronización inmediata de RUC, registro sanitario, teléfono, tarifario y stock en {repo}")
+    return redir(
+        "/configuracion",
+        msg="¡Datos de empresa enviados a la Web! En ~1 minuto el RUC, Registro Sanitario, teléfono, tarifario y stock estarán actualizados en acqua-nova.pages.dev.",
+    )
 
 
 @router.post("/configuracion/usuario")
