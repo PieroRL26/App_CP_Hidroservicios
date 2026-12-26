@@ -518,6 +518,42 @@ CREATE TABLE IF NOT EXISTS producto_costos_historial (
     UNIQUE(periodo, producto_codigo)
 );
 
+-- ============ MÓDULO INDEPENDIENTE: NEGOCIO HIELO (1.5 KG Y 3 KG) ============
+-- Totalmente aislado de ventas/compras/flujo/tributos de la empresa.
+CREATE TABLE IF NOT EXISTS hielo_ventas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    cliente_nombre TEXT NOT NULL DEFAULT 'Cliente Varios',
+    telefono TEXT DEFAULT '',
+    distrito TEXT DEFAULT 'Ancón',
+    producto TEXT NOT NULL,              -- ICE15KG | ICE3KG
+    cantidad INTEGER NOT NULL,
+    bonificacion INTEGER NOT NULL DEFAULT 0,
+    precio_unit REAL NOT NULL,
+    delivery_cobrado REAL NOT NULL DEFAULT 0,
+    subtotal REAL NOT NULL,
+    total REAL NOT NULL,
+    medio_pago TEXT NOT NULL DEFAULT 'EFECTIVO',
+    pagado REAL NOT NULL DEFAULT 0,
+    estado_pago TEXT NOT NULL DEFAULT 'PAGADO', -- PAGADO | PARCIAL | PENDIENTE
+    observaciones TEXT DEFAULT '',
+    creado_por TEXT DEFAULT '',
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hielo_gastos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    categoria TEXT NOT NULL,
+    descripcion TEXT NOT NULL,
+    proveedor TEXT DEFAULT '',
+    monto REAL NOT NULL,
+    medio_pago TEXT NOT NULL DEFAULT 'EFECTIVO',
+    observaciones TEXT DEFAULT '',
+    creado_por TEXT DEFAULT '',
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE INDEX IF NOT EXISTS ix_ventas_fecha ON ventas(fecha);
 CREATE INDEX IF NOT EXISTS ix_ventas_cliente ON ventas(cliente_id);
 CREATE INDEX IF NOT EXISTS ix_compras_fecha ON compras(fecha);
@@ -525,6 +561,8 @@ CREATE INDEX IF NOT EXISTS ix_lotes_fecha ON lotes(fecha);
 CREATE INDEX IF NOT EXISTS ix_qc_lote ON qc_lecturas(lote_id);
 CREATE INDEX IF NOT EXISTS ix_audit_fecha ON audit_log(fecha_hora);
 CREATE INDEX IF NOT EXISTS ix_costos_hist_periodo ON producto_costos_historial(periodo);
+CREATE INDEX IF NOT EXISTS ix_hielo_ventas_fecha ON hielo_ventas(fecha);
+CREATE INDEX IF NOT EXISTS ix_hielo_gastos_fecha ON hielo_gastos(fecha);
 """
 
 CONFIG_DEFAULT: Dict[str, str] = {

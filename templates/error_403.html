@@ -6,15 +6,16 @@
   <title>Acceso Restringido · {{ cfg.nombre_comercial }}</title>
   <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
 </head>
-<body class="bg-slate-50 min-h-screen flex items-center justify-center p-4">
-  <div class="card max-w-md w-full bg-white border border-red-200 shadow-md">
-    <div class="card-body text-center space-y-3">
-      <div class="text-4xl">🛡️</div>
-      <h1 class="text-lg font-bold text-slate-900">Acceso Restringido por Rol</h1>
-      <p class="text-xs text-slate-600">{{ detail }}</p>
-      <div class="flex justify-center gap-2 pt-2">
-        <a href="/" class="btn btn-sm btn-outline">Ir al Dashboard</a>
+<body class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-950 via-[#0B172A] to-sky-950">
+  <div class="card max-w-md w-full bg-white/95 backdrop-blur-md border border-red-200/80 shadow-2xl">
+    <div class="card-body text-center space-y-3 p-7">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center text-3xl">🛡️</div>
+      <h1 class="text-lg font-extrabold text-slate-900">Acceso Restringido por Rol</h1>
+      <p class="text-xs text-slate-600 leading-relaxed">{{ detail }}</p>
+      <div class="flex justify-center gap-2 pt-3">
+        <a href="/" class="btn btn-sm btn-outline border-slate-300 text-slate-700">Ir al Dashboard</a>
         <a href="/login" class="btn btn-sm btn-primary text-white">Cambiar Usuario</a>
       </div>
     </div>

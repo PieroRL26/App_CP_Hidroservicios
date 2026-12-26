@@ -10,72 +10,82 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen flex antialiased">
+<body class="bg-[#F4F7FB] text-slate-800 min-h-screen flex antialiased">
 
-  <!-- Sidebar Desplegable y Ocultable -->
-  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 flex flex-col shadow-sm">
-    <div class="p-4 border-b border-slate-200 flex items-center justify-between">
-      <div class="flex items-center gap-2.5">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-teal-500 flex items-center justify-center text-white font-black text-base shadow-sm">💧</div>
-        <div>
-          <div class="font-bold text-sm text-slate-900 leading-tight">{{ cfg.nombre_comercial }}</div>
-          <div class="text-[11px] text-sky-600 font-semibold">Planta {{ cfg.capacidad_lph }} LPH · v{{ APP_VERSION }}</div>
+  <!-- Sidebar Ejecutivo Oscuro (Desplegable y Ocultable) -->
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-64 bg-[#0B172A] text-slate-200 border-r border-slate-800/80 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 flex flex-col shadow-xl">
+    <!-- Marca -->
+    <div class="px-4 py-4 border-b border-slate-800/90 flex items-center justify-between gap-2">
+      <a href="/" class="flex items-center gap-2.5 min-w-0 group">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-cyan-500 flex items-center justify-center text-white font-black text-base shadow-lg shadow-sky-500/20 shrink-0 group-hover:scale-105 transition-transform">💧</div>
+        <div class="min-w-0">
+          <div class="font-extrabold text-sm text-white leading-tight truncate">{{ cfg.nombre_comercial }}</div>
+          <div class="text-[11px] text-sky-300 font-semibold leading-tight truncate">Planta {{ cfg.capacidad_lph }} LPH · v{{ APP_VERSION }}</div>
         </div>
-      </div>
-      <button onclick="toggleSidebar()" class="btn btn-ghost btn-xs text-slate-400 hover:text-slate-700" title="Ocultar menú">✕</button>
+      </a>
+      <button onclick="toggleSidebar()" class="btn btn-ghost btn-xs text-slate-400 hover:text-white hover:bg-slate-800 shrink-0" title="Ocultar menú">✕</button>
     </div>
 
-    <nav class="flex-1 overflow-y-auto p-3 space-y-2 text-xs font-medium">
+    <!-- Navegación organizada por dominios SIN fusionar módulos -->
+    <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-2.5 text-xs font-medium erp-nav-scroll">
       {% set grupos = [
-        ("Principal", [
-          ("dashboard", "/", "📊", "Dashboard KPIs", "dashboard"),
+        ("Resumen", [
+          ("dashboard", "/", "📊", "Dashboard KPIs", "dashboard", ""),
         ]),
-        ("Operaciones Planta", [
-          ("produccion", "/produccion", "🏭", "Producción y Lotes", "produccion"),
-          ("inventario", "/inventario", "📦", "Inventario Insumos", "inventario"),
-          ("calidad", "/calidad", "🧪", "Calidad e Inocuidad", "calidad"),
-          ("activos", "/activos", "⚙️", "Equipos y Mant.", "activos"),
+        ("Comercial (Empresa)", [
+          ("ventas", "/ventas", "🧾", "Ventas y Envases", "ventas", ""),
+          ("cotizaciones", "/cotizaciones", "📋", "Cotizaciones", "cotizaciones", ""),
+          ("comprobantes", "/comprobantes", "🖨️", "Boletas y Plantilla", "comprobantes", ""),
+          ("productos", "/productos", "🏷️", "Productos y Tarifas", "productos", ""),
+          ("clientes", "/clientes", "👥", "Clientes CRM", "clientes", ""),
+          ("radar", "/radar-reposicion", "📡", "Radar 2.0", "radar", ""),
+          ("logistica", "/logistica", "🚚", "Hoja de Ruta", "logistica", ""),
+          ("whatsapp", "/crm-whatsapp", "💬", "WhatsApp Booster", "whatsapp", ""),
         ]),
-        ("Comercial y Logística", [
-          ("productos", "/productos", "🏷️", "Productos y Tarifas", "productos"),
-          ("cotizaciones", "/cotizaciones", "📋", "Cotizaciones", "cotizaciones"),
-          ("ventas", "/ventas", "🧾", "Ventas y Envases", "ventas"),
-          ("comprobantes", "/comprobantes", "🖨️", "Boletas y Plantilla", "comprobantes"),
-          ("clientes", "/clientes", "👥", "Clientes CRM", "clientes"),
-          ("radar", "/radar-reposicion", "📡", "Radar 2.0", "radar"),
-          ("logistica", "/logistica", "🚚", "Hoja de Ruta", "logistica"),
-          ("whatsapp", "/crm-whatsapp", "💬", "WhatsApp Booster", "whatsapp"),
+        ("Negocio Hielo (Indep.)", [
+          ("hielo", "/hielo", "🧊", "Hielo 1.5 y 3 kg", "hielo", "Indep."),
         ]),
-        ("Finanzas y SUNAT", [
-          ("compras", "/compras", "💳", "Compras y Capital", "compras"),
-          ("flujo_caja", "/flujo-caja", "💵", "Flujo de Caja y P&L", "finanzas"),
-          ("finanzas", "/finanzas", "🏦", "Préstamos, Personal y Docs", "finanzas"),
-          ("rentabilidad", "/rentabilidad", "📈", "Rentabilidad y Costos", "finanzas"),
-          ("tributario", "/tributario", "🏛️", "Tributación SUNAT", "tributario"),
+        ("Operaciones y Planta", [
+          ("produccion", "/produccion", "🏭", "Producción y Lotes", "produccion", ""),
+          ("inventario", "/inventario", "📦", "Inventario Insumos", "inventario", ""),
+          ("calidad", "/calidad", "🧪", "Calidad e Inocuidad", "calidad", ""),
+          ("activos", "/activos", "⚙️", "Equipos y Mant.", "activos", ""),
+        ]),
+        ("Finanzas (Empresa)", [
+          ("compras", "/compras", "💳", "Compras y Capital", "compras", ""),
+          ("flujo_caja", "/flujo-caja", "💵", "Flujo de Caja y P&L", "finanzas", ""),
+          ("finanzas", "/finanzas", "🏦", "Préstamos, Personal y Docs", "finanzas", ""),
+          ("rentabilidad", "/rentabilidad", "📈", "Rentabilidad y Costos", "finanzas", ""),
+          ("tributario", "/tributario", "🏛️", "Tributación SUNAT", "tributario", ""),
         ]),
         ("Sistema y BD", [
-          ("backups", "/backups", "💾", "Gestor Backups BD", "backups"),
-          ("configuracion", "/configuracion", "🛡️", "Config, Roles y Auditoría", "configuracion"),
+          ("backups", "/backups", "💾", "Gestor Backups BD", "backups", ""),
+          ("configuracion", "/configuracion", "🛡️", "Config, Roles y Auditoría", "configuracion", ""),
         ]),
       ] %}
       {% for grupo_nom, links in grupos %}
         {% set visible_links = [] %}
-        {% for key, url, icon, label, mod in links %}
+        {% for key, url, icon, label, mod, badge in links %}
           {% if can(mod) %}
-            {% set _ = visible_links.append((key, url, icon, label)) %}
+            {% set _ = visible_links.append((key, url, icon, label, badge)) %}
           {% endif %}
         {% endfor %}
         {% if visible_links %}
-        <details open class="group border border-slate-100 rounded-xl p-1.5 bg-slate-50/40">
-          <summary class="cursor-pointer list-none flex items-center justify-between px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-800">
+        <details open class="group">
+          <summary class="cursor-pointer list-none flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-slate-400/80 hover:text-slate-200 transition-colors">
             <span>{{ grupo_nom }}</span>
-            <span class="text-[10px] transition-transform group-open:rotate-180">▾</span>
+            <span class="text-[9px] transition-transform group-open:rotate-180 opacity-70">▾</span>
           </summary>
           <div class="space-y-0.5 mt-1">
-            {% for key, url, icon, label in visible_links %}
-            <a href="{{ url }}" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition {{ 'bg-sky-50 text-sky-700 font-semibold border border-sky-200 shadow-2xs' if nav == key else 'text-slate-600 hover:bg-white hover:text-slate-900' }}">
-              <span class="text-sm">{{ icon }}</span>
-              <span class="truncate">{{ label }}</span>
+            {% for key, url, icon, label, badge in visible_links %}
+            <a href="{{ url }}" class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg transition-all {{ 'bg-sky-500/15 text-sky-300 border-l-2 border-sky-400 font-semibold pl-2' if nav == key else 'text-slate-300/90 hover:bg-white/5 hover:text-white border-l-2 border-transparent pl-2' }}">
+              <span class="flex items-center gap-2 min-w-0">
+                <span class="text-sm shrink-0 opacity-90">{{ icon }}</span>
+                <span class="truncate">{{ label }}</span>
+              </span>
+              {% if badge %}
+              <span class="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 shrink-0">{{ badge }}</span>
+              {% endif %}
             </a>
             {% endfor %}
           </div>
@@ -84,27 +94,52 @@
       {% endfor %}
     </nav>
 
-    <div class="p-3 border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500 space-y-0.5">
-      <div class="font-semibold text-slate-700 truncate">{{ cfg.razon_social }}</div>
-      <div>RUC: <span class="text-slate-800 font-mono tabular-nums">{{ cfg.ruc }}</span></div>
-      <div class="truncate">DIGESA: {{ cfg.registro_sanitario }}</div>
+    <!-- Pie de Sidebar: Perfil + Info Legal -->
+    <div class="p-3 border-t border-slate-800/90 bg-slate-950/60 space-y-2.5">
+      <div class="flex items-center justify-between gap-2 px-1">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/30 text-sky-300 font-extrabold text-[11px] flex items-center justify-center uppercase shrink-0">
+            {{ (user.usuario or 'U')[:2] }}
+          </div>
+          <div class="min-w-0">
+            <div class="text-[11px] font-bold text-white truncate">{{ user.usuario }}</div>
+            <div class="text-[10px] text-sky-300/90 font-semibold leading-none">{{ user.rol }}</div>
+          </div>
+        </div>
+        {% if not user.get('local_bypass') %}
+        <form method="post" action="/logout" class="shrink-0">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+          <button type="submit" class="btn btn-ghost btn-xs text-slate-400 hover:text-rose-300 hover:bg-rose-500/10" title="Cerrar sesión">🚪</button>
+        </form>
+        {% endif %}
+      </div>
+      <div class="text-[10px] text-slate-400 leading-snug px-1 pt-2 border-t border-slate-800/80 space-y-0.5">
+        <div class="font-semibold text-slate-300 truncate">{{ cfg.razon_social }}</div>
+        <div class="flex items-center justify-between gap-1">
+          <span>RUC: <span class="text-slate-200 font-mono tabular-nums">{{ cfg.ruc }}</span></span>
+          <span class="text-sky-400/90 font-bold">v{{ APP_VERSION }}</span>
+        </div>
+      </div>
     </div>
   </aside>
 
-  <!-- Main -->
+  <!-- Main Workspace -->
   <div id="main-wrap" class="flex-1 lg:ml-64 flex flex-col min-w-0 transition-all duration-200">
-    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xs">
-      <div class="flex items-center gap-3">
-        <button onclick="toggleSidebar()" class="btn btn-ghost btn-sm border border-slate-200 bg-white" title="Mostrar / ocultar menú de módulos">☰</button>
-        <div>
-          <h1 class="text-sm sm:text-base font-bold text-slate-900">{{ title }}</h1>
-          <p class="text-[11px] text-slate-500 hidden sm:block">{{ cfg.direccion }} · Régimen MYPE Tributario</p>
+    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 shadow-2xs">
+      <div class="flex items-center gap-3 min-w-0">
+        <button onclick="toggleSidebar()" class="btn btn-ghost btn-sm border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shrink-0" title="Mostrar / ocultar menú de módulos">☰</button>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight truncate">{{ title }}</h1>
+            <span class="hidden lg:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 tabular-nums">{{ hoy }}</span>
+          </div>
+          <p class="text-[11px] text-slate-500 hidden sm:block truncate">{{ cfg.direccion }} · Régimen MYPE Tributario</p>
         </div>
       </div>
 
-      <div class="flex items-center gap-2 relative">
+      <div class="flex items-center gap-2 relative shrink-0">
         {% if can('tributario') %}
-        <a href="/tributario" class="hidden md:inline-flex btn btn-outline btn-xs border-sky-300 text-sky-700 hover:bg-sky-50">
+        <a href="/tributario" class="hidden md:inline-flex btn btn-outline btn-xs border-sky-300 text-sky-700 hover:bg-sky-50 hover:border-sky-400">
           🏛️ TXT SUNAT
         </a>
         <a href="/export/excel" class="hidden sm:inline-flex btn btn-success btn-xs text-white">
@@ -112,7 +147,10 @@
         </a>
         {% endif %}
 
-        <button id="alerts-btn" onclick="toggleAlerts()" class="btn btn-ghost btn-xs border border-slate-200 bg-white gap-1">
+        <button id="alerts-btn" onclick="toggleAlerts()" class="btn btn-ghost btn-xs border border-slate-200 bg-white hover:bg-slate-50 gap-1.5 relative">
+          {% if alertas|length > 0 %}
+          <span class="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span>
+          {% endif %}
           <span>🔔 Alertas</span>
           {% if alertas|length > 0 %}
           <span class="pill pill-red">{{ alertas|length }}</span>
@@ -122,11 +160,11 @@
         </button>
 
         <div class="dropdown dropdown-end">
-          <label tabindex="0" class="btn btn-ghost btn-xs border border-slate-200 bg-slate-50 gap-1.5">
+          <label tabindex="0" class="btn btn-ghost btn-xs border border-slate-200 bg-slate-50 hover:bg-slate-100 gap-1.5">
             <span class="font-semibold text-slate-700">{{ user.usuario }}</span>
             <span class="pill pill-sky">{{ user.rol }}</span>
           </label>
-          <ul tabindex="0" class="dropdown-content menu p-2 shadow-lg bg-white border border-slate-200 rounded-box w-48 text-xs z-50">
+          <ul tabindex="0" class="dropdown-content menu p-2 shadow-xl bg-white border border-slate-200 rounded-xl w-48 text-xs z-50 mt-1">
             <li class="menu-title text-[10px]">{{ user.nombre }}</li>
             <li><a href="/login">🔄 Cambiar usuario / Rol</a></li>
             {% if not user.get('local_bypass') %}
@@ -167,13 +205,13 @@
 
     <main class="flex-1 p-4 sm:p-6 space-y-5 max-w-[1600px] w-full mx-auto">
       {% if msg %}
-      <div class="alert alert-success text-xs sm:text-sm py-2.5 shadow-sm bg-emerald-50 border border-emerald-200 text-emerald-900">
+      <div class="alert alert-success text-xs sm:text-sm py-2.5 shadow-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl">
         <span>✅ {{ msg }}</span>
         <a href="{{ request.url.path }}" class="btn btn-ghost btn-xs ml-auto">✕</a>
       </div>
       {% endif %}
       {% if err %}
-      <div class="alert alert-error text-xs sm:text-sm py-2.5 shadow-sm bg-red-50 border border-red-200 text-red-900">
+      <div class="alert alert-error text-xs sm:text-sm py-2.5 shadow-sm bg-red-50 border border-red-200 text-red-900 rounded-xl">
         <span>⚠️ {{ err }}</span>
         <a href="{{ request.url.path }}" class="btn btn-ghost btn-xs ml-auto">✕</a>
       </div>
@@ -185,7 +223,7 @@
 
   <!-- Modal Global: Agregar nuevo valor a menú desplegable -->
   <dialog id="modal-catalogo-nuevo" class="modal">
-    <div class="modal-box bg-white max-w-sm">
+    <div class="modal-box bg-white max-w-sm border border-slate-200 shadow-2xl">
       <h3 class="font-bold text-sm text-slate-900 mb-2">Agregar opción en <span id="cat-modal-tipo" class="text-sky-700"></span></h3>
       <form onsubmit="guardarCatalogoNuevo(event)" class="space-y-3 text-xs">
         <input type="text" id="cat-modal-valor" required placeholder="Escribe el nuevo nombre..." class="input input-bordered input-sm w-full bg-white" />

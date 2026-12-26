@@ -13,6 +13,7 @@ from starlette.background import BackgroundTask
 
 import security
 from database import BACKUPS_DIR, crear_backup, db_session, get_config, listar_backups, restaurar_backup, rows
+from models import APP_VERSION
 from routers.deps import base_ctx, read_upload_limited, redir, require_module, templates
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ def login_page(request: Request):
         return templates.TemplateResponse(request, "login.html", {
             "request": request,
             "cfg": cfg,
+            "APP_VERSION": APP_VERSION,
             "title": "Iniciar Sesión",
             "csrf_token": csrf_token,
             "err": request.query_params.get("err", ""),

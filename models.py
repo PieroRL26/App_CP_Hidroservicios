@@ -20,9 +20,18 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "2.12.0"
+APP_VERSION = "2.13.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
+PRODUCTOS_HIELO = ("ICE15KG", "ICE3KG")
+CATEGORIAS_GASTO_HIELO = (
+    "Compra de Hielo",
+    "Bolsas y Precintos",
+    "Transporte / Movilidad",
+    "Energía / Congeladora",
+    "Mano de Obra / Reparto",
+    "Publicidad y Otros",
+)
 UMBRAL_BANCARIZACION_PEN = 2000.0     # Ley 28194 (modif. DL 1529): desde S/ 2,000
 UMBRAL_BANCARIZACION_USD = 500.0      # o US$ 500
 UMBRAL_RETENCION_4TA = 1500.0         # RxH: retención 8% si el recibo supera S/ 1,500

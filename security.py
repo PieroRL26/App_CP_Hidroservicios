@@ -28,7 +28,7 @@ ROLES: Tuple[str, ...] = ("ADMIN", "OPERADOR", "VENTAS")
 PERMISOS_MODULO: Dict[str, set] = {
     "ADMIN": {
         "dashboard", "produccion", "inventario", "calidad", "activos",
-        "ventas", "cotizaciones", "clientes", "radar", "logistica", "whatsapp",
+        "ventas", "cotizaciones", "hielo", "clientes", "radar", "logistica", "whatsapp",
         "productos", "productos_admin", "comprobantes", "compras", "finanzas", "tributario",
         "configuracion", "backups", "documentos",
     },
@@ -36,7 +36,7 @@ PERMISOS_MODULO: Dict[str, set] = {
         "dashboard", "produccion", "inventario", "calidad", "activos", "productos", "documentos",
     },
     "VENTAS": {
-        "dashboard", "ventas", "cotizaciones", "clientes", "radar", "logistica", "whatsapp", "productos", "comprobantes",
+        "dashboard", "ventas", "cotizaciones", "hielo", "clientes", "radar", "logistica", "whatsapp", "productos", "comprobantes",
     },
 }
 

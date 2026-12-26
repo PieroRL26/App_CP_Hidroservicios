@@ -1,0 +1,591 @@
+{% extends "base.html" %}
+{% block content %}
+
+<!-- Aviso de Aislamiento Financiero -->
+<div class="rounded-2xl border border-cyan-200 bg-gradient-to-r from-cyan-50 via-sky-50 to-white px-4 py-3 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+  <div class="flex items-start gap-3">
+    <div class="w-9 h-9 rounded-xl bg-cyan-600/10 border border-cyan-200 flex items-center justify-center text-lg shrink-0">🧊</div>
+    <div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="font-bold text-sm text-slate-900">Caja Independiente de Hielo (1.5 kg y 3 kg)</span>
+        <span class="pill pill-sky">Aislado de Finanzas Empresa</span>
+      </div>
+      <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">
+        Los ingresos y gastos registrados aquí se calculan en un flujo de caja propio y <strong>NO ingresan</strong> a las ventas, compras, flujo de caja ni tributos (SUNAT) de {{ cfg.razon_social }}.
+      </p>
+    </div>
+  </div>
+
+  <!-- Selector de periodo -->
+  <div class="flex items-center gap-2 shrink-0 no-print">
+    <form method="get" action="/hielo" class="flex items-center gap-1.5">
+      <input
+        type="month"
+        name="periodo"
+        value="{{ '' if periodo == 'TODOS' else periodo }}"
+        onchange="this.form.submit()"
+        class="input input-bordered input-xs bg-white font-medium text-slate-700"
+      />
+      <a href="/hielo?periodo=TODOS" class="btn btn-xs {{ 'btn-primary text-white' if periodo == 'TODOS' else 'btn-outline border-slate-300 text-slate-700' }}">Todo</a>
+      {% if periodo == 'TODOS' %}
+      <a href="/hielo?periodo={{ periodo_actual }}" class="btn btn-xs btn-outline border-slate-300 text-slate-700">Mes actual</a>
+      {% endif %}
+    </form>
+    <button type="button" onclick="window.print()" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🖨️</button>
+  </div>
+</div>
+
+<!-- 5 KPIs Ejecutivos -->
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3.5">
+  <div class="card bg-white border {{ 'border-emerald-200' if res.flujo_neto >= 0 else 'border-red-200' }} shadow-2xs">
+    <div class="card-body p-4 gap-1">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Flujo de Caja Neto</span>
+        <span class="pill {{ 'pill-green' if res.flujo_neto >= 0 else 'pill-red' }}">{{ res.margen_caja_pct }}%</span>
+      </div>
+      <div class="text-2xl font-extrabold tabular-nums {{ 'text-emerald-700' if res.flujo_neto >= 0 else 'text-red-700' }}">
+        S/ {{ '%.2f'|format(res.flujo_neto) }}
+      </div>
+      <div class="text-[11px] text-slate-500">Cobrado − Gastos ({{ 'Histórico' if periodo == 'TODOS' else periodo }})</div>
+    </div>
+  </div>
+
+  <div class="card bg-white border border-slate-200 shadow-2xs">
+    <div class="card-body p-4 gap-1">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Ingresos Cobrados</span>
+      <div class="text-2xl font-extrabold tabular-nums text-sky-700">S/ {{ '%.2f'|format(res.cobrado_total) }}</div>
+      <div class="text-[11px] text-slate-500">Vendido: S/ {{ '%.2f'|format(res.ventas_total) }} ({{ res.ventas|length }} ped.)</div>
+    </div>
+  </div>
+
+  <div class="card bg-white border border-slate-200 shadow-2xs">
+    <div class="card-body p-4 gap-1">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Gastos de Hielo</span>
+      <div class="text-2xl font-extrabold tabular-nums text-rose-700">S/ {{ '%.2f'|format(res.gastos_total) }}</div>
+      <div class="text-[11px] text-slate-500">{{ res.gastos|length }} registro(s) en el periodo</div>
+    </div>
+  </div>
+
+  <div class="card bg-white border border-slate-200 shadow-2xs">
+    <div class="card-body p-4 gap-1">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Por Cobrar (CxC)</span>
+      <div class="text-2xl font-extrabold tabular-nums text-amber-600">S/ {{ '%.2f'|format(res.por_cobrar) }}</div>
+      <div class="text-[11px] text-slate-500">Delivery cobrado: S/ {{ '%.2f'|format(res.delivery_total) }}</div>
+    </div>
+  </div>
+
+  <div class="card bg-gradient-to-br from-slate-900 to-sky-950 text-white shadow-sm">
+    <div class="card-body p-4 gap-1">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-sky-200">Saldo Acumulado Caja</span>
+      <div class="text-2xl font-extrabold tabular-nums">S/ {{ '%.2f'|format(res.saldo_acumulado_caja) }}</div>
+      <div class="text-[11px] text-slate-300">Histórico total (Cobros − Gastos)</div>
+    </div>
+  </div>
+</div>
+
+<!-- Desglose por Presentación: 1.5 kg vs 3 kg -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+  {% set p15 = res.por_producto.ICE15KG %}
+  {% set p30 = res.por_producto.ICE3KG %}
+  <div class="card bg-white border border-cyan-100 shadow-2xs">
+    <div class="card-body p-4 flex-row items-center justify-between gap-4">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="text-lg">❄️</span>
+          <h3 class="font-bold text-sm text-slate-900">Hielo Bolsa 1.5 kg</h3>
+          <span class="pill pill-sky">ICE15KG</span>
+        </div>
+        <div class="text-xs text-slate-500">
+          {{ p15.pedidos }} pedido(s) · {{ p15.bonificacion }} bolsa(s) de bonificación
+        </div>
+      </div>
+      <div class="text-right tabular-nums">
+        <div class="text-lg font-extrabold text-slate-900">{{ p15.unidades }} <span class="text-xs font-semibold text-slate-500">bolsas</span></div>
+        <div class="text-xs font-bold text-sky-700">S/ {{ '%.2f'|format(p15.total) }} <span class="font-normal text-slate-400">(cobrado S/ {{ '%.2f'|format(p15.cobrado) }})</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card bg-white border border-sky-100 shadow-2xs">
+    <div class="card-body p-4 flex-row items-center justify-between gap-4">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="text-lg">🧊</span>
+          <h3 class="font-bold text-sm text-slate-900">Hielo Bolsa 3 kg</h3>
+          <span class="pill pill-sky">ICE3KG</span>
+        </div>
+        <div class="text-xs text-slate-500">
+          {{ p30.pedidos }} pedido(s) · {{ p30.bonificacion }} bolsa(s) de bonificación
+        </div>
+      </div>
+      <div class="text-right tabular-nums">
+        <div class="text-lg font-extrabold text-slate-900">{{ p30.unidades }} <span class="text-xs font-semibold text-slate-500">bolsas</span></div>
+        <div class="text-xs font-bold text-sky-700">S/ {{ '%.2f'|format(p30.total) }} <span class="font-normal text-slate-400">(cobrado S/ {{ '%.2f'|format(p30.cobrado) }})</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Formularios Rápidos: Venta + Gasto -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 no-print">
+  <!-- Form Registrar Venta de Hielo -->
+  <div class="card bg-white border border-slate-200 shadow-2xs">
+    <div class="card-body p-5 space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+        <div>
+          <h2 class="font-bold text-sm text-slate-900">➕ Registrar Venta de Hielo</h2>
+          <p class="text-[11px] text-slate-500">El precio y la bonificación se sugieren del tarifario (editable).</p>
+        </div>
+        <span id="hielo-tramo-badge" class="pill pill-slate">Tarifa auto</span>
+      </div>
+
+      <form method="post" action="/hielo/ventas" class="space-y-3 text-xs">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="periodo" value="{{ periodo }}" />
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Fecha</label>
+            <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" />
+          </div>
+          <div class="col-span-2 sm:col-span-2">
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Presentación</label>
+            <select id="hv-producto" name="producto" onchange="cotizarHielo()" class="select select-bordered select-sm w-full bg-white">
+              <option value="ICE15KG">❄️ Hielo bolsa 1.5 kg (ICE15KG)</option>
+              <option value="ICE3KG">🧊 Hielo bolsa 3 kg (ICE3KG)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Cantidad</label>
+            <input type="number" id="hv-cantidad" name="cantidad" min="1" value="10" required oninput="cotizarHielo()" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+          </div>
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Precio unit. (S/)</label>
+            <input type="number" id="hv-precio" name="precio_unit" min="0" step="0.01" value="2.50" required oninput="recalcHieloTotal()" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+          </div>
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Bono gratis</label>
+            <input type="number" id="hv-bono" name="bonificacion" min="0" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+          </div>
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Delivery (S/)</label>
+            <input type="number" id="hv-delivery" name="delivery_cobrado" min="0" step="0.01" value="0" oninput="recalcHieloTotal()" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Cliente</label>
+            <input type="text" name="cliente_nombre" value="Cliente Varios" required placeholder="Nombre o bodega" class="input input-bordered input-sm w-full bg-white" />
+          </div>
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Teléfono</label>
+            <input type="text" name="telefono" placeholder="981..." class="input input-bordered input-sm w-full bg-white" />
+          </div>
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Distrito</label>
+            <select name="distrito" class="select select-bordered select-sm w-full bg-white">
+              {% for z in ZONAS %}
+              <option value="{{ z }}">{{ z }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Medio de pago</label>
+            <select id="hv-medio" name="medio_pago" onchange="syncHieloPagado()" class="select select-bordered select-sm w-full bg-white">
+              {% for m in MEDIOS_PAGO_HIELO %}
+              <option value="{{ m }}">{{ m }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Monto cobrado (S/)</label>
+            <input type="number" id="hv-pagado" name="pagado" min="0" step="0.01" placeholder="Auto = Total" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+          </div>
+          <div class="col-span-2 sm:col-span-1">
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Notas</label>
+            <input type="text" name="observaciones" placeholder="Opcional" class="input input-bordered input-sm w-full bg-white" />
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div class="text-[11px] text-slate-600">
+            Subtotal: <strong id="hv-subtotal-lbl" class="tabular-nums text-slate-800">S/ 25.00</strong>
+            · Delivery: <strong id="hv-delivery-lbl" class="tabular-nums text-slate-800">S/ 0.00</strong>
+          </div>
+          <div class="text-sm font-extrabold text-sky-800 tabular-nums">
+            Total: <span id="hv-total-lbl">S/ 25.00</span>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-sm w-full text-white">Guardar Venta de Hielo</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Form Registrar Gasto de Hielo -->
+  <div class="card bg-white border border-slate-200 shadow-2xs">
+    <div class="card-body p-5 space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+        <div>
+          <h2 class="font-bold text-sm text-slate-900">➖ Registrar Gasto de Hielo</h2>
+          <p class="text-[11px] text-slate-500">Se descuenta solo de la caja de hielo (no afecta compras SUNAT).</p>
+        </div>
+        <span class="pill pill-red">Salida Caja</span>
+      </div>
+
+      <form method="post" action="/hielo/gastos" class="space-y-3 text-xs">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="periodo" value="{{ periodo }}" />
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Fecha</label>
+            <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" />
+          </div>
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Categoría</label>
+            <select name="categoria" class="select select-bordered select-sm w-full bg-white">
+              {% for cat in CATEGORIAS_GASTO_HIELO %}
+              <option value="{{ cat }}">{{ cat }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Monto (S/)</label>
+            <input type="number" name="monto" min="0.01" step="0.01" required placeholder="0.00" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+          </div>
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Medio de pago</label>
+            <select name="medio_pago" class="select select-bordered select-sm w-full bg-white">
+              {% for m in MEDIOS_PAGO_GASTO %}
+              <option value="{{ m }}">{{ m }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Descripción</label>
+            <input type="text" name="descripcion" required placeholder="Ej. Compra 100 bolsas 1.5 kg" class="input input-bordered input-sm w-full bg-white" />
+          </div>
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Proveedor (opcional)</label>
+            <input type="text" name="proveedor" placeholder="Ej. Fábrica de hielo" class="input input-bordered input-sm w-full bg-white" />
+          </div>
+        </div>
+
+        <div>
+          <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Observaciones</label>
+          <textarea name="observaciones" rows="2" placeholder="Detalle adicional, nro de recibo interno o movilidad..." class="textarea textarea-bordered textarea-sm w-full bg-white"></textarea>
+        </div>
+
+        <button type="submit" class="btn btn-sm w-full bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">Registrar Gasto de Hielo</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Gráfica 6 meses + Gastos por Categoría -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <div class="card bg-white border border-slate-200 shadow-2xs lg:col-span-2">
+    <div class="card-body p-5">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="font-bold text-sm text-slate-900">Flujo de Caja Hielo — Últimos 6 Meses</h2>
+        <span class="text-[11px] text-slate-500">Ingresos cobrados vs. Gastos vs. Neto</span>
+      </div>
+      <div class="h-60 relative">
+        <canvas id="chartHieloFlujo"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="card bg-white border border-slate-200 shadow-2xs">
+    <div class="card-body p-5 space-y-2.5">
+      <h2 class="font-bold text-sm text-slate-900">Gastos por Categoría</h2>
+      {% if res.gastos_por_categoria %}
+      <div class="overflow-x-auto">
+        <table class="table table-xs">
+          <thead>
+            <tr>
+              <th>Categoría</th>
+              <th class="text-right">Monto</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in res.gastos_por_categoria %}
+            <tr>
+              <td class="text-slate-700 font-medium">{{ row.categoria }}</td>
+              <td class="text-right tabular-nums font-bold text-rose-700">S/ {{ '%.2f'|format(row.total) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="text-xs text-slate-400 bg-slate-50 border border-dashed border-slate-200 rounded-xl p-4 text-center">
+        Sin gastos registrados en este periodo.
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Tabla Ventas de Hielo -->
+<div class="card bg-white border border-slate-200 shadow-2xs">
+  <div class="card-body p-5 space-y-3">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <h2 class="font-bold text-sm text-slate-900">Historial de Ventas de Hielo ({{ res.ventas|length }})</h2>
+      <input type="text" placeholder="Buscar cliente, producto o distrito..." oninput="filtrarTabla('tbl-hielo-ventas', this.value)" class="input input-bordered input-xs w-full sm:w-64 bg-white no-print" />
+    </div>
+    <div class="overflow-x-auto">
+      <table id="tbl-hielo-ventas" class="table table-xs w-full">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Cliente</th>
+            <th>Producto</th>
+            <th class="text-right">Cant.</th>
+            <th class="text-right">P. Unit.</th>
+            <th class="text-right">Delivery</th>
+            <th class="text-right">Total</th>
+            <th class="text-right">Cobrado</th>
+            <th>Estado</th>
+            <th class="text-right no-print">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for v in res.ventas %}
+          {% set saldo = (v.total - v.pagado)|round(2) %}
+          <tr>
+            <td class="whitespace-nowrap tabular-nums text-slate-600">{{ v.fecha }}</td>
+            <td>
+              <div class="font-semibold text-slate-800">{{ v.cliente_nombre }}</div>
+              <div class="text-[10px] text-slate-400">{{ v.distrito }}{% if v.telefono %} · {{ v.telefono }}{% endif %}</div>
+            </td>
+            <td>
+              <span class="pill {{ 'pill-sky' if v.producto == 'ICE15KG' else 'pill-purple' }}">{{ '1.5 kg' if v.producto == 'ICE15KG' else '3 kg' }}</span>
+              {% if v.bonificacion > 0 %}<span class="text-[10px] font-bold text-emerald-700 ml-1">+{{ v.bonificacion }} gratis</span>{% endif %}
+            </td>
+            <td class="text-right tabular-nums font-semibold">{{ v.cantidad }}</td>
+            <td class="text-right tabular-nums">S/ {{ '%.2f'|format(v.precio_unit) }}</td>
+            <td class="text-right tabular-nums text-slate-500">S/ {{ '%.2f'|format(v.delivery_cobrado) }}</td>
+            <td class="text-right tabular-nums font-bold text-slate-900">S/ {{ '%.2f'|format(v.total) }}</td>
+            <td class="text-right tabular-nums text-sky-700 font-semibold">S/ {{ '%.2f'|format(v.pagado) }}</td>
+            <td>
+              {% if v.estado_pago == 'PAGADO' %}
+              <span class="pill pill-green">PAGADO</span>
+              {% elif v.estado_pago == 'PARCIAL' %}
+              <span class="pill pill-amber">PARCIAL</span>
+              {% else %}
+              <span class="pill pill-red">PENDIENTE</span>
+              {% endif %}
+              <div class="text-[10px] text-slate-400 mt-0.5">{{ v.medio_pago }}</div>
+            </td>
+            <td class="text-right whitespace-nowrap no-print">
+              <div class="flex items-center justify-end gap-1">
+                {% if saldo > 0.01 %}
+                <button type="button" onclick="abrirModalCobroHielo({{ v.id }}, '{{ v.cliente_nombre|replace("'", "") }}', {{ '%.2f'|format(saldo) }})" class="btn btn-xs btn-success text-white">Cobrar</button>
+                {% endif %}
+                <form method="post" action="/hielo/ventas/{{ v.id }}/eliminar" onsubmit="return confirm('¿Eliminar esta venta de hielo?')">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                  <input type="hidden" name="periodo" value="{{ periodo }}" />
+                  <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50">🗑️</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="10" class="text-center text-slate-400 py-6">No hay ventas de hielo registradas en este periodo.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Tabla Gastos de Hielo -->
+<div class="card bg-white border border-slate-200 shadow-2xs">
+  <div class="card-body p-5 space-y-3">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <h2 class="font-bold text-sm text-slate-900">Historial de Gastos de Hielo ({{ res.gastos|length }})</h2>
+      <input type="text" placeholder="Buscar categoría, descripción o proveedor..." oninput="filtrarTabla('tbl-hielo-gastos', this.value)" class="input input-bordered input-xs w-full sm:w-64 bg-white no-print" />
+    </div>
+    <div class="overflow-x-auto">
+      <table id="tbl-hielo-gastos" class="table table-xs w-full">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Categoría</th>
+            <th>Descripción</th>
+            <th>Proveedor</th>
+            <th>Medio</th>
+            <th class="text-right">Monto</th>
+            <th class="text-right no-print">Acción</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for g in res.gastos %}
+          <tr>
+            <td class="whitespace-nowrap tabular-nums text-slate-600">{{ g.fecha }}</td>
+            <td><span class="pill pill-slate">{{ g.categoria }}</span></td>
+            <td>
+              <div class="font-medium text-slate-800">{{ g.descripcion }}</div>
+              {% if g.observaciones %}<div class="text-[10px] text-slate-400">{{ g.observaciones }}</div>{% endif %}
+            </td>
+            <td class="text-slate-600">{{ g.proveedor or '—' }}</td>
+            <td class="text-slate-500">{{ g.medio_pago }}</td>
+            <td class="text-right tabular-nums font-bold text-rose-700">S/ {{ '%.2f'|format(g.monto) }}</td>
+            <td class="text-right no-print">
+              <form method="post" action="/hielo/gastos/{{ g.id }}/eliminar" onsubmit="return confirm('¿Eliminar este gasto de hielo?')">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                <input type="hidden" name="periodo" value="{{ periodo }}" />
+                <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50">🗑️</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="7" class="text-center text-slate-400 py-6">No hay gastos de hielo registrados en este periodo.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Cobrar Venta Hielo -->
+<dialog id="modal-cobro-hielo" class="modal">
+  <div class="modal-box bg-white max-w-sm">
+    <h3 class="font-bold text-sm text-slate-900">Registrar Cobro — <span id="mh-cliente" class="text-sky-700"></span></h3>
+    <form id="mh-form" method="post" action="" class="space-y-3 mt-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <div>
+        <label class="label py-0.5 font-semibold text-slate-600">Monto a cobrar (S/)</label>
+        <input type="number" id="mh-monto" name="monto" step="0.01" min="0.01" required class="input input-bordered input-sm w-full bg-white tabular-nums" />
+      </div>
+      <div>
+        <label class="label py-0.5 font-semibold text-slate-600">Medio de pago</label>
+        <select name="medio_pago" class="select select-bordered select-sm w-full bg-white">
+          <option value="YAPE_PLIN">YAPE_PLIN</option>
+          <option value="EFECTIVO">EFECTIVO</option>
+          <option value="TRANSFERENCIA">TRANSFERENCIA</option>
+        </select>
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-cobro-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-success btn-sm text-white">Confirmar Cobro</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const HIELO_SERIE = {{ res.serie_6m | tojson }};
+
+  async function cotizarHielo() {
+    const prod = document.getElementById('hv-producto').value;
+    const qty = Math.max(1, parseInt(document.getElementById('hv-cantidad').value || '1', 10));
+    try {
+      const r = await fetch(`/api/hielo/cotizar?producto=${encodeURIComponent(prod)}&cantidad=${qty}`);
+      if (r.ok) {
+        const d = await r.json();
+        document.getElementById('hv-precio').value = Number(d.precio_unit).toFixed(2);
+        document.getElementById('hv-bono').value = Number(d.bonificacion || 0);
+        const badge = document.getElementById('hielo-tramo-badge');
+        badge.textContent = d.tramo || 'Tarifa auto';
+      }
+    } catch (_e) {}
+    recalcHieloTotal();
+  }
+
+  function recalcHieloTotal() {
+    const qty = Math.max(0, parseInt(document.getElementById('hv-cantidad').value || '0', 10));
+    const p = Math.max(0, parseFloat(document.getElementById('hv-precio').value || '0'));
+    const del = Math.max(0, parseFloat(document.getElementById('hv-delivery').value || '0'));
+    const sub = qty * p;
+    const tot = sub + del;
+    document.getElementById('hv-subtotal-lbl').textContent = `S/ ${sub.toFixed(2)}`;
+    document.getElementById('hv-delivery-lbl').textContent = `S/ ${del.toFixed(2)}`;
+    document.getElementById('hv-total-lbl').textContent = `S/ ${tot.toFixed(2)}`;
+  }
+
+  function syncHieloPagado() {
+    const medio = document.getElementById('hv-medio').value;
+    const input = document.getElementById('hv-pagado');
+    if (medio === 'CREDITO') {
+      input.value = '0.00';
+    } else {
+      input.value = '';
+    }
+  }
+
+  function abrirModalCobroHielo(id, cliente, saldo) {
+    document.getElementById('mh-cliente').textContent = cliente;
+    document.getElementById('mh-monto').value = Number(saldo).toFixed(2);
+    document.getElementById('mh-form').action = `/hielo/ventas/${id}/cobrar`;
+    openModal('modal-cobro-hielo');
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    cotizarHielo();
+    const ctx = document.getElementById('chartHieloFlujo');
+    if (ctx && typeof Chart !== 'undefined') {
+      new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: HIELO_SERIE.map(x => x.periodo),
+          datasets: [
+            {
+              label: 'Ingresos cobrados (S/)',
+              data: HIELO_SERIE.map(x => x.ingresos_cobrado),
+              backgroundColor: 'rgba(2, 132, 199, 0.85)',
+              borderRadius: 6,
+            },
+            {
+              label: 'Gastos (S/)',
+              data: HIELO_SERIE.map(x => x.gastos),
+              backgroundColor: 'rgba(225, 29, 72, 0.78)',
+              borderRadius: 6,
+            },
+            {
+              label: 'Flujo neto (S/)',
+              data: HIELO_SERIE.map(x => x.flujo_neto),
+              type: 'line',
+              borderColor: '#059669',
+              backgroundColor: 'rgba(5, 150, 105, 0.15)',
+              borderWidth: 2.5,
+              tension: 0.3,
+              fill: false,
+              pointRadius: 4,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+          scales: { y: { beginAtZero: true } },
+        },
+      });
+    }
+  });
+</script>
+{% endblock %}

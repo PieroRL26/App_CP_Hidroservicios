@@ -2062,6 +2062,135 @@ def test_integridad_crud_ventas_cotizaciones_compras_y_flujo_caja(seeded_env):
         assert client.get("/flujo-caja").status_code == 403
 
 
+def test_modulo_hielo_independiente_y_login_version(seeded_env):
+    import app as erp_app
+    import security
+    from models import APP_VERSION
+    from services import estado_resultados_y_flujo, resumen_hielo
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        # 1) Login muestra la versión dinámica actual y NO 'ERP v2.0'
+        r_login = client.get("/login")
+        assert r_login.status_code == 200
+        assert f"v{APP_VERSION}" in r_login.text
+        assert "ERP v2.0" not in r_login.text
+
+        # Baseline financiero de la empresa (debe permanecer 100% intacto)
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+            hoy = date.today()
+            periodo_str = f"{hoy.year:04d}-{hoy.month:02d}"
+            base_ventas_n, base_ventas_tot = conn.execute(
+                "SELECT COUNT(*), COALESCE(ROUND(SUM(total), 2), 0) FROM ventas"
+            ).fetchone()
+            base_compras_n, base_compras_tot = conn.execute(
+                "SELECT COUNT(*), COALESCE(ROUND(SUM(total), 2), 0) FROM compras"
+            ).fetchone()
+            base_fin = estado_resultados_y_flujo(conn, hoy.year)
+
+        # 2) Cotizador rápido de hielo según tarifario vigente
+        r_cot15 = client.get("/api/hielo/cotizar?producto=ICE15KG&cantidad=25")
+        assert r_cot15.status_code == 200
+        assert r_cot15.json()["precio_unit"] == pytest.approx(2.00)
+
+        r_cot3 = client.get("/api/hielo/cotizar?producto=ICE3KG&cantidad=15")
+        assert r_cot3.status_code == 200
+        assert r_cot3.json()["precio_unit"] == pytest.approx(4.00)
+
+        # 3) Registrar ventas de hielo (ICE15KG pagada, ICE3KG a crédito)
+        r_v1 = client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "50",
+            "precio_unit": "2.00", "delivery_cobrado": "5.00", "cliente_nombre": "Bodega Polar",
+            "distrito": "Ancón", "medio_pago": "YAPE_PLIN", "periodo": periodo_str,
+        }, follow_redirects=False)
+        assert r_v1.status_code == 303
+
+        r_v2 = client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE3KG", "cantidad": "15",
+            "precio_unit": "4.00", "delivery_cobrado": "0", "cliente_nombre": "Restaurante Brisa",
+            "distrito": "Santa Rosa", "medio_pago": "CREDITO", "pagado": "0", "periodo": periodo_str,
+        }, follow_redirects=False)
+        assert r_v2.status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            v2_id = conn.execute(
+                "SELECT id FROM hielo_ventas WHERE cliente_nombre='Restaurante Brisa'"
+            ).fetchone()[0]
+
+        # Cobrar parcialmente la venta a crédito
+        r_cob = client.post(f"/hielo/ventas/{v2_id}/cobrar", data={
+            "monto": "20.00", "medio_pago": "EFECTIVO", "periodo": periodo_str,
+        }, follow_redirects=False)
+        assert r_cob.status_code == 303
+
+        # 4) Registrar gastos de hielo
+        r_g1 = client.post("/hielo/gastos", data={
+            "fecha": hoy.isoformat(), "categoria": "Compra de Hielo",
+            "descripcion": "Compra bolsas fábrica", "monto": "55.00",
+            "proveedor": "Fábrica Norte", "medio_pago": "EFECTIVO", "periodo": periodo_str,
+        }, follow_redirects=False)
+        assert r_g1.status_code == 303
+
+        r_g2 = client.post("/hielo/gastos", data={
+            "fecha": hoy.isoformat(), "categoria": "Transporte / Movilidad",
+            "descripcion": "Combustible reparto", "monto": "10.00",
+            "medio_pago": "EFECTIVO", "periodo": periodo_str,
+        }, follow_redirects=False)
+        assert r_g2.status_code == 303
+
+        # 5) Verificar vista /hielo y cálculo de flujo de caja independiente
+        r_page = client.get(f"/hielo?periodo={periodo_str}")
+        assert r_page.status_code == 200
+        assert "Caja Independiente de Hielo" in r_page.text
+        assert "Bodega Polar" in r_page.text
+        assert "Compra bolsas fábrica" in r_page.text
+
+        with database.db_session(seeded_env) as conn:
+            res = resumen_hielo(conn, periodo_str)
+            assert res["ventas_total"] == pytest.approx(165.00)     # (50*2+5) + (15*4)
+            assert res["cobrado_total"] == pytest.approx(125.00)    # 105 + 20
+            assert res["por_cobrar"] == pytest.approx(40.00)
+            assert res["gastos_total"] == pytest.approx(65.00)      # 55 + 10
+            assert res["flujo_neto"] == pytest.approx(60.00)        # 125 - 65
+            assert res["por_producto"]["ICE15KG"]["unidades"] == 50
+            assert res["por_producto"]["ICE15KG"]["bonificacion"] == 1
+            assert res["por_producto"]["ICE3KG"]["unidades"] == 15
+
+            # 6) Aislamiento TOTAL: finanzas de la empresa 100% intactas
+            post_ventas_n, post_ventas_tot = conn.execute(
+                "SELECT COUNT(*), COALESCE(ROUND(SUM(total), 2), 0) FROM ventas"
+            ).fetchone()
+            post_compras_n, post_compras_tot = conn.execute(
+                "SELECT COUNT(*), COALESCE(ROUND(SUM(total), 2), 0) FROM compras"
+            ).fetchone()
+            post_fin = estado_resultados_y_flujo(conn, hoy.year)
+            assert (post_ventas_n, post_ventas_tot) == (base_ventas_n, base_ventas_tot)
+            assert (post_compras_n, post_compras_tot) == (base_compras_n, base_compras_tot)
+            assert post_fin == base_fin
+
+            gid_del = conn.execute("SELECT id FROM hielo_gastos WHERE descripcion='Combustible reparto'").fetchone()[0]
+
+        # 7) Eliminar venta y gasto de hielo
+        assert client.post(f"/hielo/gastos/{gid_del}/eliminar", data={"periodo": periodo_str}, follow_redirects=False).status_code == 303
+        assert client.post(f"/hielo/ventas/{v2_id}/eliminar", data={"periodo": periodo_str}, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            res2 = resumen_hielo(conn, periodo_str)
+            assert res2["gastos_total"] == pytest.approx(55.00)
+            assert res2["ventas_total"] == pytest.approx(105.00)
+
+        # 8) RBAC: OPERADOR -> 403, VENTAS -> 200
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '1')")
+        security.reset_rate_limits()
+        assert client.post("/login", data={"usuario": "operador", "password": "operador123"}, follow_redirects=False).status_code == 303
+        assert client.get("/hielo").status_code == 403
+        assert client.post("/logout", follow_redirects=False).status_code == 303
+        security.reset_rate_limits()
+        assert client.post("/login", data={"usuario": "ventas", "password": "ventas123"}, follow_redirects=False).status_code == 303
+        assert client.get("/hielo").status_code == 200
+
+
+
 
 
 

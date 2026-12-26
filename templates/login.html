@@ -4,43 +4,99 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="csrf-token" content="{{ csrf_token }}" />
-  <title>Iniciar Sesión · {{ cfg.nombre_comercial }} ERP</title>
+  <title>Iniciar Sesión · {{ cfg.nombre_comercial }} ERP v{{ APP_VERSION }}</title>
   <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
 </head>
-<body class="bg-slate-50 min-h-screen flex items-center justify-center p-4">
-  <div class="card w-full max-w-md bg-white border border-slate-200 shadow-lg">
-    <div class="card-body space-y-4">
-      <div class="flex items-center gap-3">
-        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 to-teal-500 flex items-center justify-center text-white text-xl shadow">💧</div>
-        <div>
-          <h1 class="text-lg font-bold text-slate-900">{{ cfg.nombre_comercial }} ERP v2.0</h1>
-          <p class="text-xs text-slate-500">{{ cfg.razon_social }} · {{ cfg.capacidad_lph }} LPH</p>
+<body class="min-h-screen flex items-center justify-center p-4 relative overflow-hidden bg-gradient-to-br from-slate-950 via-[#0B172A] to-sky-950">
+  <!-- Destellos sutiles decorativos -->
+  <div class="pointer-events-none absolute -top-32 -left-24 w-96 h-96 rounded-full bg-sky-500/15 blur-3xl"></div>
+  <div class="pointer-events-none absolute -bottom-32 -right-24 w-96 h-96 rounded-full bg-cyan-400/10 blur-3xl"></div>
+
+  <div class="relative z-10 w-full max-w-md">
+    <div class="rounded-3xl bg-white/95 backdrop-blur-md border border-white/20 shadow-2xl overflow-hidden">
+      <!-- Encabezado Corporativo -->
+      <div class="bg-gradient-to-r from-[#0B172A] via-slate-900 to-sky-950 px-7 py-6 text-white">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3.5">
+            <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-400 to-cyan-500 flex items-center justify-center text-white text-2xl shadow-lg shadow-sky-500/25 shrink-0">💧</div>
+            <div>
+              <h1 class="text-lg font-extrabold tracking-tight leading-tight">{{ cfg.nombre_comercial }} ERP</h1>
+              <p class="text-[11px] text-sky-200/90 font-medium mt-0.5">{{ cfg.razon_social }}</p>
+            </div>
+          </div>
+          <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide bg-sky-500/20 text-sky-200 border border-sky-400/30 whitespace-nowrap">
+            v{{ APP_VERSION }}
+          </span>
+        </div>
+        <div class="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-300">
+          <span>Planta {{ cfg.capacidad_lph }} LPH · Ancón</span>
+          <span class="font-mono tabular-nums text-sky-200/90">RUC {{ cfg.ruc }}</span>
         </div>
       </div>
 
-      {% if err %}
-      <div class="alert alert-error text-xs py-2 bg-red-50 border border-red-200 text-red-800">⚠️ {{ err }}</div>
-      {% endif %}
-      {% if msg %}
-      <div class="alert alert-success text-xs py-2 bg-emerald-50 border border-emerald-200 text-emerald-800">✅ {{ msg }}</div>
-      {% endif %}
-
-      <form method="post" action="/login" class="space-y-3">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-        <div class="form-control">
-          <label class="label py-1"><span class="label-text text-xs font-semibold">Usuario</span></label>
-          <input type="text" name="usuario" required autofocus autocomplete="username" placeholder="Tu usuario" class="input input-bordered input-sm w-full bg-white" />
+      <!-- Formulario de Acceso -->
+      <div class="p-7 space-y-4">
+        {% if err %}
+        <div class="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800 flex items-start gap-2">
+          <span>⚠️</span><span>{{ err }}</span>
         </div>
-        <div class="form-control">
-          <label class="label py-1"><span class="label-text text-xs font-semibold">Contraseña</span></label>
-          <input type="password" name="password" required autocomplete="current-password" placeholder="••••••••" class="input input-bordered input-sm w-full bg-white" />
+        {% endif %}
+        {% if msg %}
+        <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800 flex items-start gap-2">
+          <span>✅</span><span>{{ msg }}</span>
         </div>
-        <button type="submit" class="btn btn-primary btn-sm w-full text-white">Ingresar al Sistema</button>
-      </form>
+        {% endif %}
 
-      <p class="text-center text-[11px] text-slate-400">Acceso protegido · Solo personal autorizado</p>
+        <form method="post" action="/login" class="space-y-4">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+
+          <div class="space-y-1">
+            <label class="block text-xs font-bold text-slate-700" for="login-usuario">Usuario</label>
+            <input
+              id="login-usuario"
+              type="text"
+              name="usuario"
+              required
+              autofocus
+              autocomplete="username"
+              placeholder="Ingresa tu usuario"
+              class="input input-bordered input-sm h-10 w-full bg-slate-50/70 focus:bg-white border-slate-300 text-slate-900 rounded-xl"
+            />
+          </div>
+
+          <div class="space-y-1">
+            <label class="block text-xs font-bold text-slate-700" for="login-password">Contraseña</label>
+            <input
+              id="login-password"
+              type="password"
+              name="password"
+              required
+              autocomplete="current-password"
+              placeholder="••••••••"
+              class="input input-bordered input-sm h-10 w-full bg-slate-50/70 focus:bg-white border-slate-300 text-slate-900 rounded-xl"
+            />
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-sm h-10 w-full text-white font-bold rounded-xl shadow-md shadow-sky-600/20 mt-1">
+            Ingresar al Sistema
+          </button>
+        </form>
+
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-center gap-2 text-[10px] text-slate-400 font-medium">
+          <span>🔒 Sesión cifrada</span>
+          <span>·</span>
+          <span>Control por roles</span>
+          <span>·</span>
+          <span>Auditoría activa</span>
+        </div>
+      </div>
     </div>
+
+    <p class="text-center text-[11px] text-slate-400/80 mt-4">
+      {{ cfg.nombre_comercial }} ERP v{{ APP_VERSION }} · Régimen MYPE Tributario
+    </p>
   </div>
 </body>
 </html>

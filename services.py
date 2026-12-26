@@ -26,7 +26,7 @@ from database import cfg_float, get_config, rows
 from models import (
     BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
     LIMITE_BOLETAS_RUS_UIT, LIMITES_MICRO, LIMITES_VMA, MEDIOS_BANCARIZADOS, MEDIOS_PAGO_VENTA,
-    PARAMETROS_QC, PRODUCTOS, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
+    PARAMETROS_QC, PRODUCTOS, PRODUCTOS_HIELO, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
     TIPOS_DOC_COMPRA, UMBRAL_BANCARIZACION_PEN, UMBRAL_BANCARIZACION_USD, UMBRAL_BOLETA_DNI,
     UMBRAL_RETENCION_4TA, VENTA_DIRECTA_ITEM, ZONAS, LoteIn, VentaIn, VentaItemIn,
 )
@@ -3784,5 +3784,285 @@ def analisis_rentabilidad_productos(
             "low_prod": low_prod,
             "productos_con_costo": len(con_costo),
         },
+    }
+
+
+# =============================================================================
+# MÓDULO INDEPENDIENTE: NEGOCIO HIELO (1.5 KG Y 3 KG)
+# Totalmente aislado de ventas/compras/flujo/tributos de la empresa.
+# =============================================================================
+def cotizar_hielo_rapido(conn, producto: str, cantidad: int) -> Dict[str, Any]:
+    prod = (producto or "").strip().upper()
+    if prod not in PRODUCTOS_HIELO:
+        raise BusinessError("Solo se permiten productos de hielo: ICE15KG o ICE3KG.")
+    qty = int(cantidad)
+    if qty < 1:
+        raise BusinessError("La cantidad debe ser al menos 1.")
+    try:
+        det = tarifa_detalle(conn, prod, qty)
+        precio_u = float(det["precio"])
+        bono = int(det["bono_unidades"] or 0)
+        tramo = str(det["tramo"] or "Tarifa")
+    except BusinessError:
+        precio_u, _ = precio_referencia_producto(conn, prod, qty)
+        bono = 0
+        tramo = "Referencia"
+    return {
+        "producto": prod,
+        "cantidad": qty,
+        "precio_unit": r2(precio_u),
+        "bonificacion": bono,
+        "subtotal": r2(qty * precio_u),
+        "tramo": tramo,
+    }
+
+
+def crear_venta_hielo(
+    conn,
+    fecha: str,
+    cliente_nombre: str,
+    telefono: str,
+    distrito: str,
+    producto: str,
+    cantidad: int,
+    precio_unit: float,
+    delivery_cobrado: float = 0.0,
+    medio_pago: str = "EFECTIVO",
+    pagado: Optional[float] = None,
+    bonificacion: Optional[int] = None,
+    observaciones: str = "",
+    creado_por: str = "",
+) -> int:
+    parse_date(fecha)
+    prod = (producto or "").strip().upper()
+    if prod not in PRODUCTOS_HIELO:
+        raise BusinessError("Solo se permiten productos de hielo (ICE15KG o ICE3KG).")
+    qty = int(cantidad)
+    if qty < 1:
+        raise BusinessError("La cantidad debe ser mayor o igual a 1.")
+    p_unit = float(precio_unit)
+    deliv = float(delivery_cobrado or 0.0)
+    if p_unit < 0 or deliv < 0:
+        raise BusinessError("El precio y el delivery no pueden ser negativos.")
+
+    subtotal = r2(qty * p_unit)
+    total = r2(subtotal + deliv)
+
+    if bonificacion is None:
+        cot = cotizar_hielo_rapido(conn, prod, qty)
+        bono_val = int(cot["bonificacion"])
+    else:
+        bono_val = max(0, int(bonificacion))
+
+    medio = (medio_pago or "EFECTIVO").strip().upper()
+    if pagado is None:
+        pagado_real = 0.0 if medio == "CREDITO" else total
+    else:
+        pagado_real = r2(min(max(float(pagado), 0.0), total))
+
+    if pagado_real >= total - 0.01:
+        estado_pago = "PAGADO"
+        pagado_real = total
+    elif pagado_real > 0:
+        estado_pago = "PARCIAL"
+    else:
+        estado_pago = "PENDIENTE"
+
+    cli = (cliente_nombre or "").strip() or "Cliente Varios"
+    return int(conn.execute(
+        "INSERT INTO hielo_ventas("
+        "fecha, cliente_nombre, telefono, distrito, producto, cantidad, bonificacion, "
+        "precio_unit, delivery_cobrado, subtotal, total, medio_pago, pagado, estado_pago, "
+        "observaciones, creado_por"
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            fecha[:10], cli[:120], (telefono or "").strip()[:40], (distrito or "Ancón").strip()[:80],
+            prod, qty, bono_val, r2(p_unit), r2(deliv), subtotal, total,
+            medio, pagado_real, estado_pago, (observaciones or "").strip()[:300], creado_por[:64],
+        ),
+    ).lastrowid)
+
+
+def cobrar_venta_hielo(
+    conn,
+    venta_id: int,
+    monto: float,
+    medio_pago: Optional[str] = None,
+) -> Dict[str, Any]:
+    row = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (venta_id,)).fetchone()
+    if not row:
+        raise BusinessError("Venta de hielo no encontrada.")
+    m = float(monto)
+    if m <= 0:
+        raise BusinessError("El monto a cobrar debe ser mayor a 0.")
+    total = float(row["total"] or 0.0)
+    pagado_act = float(row["pagado"] or 0.0)
+    saldo = max(0.0, r2(total - pagado_act))
+    if saldo <= 0.0:
+        raise BusinessError("Esta venta de hielo ya se encuentra completamente pagada.")
+    aplicado = r2(min(m, saldo))
+    nuevo_pagado = r2(min(total, pagado_act + aplicado))
+    nuevo_estado = "PAGADO" if nuevo_pagado >= total - 0.01 else ("PARCIAL" if nuevo_pagado > 0 else "PENDIENTE")
+    if nuevo_estado == "PAGADO":
+        nuevo_pagado = r2(total)
+    medio_final = (medio_pago or row["medio_pago"] or "EFECTIVO").strip().upper()
+    conn.execute(
+        "UPDATE hielo_ventas SET pagado=?, estado_pago=?, medio_pago=? WHERE id=?",
+        (nuevo_pagado, nuevo_estado, medio_final, venta_id),
+    )
+    return {
+        "venta_id": venta_id,
+        "monto_aplicado": aplicado,
+        "pagado_total": nuevo_pagado,
+        "estado_pago": nuevo_estado,
+    }
+
+
+def eliminar_venta_hielo(conn, venta_id: int) -> None:
+    cur = conn.execute("DELETE FROM hielo_ventas WHERE id=?", (venta_id,))
+    if cur.rowcount == 0:
+        raise BusinessError("Venta de hielo no encontrada.")
+
+
+def crear_gasto_hielo(
+    conn,
+    fecha: str,
+    categoria: str,
+    descripcion: str,
+    monto: float,
+    proveedor: str = "",
+    medio_pago: str = "EFECTIVO",
+    observaciones: str = "",
+    creado_por: str = "",
+) -> int:
+    parse_date(fecha)
+    desc = (descripcion or "").strip()
+    if not desc:
+        raise BusinessError("La descripción del gasto es obligatoria.")
+    m = float(monto)
+    if m <= 0:
+        raise BusinessError("El monto del gasto debe ser mayor a 0.")
+    cat = (categoria or "Publicidad y Otros").strip()[:80]
+    medio = (medio_pago or "EFECTIVO").strip().upper()
+    return int(conn.execute(
+        "INSERT INTO hielo_gastos("
+        "fecha, categoria, descripcion, proveedor, monto, medio_pago, observaciones, creado_por"
+        ") VALUES (?,?,?,?,?,?,?,?)",
+        (
+            fecha[:10], cat, desc[:200], (proveedor or "").strip()[:120],
+            r2(m), medio, (observaciones or "").strip()[:300], creado_por[:64],
+        ),
+    ).lastrowid)
+
+
+def eliminar_gasto_hielo(conn, gasto_id: int) -> None:
+    cur = conn.execute("DELETE FROM hielo_gastos WHERE id=?", (gasto_id,))
+    if cur.rowcount == 0:
+        raise BusinessError("Gasto de hielo no encontrado.")
+
+
+def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
+    es_todos = (periodo or "").upper() == "TODOS"
+    if es_todos:
+        ventas = rows(conn.execute("SELECT * FROM hielo_ventas ORDER BY fecha DESC, id DESC"))
+        gastos = rows(conn.execute("SELECT * FROM hielo_gastos ORDER BY fecha DESC, id DESC"))
+        gastos_cat = rows(conn.execute(
+            "SELECT categoria, ROUND(SUM(monto), 2) AS total FROM hielo_gastos "
+            "GROUP BY categoria ORDER BY total DESC"
+        ))
+    else:
+        ventas = rows(conn.execute(
+            "SELECT * FROM hielo_ventas WHERE substr(fecha,1,7)=? ORDER BY fecha DESC, id DESC",
+            (periodo,),
+        ))
+        gastos = rows(conn.execute(
+            "SELECT * FROM hielo_gastos WHERE substr(fecha,1,7)=? ORDER BY fecha DESC, id DESC",
+            (periodo,),
+        ))
+        gastos_cat = rows(conn.execute(
+            "SELECT categoria, ROUND(SUM(monto), 2) AS total FROM hielo_gastos "
+            "WHERE substr(fecha,1,7)=? GROUP BY categoria ORDER BY total DESC",
+            (periodo,),
+        ))
+
+    ventas_total = r2(sum(float(v["total"] or 0) for v in ventas))
+    cobrado_total = r2(sum(float(v["pagado"] or 0) for v in ventas))
+    delivery_total = r2(sum(float(v["delivery_cobrado"] or 0) for v in ventas))
+    por_cobrar = r2(max(0.0, ventas_total - cobrado_total))
+    gastos_total = r2(sum(float(g["monto"] or 0) for g in gastos))
+    flujo_neto = r2(cobrado_total - gastos_total)
+    utilidad_devengada = r2(ventas_total - gastos_total)
+    margen_caja_pct = round((flujo_neto / cobrado_total) * 100.0, 1) if cobrado_total > 0 else 0.0
+
+    # Saldo acumulado histórico de la caja de hielo (independiente)
+    acum_cob = float(conn.execute("SELECT COALESCE(SUM(pagado), 0) FROM hielo_ventas").fetchone()[0] or 0)
+    acum_gas = float(conn.execute("SELECT COALESCE(SUM(monto), 0) FROM hielo_gastos").fetchone()[0] or 0)
+    saldo_acumulado_caja = r2(acum_cob - acum_gas)
+
+    por_producto: Dict[str, Dict[str, Any]] = {}
+    for code in PRODUCTOS_HIELO:
+        sub = [v for v in ventas if v["producto"] == code]
+        por_producto[code] = {
+            "pedidos": len(sub),
+            "unidades": sum(int(v["cantidad"] or 0) for v in sub),
+            "bonificacion": sum(int(v["bonificacion"] or 0) for v in sub),
+            "total": r2(sum(float(v["total"] or 0) for v in sub)),
+            "cobrado": r2(sum(float(v["pagado"] or 0) for v in sub)),
+        }
+
+    # Serie últimos 6 meses (incluyendo mes actual o seleccionado)
+    hoy = date.today()
+    ref_y, ref_m = hoy.year, hoy.month
+    if not es_todos and len(periodo) == 7 and periodo[4] == "-":
+        try:
+            ref_y, ref_m = int(periodo[:4]), int(periodo[5:7])
+        except ValueError:
+            pass
+    meses_6: List[str] = []
+    for offset in range(5, -1, -1):
+        m_idx = (ref_y * 12 + (ref_m - 1)) - offset
+        y = m_idx // 12
+        m = (m_idx % 12) + 1
+        meses_6.append(f"{y:04d}-{m:02d}")
+
+    ing_map = {
+        r["p"]: float(r["s"] or 0)
+        for r in rows(conn.execute(
+            "SELECT substr(fecha,1,7) AS p, SUM(pagado) AS s FROM hielo_ventas GROUP BY p"
+        ))
+    }
+    gas_map = {
+        r["p"]: float(r["s"] or 0)
+        for r in rows(conn.execute(
+            "SELECT substr(fecha,1,7) AS p, SUM(monto) AS s FROM hielo_gastos GROUP BY p"
+        ))
+    }
+    serie_6m = []
+    for p in meses_6:
+        ing = r2(ing_map.get(p, 0.0))
+        gas = r2(gas_map.get(p, 0.0))
+        serie_6m.append({
+            "periodo": p,
+            "ingresos_cobrado": ing,
+            "gastos": gas,
+            "flujo_neto": r2(ing - gas),
+        })
+
+    return {
+        "periodo": periodo,
+        "ventas_total": ventas_total,
+        "cobrado_total": cobrado_total,
+        "delivery_total": delivery_total,
+        "por_cobrar": por_cobrar,
+        "gastos_total": gastos_total,
+        "flujo_neto": flujo_neto,
+        "utilidad_devengada": utilidad_devengada,
+        "margen_caja_pct": margen_caja_pct,
+        "saldo_acumulado_caja": saldo_acumulado_caja,
+        "por_producto": por_producto,
+        "gastos_por_categoria": gastos_cat,
+        "serie_6m": serie_6m,
+        "ventas": ventas,
+        "gastos": gastos,
     }
 
