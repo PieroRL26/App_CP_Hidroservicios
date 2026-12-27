@@ -525,7 +525,8 @@ CREATE TABLE IF NOT EXISTS producto_costos_historial (
 CREATE TABLE IF NOT EXISTS hielo_ventas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     fecha TEXT NOT NULL,
-    cliente_nombre TEXT NOT NULL DEFAULT 'Cliente Varios',
+    cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL,
+    cliente_nombre TEXT NOT NULL DEFAULT 'Clientes varios',
     dni TEXT DEFAULT '',
     telefono TEXT DEFAULT '',
     distrito TEXT DEFAULT 'Ancón',
@@ -552,6 +553,10 @@ CREATE TABLE IF NOT EXISTS hielo_stock_mov (
     tipo TEXT NOT NULL,                  -- PRODUCCION | COMPRA_STOCK | AJUSTE_ENTRADA | VENTA | MERMA | AJUSTE_SALIDA
     cantidad INTEGER NOT NULL,
     venta_id INTEGER REFERENCES hielo_ventas(id) ON DELETE CASCADE,
+    fecha_inicio TEXT DEFAULT '',
+    hora_inicio TEXT DEFAULT '',
+    fecha_fin TEXT DEFAULT '',
+    hora_fin TEXT DEFAULT '',
     notas TEXT DEFAULT '',
     creado_por TEXT DEFAULT '',
     creado TEXT DEFAULT CURRENT_TIMESTAMP
@@ -746,6 +751,11 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("productos", "disponible_web", "INTEGER DEFAULT 1")
     add_col("hielo_ventas", "dni", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "ubicacion_maps", "TEXT DEFAULT ''")
+    add_col("hielo_ventas", "cliente_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL")
+    add_col("hielo_stock_mov", "fecha_inicio", "TEXT DEFAULT ''")
+    add_col("hielo_stock_mov", "hora_inicio", "TEXT DEFAULT ''")
+    add_col("hielo_stock_mov", "fecha_fin", "TEXT DEFAULT ''")
+    add_col("hielo_stock_mov", "hora_fin", "TEXT DEFAULT ''")
     add_col("lotes", "liberado_sin_qc", "INTEGER DEFAULT 0")
     add_col("lotes", "encargado_liberacion", "TEXT DEFAULT ''")
     conn.execute("UPDATE cotizaciones SET estado='PENDIENTE' WHERE estado IS NULL OR TRIM(estado)='' OR UPPER(TRIM(estado))='EMITIDA'")
@@ -759,6 +769,9 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_mov_inv_item_fecha ON movimientos_inv(item_id, fecha)",
         "CREATE INDEX IF NOT EXISTS idx_audit_modulo_id ON audit_log(modulo, id)",
         "CREATE INDEX IF NOT EXISTS idx_tarifas_prod_min ON tarifas(producto, min_qty)",
+        "CREATE INDEX IF NOT EXISTS idx_hielo_ventas_prod_fecha ON hielo_ventas(producto, fecha)",
+        "CREATE INDEX IF NOT EXISTS idx_hielo_stock_prod_fecha ON hielo_stock_mov(producto, fecha, id)",
+        "CREATE INDEX IF NOT EXISTS idx_clientes_doc_num ON clientes(doc_num)",
     ):
         conn.execute(idx_sql)
     init_row = conn.execute("SELECT valor FROM config WHERE clave='erp_inicializado'").fetchone()
@@ -821,6 +834,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_hielo_v211(conn)
         _migrar_v212_stock_distritos_hielo(conn)
         _migrar_v214_empresa_y_hielo(conn)
+        _migrar_v216_clientes_y_hielo(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1034,6 +1048,60 @@ def _migrar_v214_empresa_y_hielo(conn: sqlite3.Connection) -> None:
                 hv["creado_por"] or "",
             ),
         )
+
+
+def _migrar_v216_clientes_y_hielo(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v2.16:
+    - Garantiza existencia de 'Clientes varios' activo.
+    - Backfill no destructivo de clientes desde hielo_ventas hacia clientes.
+    - Backfill no destructivo de horarios en hielo_stock_mov desde notas existentes.
+    """
+    from services import (
+        analizar_horario_en_notas_hielo,
+        asegurar_cliente_desde_venta,
+        obtener_o_crear_clientes_varios,
+    )
+
+    varios_id = obtener_o_crear_clientes_varios(conn)
+
+    sin_cid = conn.execute(
+        "SELECT id, cliente_nombre, dni, telefono, distrito, ubicacion_maps "
+        "FROM hielo_ventas WHERE cliente_id IS NULL"
+    ).fetchall()
+    for hv in sin_cid:
+        nom = (hv["cliente_nombre"] or "").strip()
+        if not nom or nom.lower() in ("cliente varios", "clientes varios", "varios", "publico general", "público general"):
+            cid = varios_id
+        else:
+            cid = asegurar_cliente_desde_venta(
+                conn,
+                nombre=nom,
+                doc_num=(hv["dni"] or "").strip(),
+                telefono=(hv["telefono"] or "").strip(),
+                zona=(hv["distrito"] or "Ancón").strip() or "Ancón",
+                maps_url=(hv["ubicacion_maps"] or "").strip(),
+                comentario="Auto-guardado desde Ventas Hielo",
+            )
+        conn.execute("UPDATE hielo_ventas SET cliente_id=? WHERE id=?", (cid, hv["id"]))
+
+    sin_hora = conn.execute(
+        "SELECT id, fecha, notas FROM hielo_stock_mov "
+        "WHERE (hora_inicio IS NULL OR TRIM(hora_inicio)='') AND notas IS NOT NULL AND TRIM(notas)!='' "
+        "AND venta_id IS NULL"
+    ).fetchall()
+    for m in sin_hora:
+        parsed = analizar_horario_en_notas_hielo(m["notas"], str(m["fecha"] or "")[:10])
+        if parsed["hora_inicio"] or parsed["hora_fin"]:
+            conn.execute(
+                "UPDATE hielo_stock_mov SET fecha_inicio=?, hora_inicio=?, fecha_fin=?, hora_fin=? WHERE id=?",
+                (
+                    parsed["fecha_inicio"],
+                    parsed["hora_inicio"],
+                    parsed["fecha_fin"],
+                    parsed["hora_fin"],
+                    m["id"],
+                ),
+            )
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

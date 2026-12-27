@@ -70,9 +70,10 @@ def api_cotizar(request: Request, payload: VentaIn):
         with db_session() as conn:
             require_module(request, conn, "ventas")
             cot = cotizar_venta(conn, payload, estricto=False)
+            modo_cli = (payload.modo_cliente or "").strip().lower()
             fid = (
                 prediction_engine.estado_fidelizacion(conn, payload.cliente_id, payload.fecha)
-                if (payload.cliente_id and not payload.es_cliente_nuevo)
+                if (payload.cliente_id and payload.cliente_id > 0 and not payload.es_cliente_nuevo and modo_cli not in ("varios", "nuevo"))
                 else {}
             )
             return {**cot, "fidelizacion": fid}

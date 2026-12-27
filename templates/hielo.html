@@ -95,6 +95,71 @@
   </div>
 </div>
 
+<!-- KPIs de Ventas del Día (1.5 kg y 3 kg) + Promedio por Venta -->
+{% set hk15 = res.hoy_kpi.ICE15KG %}
+{% set hk30 = res.hoy_kpi.ICE3KG %}
+<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+  <div class="card bg-gradient-to-br from-sky-50 via-white to-cyan-50 border border-cyan-200 shadow-2xs">
+    <div class="card-body p-4 space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-800">❄️ Ventas del Día · Hielo 1.5 kg</span>
+        <span class="pill pill-sky tabular-nums">{{ hk15.fecha }}</span>
+      </div>
+      <div class="flex items-baseline justify-between gap-3">
+        <div>
+          <span class="text-3xl font-extrabold tabular-nums text-slate-900">{{ hk15.bolsas_hoy }}</span>
+          <span class="text-xs font-semibold text-slate-500 ml-1">bolsas hoy</span>
+          {% if hk15.bono_hoy > 0 %}<span class="pill pill-green ml-1.5">+{{ hk15.bono_hoy }} bono</span>{% endif %}
+        </div>
+        <div class="text-right tabular-nums">
+          <div class="text-sm font-bold text-sky-700">S/ {{ '%.2f'|format(hk15.monto_hoy) }}</div>
+          <div class="text-[11px] text-slate-500">{{ hk15.pedidos_hoy }} venta(s) hoy</div>
+        </div>
+      </div>
+      <div class="pt-1.5 border-t border-cyan-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="text-slate-700">
+          Promedio por venta (hoy):
+          <strong class="text-cyan-900 tabular-nums">{{ '%.1f'|format(hk15.promedio_bolsas_venta_hoy) }} bol.</strong>
+          · <strong class="text-sky-700 tabular-nums">S/ {{ '%.2f'|format(hk15.promedio_soles_venta_hoy) }}</strong>
+        </span>
+        <span class="text-[11px] text-slate-500 tabular-nums">
+          Periodo: {{ '%.1f'|format(res.por_producto.ICE15KG.promedio_bolsas_venta) }} bol./venta
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card bg-gradient-to-br from-indigo-50 via-white to-sky-50 border border-indigo-200 shadow-2xs">
+    <div class="card-body p-4 space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-800">🧊 Ventas del Día · Hielo 3 kg</span>
+        <span class="pill pill-purple tabular-nums">{{ hk30.fecha }}</span>
+      </div>
+      <div class="flex items-baseline justify-between gap-3">
+        <div>
+          <span class="text-3xl font-extrabold tabular-nums text-slate-900">{{ hk30.bolsas_hoy }}</span>
+          <span class="text-xs font-semibold text-slate-500 ml-1">bolsas hoy</span>
+          {% if hk30.bono_hoy > 0 %}<span class="pill pill-green ml-1.5">+{{ hk30.bono_hoy }} bono</span>{% endif %}
+        </div>
+        <div class="text-right tabular-nums">
+          <div class="text-sm font-bold text-indigo-700">S/ {{ '%.2f'|format(hk30.monto_hoy) }}</div>
+          <div class="text-[11px] text-slate-500">{{ hk30.pedidos_hoy }} venta(s) hoy</div>
+        </div>
+      </div>
+      <div class="pt-1.5 border-t border-indigo-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="text-slate-700">
+          Promedio por venta (hoy):
+          <strong class="text-indigo-900 tabular-nums">{{ '%.1f'|format(hk30.promedio_bolsas_venta_hoy) }} bol.</strong>
+          · <strong class="text-indigo-700 tabular-nums">S/ {{ '%.2f'|format(hk30.promedio_soles_venta_hoy) }}</strong>
+        </span>
+        <span class="text-[11px] text-slate-500 tabular-nums">
+          Periodo: {{ '%.1f'|format(res.por_producto.ICE3KG.promedio_bolsas_venta) }} bol./venta
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Desglose por Presentación + Stock listo para vender -->
 <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
   {% set p15 = res.por_producto.ICE15KG %}
@@ -155,15 +220,20 @@
         <h2 class="font-bold text-sm text-slate-900">📦 Kardex de Hielo Listo para Vender (Almacenamiento Independiente)</h2>
         <p class="text-[11px] text-slate-500">Las ventas descuentan stock automáticamente. Usa "+ Stock / Prod." para producción, compras o mermas.</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 no-print">
         <span class="pill {{ 'pill-green' if s15.stock_actual >= 10 else ('pill-amber' if s15.stock_actual > 0 else 'pill-red') }}">1.5 kg: {{ s15.stock_actual }}</span>
         <span class="pill {{ 'pill-green' if s30.stock_actual >= 10 else ('pill-amber' if s30.stock_actual > 0 else 'pill-red') }}">3 kg: {{ s30.stock_actual }}</span>
-        <button type="button" onclick="openModal('modal-nuevo-stock-hielo')" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white no-print">+ Movimiento</button>
+        <form method="post" action="/hielo/stock/analizar-notas" class="inline">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+          <input type="hidden" name="periodo" value="{{ periodo }}" />
+          <button type="submit" class="btn btn-xs btn-outline border-indigo-300 text-indigo-700 hover:bg-indigo-50" title="Extrae fechas y horas desde Notas/Lote ya registradas sin modificarlas">🔍 Analizar notas</button>
+        </form>
+        <button type="button" onclick="abrirNuevoStockHielo()" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Movimiento</button>
       </div>
     </div>
 
     <div class="flex justify-end no-print">
-      <input type="text" placeholder="Buscar movimiento, producto o nota..." oninput="filtrarTabla('tbl-hielo-kardex', this.value)" class="input input-bordered input-xs w-full sm:w-64 bg-white" />
+      <input id="buscar-hielo-kardex" type="search" placeholder="Buscar movimiento, producto, turno o nota..." oninput="filtrarTabla('buscar-hielo-kardex', 'tbody-hielo-kardex')" class="input input-bordered input-xs w-full sm:w-72 bg-white" />
     </div>
 
     <div class="overflow-x-auto">
@@ -175,11 +245,12 @@
             <th>Tipo</th>
             <th class="text-right">Movimiento</th>
             <th class="text-right">Saldo Resultante</th>
-            <th>Notas / Referencia</th>
+            <th>Horario / Turno</th>
+            <th>Notas / Lote</th>
             <th class="text-right no-print">Acciones</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="tbody-hielo-kardex">
           {% for m in res.kardex %}
           <tr>
             <td class="whitespace-nowrap tabular-nums text-slate-600">{{ m.fecha }}</td>
@@ -191,6 +262,21 @@
               {{ '+' if m.signo > 0 else '-' }}{{ m.cantidad }} bol.
             </td>
             <td class="text-right tabular-nums font-extrabold text-slate-900">{{ m.saldo_resultante }} bol.</td>
+            <td class="whitespace-nowrap">
+              {% if m.tiene_horario %}
+                <div class="flex items-center gap-1 flex-wrap">
+                  {% if m.es_madrugada %}<span class="pill pill-purple">🌙 Madrugada</span>{% endif %}
+                  {% if m.duracion_texto %}<span class="text-[10px] font-bold text-slate-700 tabular-nums">{{ m.duracion_texto }}</span>{% endif %}
+                  {% if m.bolsas_por_hora > 0 %}<span class="text-[10px] text-cyan-700 font-semibold tabular-nums">({{ '%.1f'|format(m.bolsas_por_hora) }} b/h)</span>{% endif %}
+                </div>
+                <div class="text-[10px] text-slate-500 tabular-nums mt-0.5">
+                  {{ m.fecha_inicio or '—' }} <strong>{{ m.hora_inicio or '--:--' }}</strong>
+                  → {{ m.fecha_fin or '—' }} <strong>{{ m.hora_fin or '--:--' }}</strong>
+                </div>
+              {% else %}
+                <span class="text-slate-300">—</span>
+              {% endif %}
+            </td>
             <td class="text-slate-600">{{ m.notas or '—' }}</td>
             <td class="text-right whitespace-nowrap no-print">
               {% if m.venta_id %}
@@ -209,7 +295,7 @@
           </tr>
           {% else %}
           <tr>
-            <td colspan="7" class="text-center text-slate-400 py-5">Aún no hay movimientos de Kardex en este periodo. Registra tu producción o compra de hielo arriba.</td>
+            <td colspan="8" class="text-center text-slate-400 py-5">Aún no hay movimientos de Kardex en este periodo. Registra tu producción o compra de hielo arriba.</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -268,7 +354,7 @@
   <div class="card-body p-5 space-y-3">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       <h2 class="font-bold text-sm text-slate-900">Historial de Ventas de Hielo ({{ res.ventas|length }})</h2>
-      <input type="text" placeholder="Buscar cliente, DNI, producto o distrito..." oninput="filtrarTabla('tbl-hielo-ventas', this.value)" class="input input-bordered input-xs w-full sm:w-64 bg-white no-print" />
+      <input id="buscar-hielo-ventas" type="search" placeholder="Buscar cliente, DNI, producto o distrito..." oninput="filtrarTabla('buscar-hielo-ventas', 'tbody-hielo-ventas')" class="input input-bordered input-xs w-full sm:w-64 bg-white no-print" />
     </div>
     <div class="overflow-x-auto">
       <table id="tbl-hielo-ventas" class="table table-xs w-full">
@@ -286,7 +372,7 @@
             <th class="text-right no-print">Acciones</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="tbody-hielo-ventas">
           {% for v in res.ventas %}
           {% set saldo = (v.total - v.pagado)|round(2) %}
           <tr>
@@ -355,7 +441,7 @@
   <div class="card-body p-5 space-y-3">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       <h2 class="font-bold text-sm text-slate-900">Historial de Gastos de Hielo ({{ res.gastos|length }})</h2>
-      <input type="text" placeholder="Buscar categoría, descripción o proveedor..." oninput="filtrarTabla('tbl-hielo-gastos', this.value)" class="input input-bordered input-xs w-full sm:w-64 bg-white no-print" />
+      <input id="buscar-hielo-gastos" type="search" placeholder="Buscar categoría, descripción o proveedor..." oninput="filtrarTabla('buscar-hielo-gastos', 'tbody-hielo-gastos')" class="input input-bordered input-xs w-full sm:w-64 bg-white no-print" />
     </div>
     <div class="overflow-x-auto">
       <table id="tbl-hielo-gastos" class="table table-xs w-full">
@@ -370,7 +456,7 @@
             <th class="text-right no-print">Acciones</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="tbody-hielo-gastos">
           {% for g in res.gastos %}
           <tr>
             <td class="whitespace-nowrap tabular-nums text-slate-600">{{ g.fecha }}</td>
@@ -433,17 +519,42 @@
         <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Bono gratis</label><input type="number" id="hv-bono" name="bonificacion" min="0" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
         <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Delivery (S/)</label><input type="number" id="hv-delivery" name="delivery_cobrado" min="0" step="0.01" value="0" oninput="recalcHieloTotal()" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Cliente</label><input type="text" name="cliente_nombre" value="Cliente Varios" required class="input input-bordered input-sm w-full bg-white" /></div>
-        <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">DNI / RUC (opc.)</label><input type="text" name="dni" maxlength="20" placeholder="Opcional" class="input input-bordered input-sm w-full bg-white font-mono" /></div>
-        <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Teléfono</label><input type="text" name="telefono" placeholder="981..." class="input input-bordered input-sm w-full bg-white" /></div>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <div>
-          <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Distrito</label>
-          <select name="distrito" class="select select-bordered select-sm w-full bg-white">{% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select>
+      <div class="rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 space-y-2">
+        <div class="flex flex-wrap items-center gap-3 text-xs">
+          <span class="font-bold text-slate-700">Cliente:</span>
+          <label class="flex items-center gap-1 cursor-pointer font-semibold text-emerald-700">
+            <input type="radio" name="modo_cliente" value="varios" checked onchange="toggleHieloModoCliente()" class="radio radio-xs radio-success" /> ⚡ Clientes varios
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer font-semibold text-slate-700">
+            <input type="radio" name="modo_cliente" value="registrado" onchange="toggleHieloModoCliente()" class="radio radio-xs radio-primary" /> 👤 Registrado
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer font-semibold text-sky-700">
+            <input type="radio" name="modo_cliente" value="nuevo" onchange="toggleHieloModoCliente()" class="radio radio-xs radio-info" /> ➕ Cliente nuevo (auto-guarda)
+          </label>
         </div>
-        <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Ubicación / Google Maps (opc.)</label><input type="text" name="ubicacion_maps" maxlength="300" placeholder="https://maps.google.com/..." class="input input-bordered input-sm w-full bg-white" /></div>
+        <div id="hv-cli-reg-wrap" class="hidden">
+          <select id="hv-cli-select" name="cliente_id" onchange="autocompletarHieloCliente()" class="select select-bordered select-xs w-full bg-white">
+            <option value="">— Seleccionar cliente —</option>
+            {% for c in clientes %}
+            <option value="{{ c.id }}" data-nombre="{{ c.nombre }}" data-dni="{{ c.doc_num or '' }}" data-tel="{{ c.telefono or '' }}" data-zona="{{ c.zona or 'Ancón' }}" data-maps="{{ c.maps_url or '' }}">
+              {{ c.nombre }} [{{ c.zona }}]{% if c.doc_num %} · {{ c.doc_num }}{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div id="hv-cli-datos-wrap" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Nombre cliente</label><input type="text" id="hv-cliente-nombre" name="cliente_nombre" value="Clientes varios" required class="input input-bordered input-sm w-full bg-white" /></div>
+          <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">DNI / RUC (opc.)</label><input type="text" id="hv-dni" name="dni" maxlength="20" placeholder="Opcional" class="input input-bordered input-sm w-full bg-white font-mono" /></div>
+          <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Teléfono</label><input type="text" id="hv-telefono" name="telefono" placeholder="981..." class="input input-bordered input-sm w-full bg-white" /></div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Distrito</label>
+            <select id="hv-distrito" name="distrito" class="select select-bordered select-sm w-full bg-white">{% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select>
+          </div>
+          <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Ubicación / Google Maps (opc.)</label><input type="text" id="hv-maps" name="ubicacion_maps" maxlength="300" placeholder="https://maps.google.com/..." class="input input-bordered input-sm w-full bg-white" /></div>
+        </div>
+        <p id="hv-cli-autonote" class="hidden text-[10px] text-sky-700 font-medium">✓ Al guardar la venta, este cliente también se guarda automáticamente en el módulo Clientes.</p>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         <div>
@@ -502,7 +613,7 @@
 </dialog>
 
 <dialog id="modal-nuevo-stock-hielo" class="modal">
-  <div class="modal-box bg-white max-w-md">
+  <div class="modal-box bg-white max-w-lg">
     <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
       <h2 class="font-bold text-sm text-slate-900">📦 Movimiento de Stock / Producción Hielo</h2>
       <button type="button" onclick="closeModal('modal-nuevo-stock-hielo')" class="btn btn-ghost btn-xs">✕</button>
@@ -511,7 +622,7 @@
       <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <input type="hidden" name="periodo" value="{{ periodo }}" />
       <div class="grid grid-cols-2 gap-2.5">
-        <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Fecha registro</label><input type="date" id="ns-fecha" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
         <div>
           <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Presentación</label>
           <select name="producto" class="select select-bordered select-sm w-full bg-white"><option value="ICE15KG">Hielo 1.5 kg</option><option value="ICE3KG">Hielo 3 kg</option></select>
@@ -522,9 +633,31 @@
           <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Tipo</label>
           <select name="tipo" class="select select-bordered select-sm w-full bg-white">{% for t in TIPOS_MOV_HIELO %}<option value="{{ t }}">{{ LABELS_MOV.get(t, t) }}</option>{% endfor %}</select>
         </div>
-        <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Cantidad (bolsas)</label><input type="number" name="cantidad" min="1" value="20" required class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Cantidad (bolsas)</label><input type="number" id="ns-cantidad" name="cantidad" min="1" value="20" required oninput="actualizarDuracionStock('ns')" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
       </div>
-      <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Notas / Lote</label><input type="text" name="notas" placeholder="Ej. Tanda mañana" class="input input-bordered input-sm w-full bg-white" /></div>
+
+      <!-- Sección separada: Horario de Producción (Madrugada / Turno) -->
+      <div class="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-1.5">
+          <span class="font-bold text-[11px] text-indigo-950">⏱️ Horario de Producción (Fecha/Hora Inicio y Fin)</span>
+          <span id="ns-duracion-preview" class="text-[10px] font-bold text-indigo-700"></span>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" onclick="aplicarTurnoHielo('ns', 'madrugada')" class="btn btn-xs bg-indigo-600 hover:bg-indigo-700 border-indigo-600 text-white">🌙 Madrugada (22:00→06:00)</button>
+          <button type="button" onclick="aplicarTurnoHielo('ns', 'noche')" class="btn btn-xs btn-outline border-indigo-300 text-indigo-800 bg-white">🌃 Noche (18:00→02:00)</button>
+          <button type="button" onclick="aplicarTurnoHielo('ns', 'manana')" class="btn btn-xs btn-outline border-slate-300 text-slate-700 bg-white">☀️ Mañana (06:00→14:00)</button>
+          <button type="button" onclick="aplicarTurnoHielo('ns', 'tarde')" class="btn btn-xs btn-outline border-slate-300 text-slate-700 bg-white">🌤️ Tarde (14:00→22:00)</button>
+          <button type="button" onclick="aplicarTurnoHielo('ns', 'limpiar')" class="btn btn-xs btn-ghost text-slate-500">Limpiar</button>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Fecha inicio</label><input type="date" id="ns-fi" name="fecha_inicio" onchange="actualizarDuracionStock('ns')" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Hora inicio</label><input type="time" id="ns-hi" name="hora_inicio" onchange="autoAjustarFechaFin('ns'); actualizarDuracionStock('ns')" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Fecha fin</label><input type="date" id="ns-ff" name="fecha_fin" onchange="actualizarDuracionStock('ns')" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Hora fin</label><input type="time" id="ns-hf" name="hora_fin" onchange="autoAjustarFechaFin('ns'); actualizarDuracionStock('ns')" class="input input-bordered input-xs w-full bg-white" /></div>
+        </div>
+      </div>
+
+      <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Notas / Lote (aparte del horario)</label><input type="text" name="notas" placeholder="Ej. Tanda A, freezer 1, operador..." class="input input-bordered input-sm w-full bg-white" /></div>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-nuevo-stock-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
         <button type="submit" class="btn btn-sm bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Registrar Stock</button>
@@ -657,13 +790,13 @@
 
 <!-- Modal Editar Movimiento Kardex -->
 <dialog id="modal-editar-stock-hielo" class="modal">
-  <div class="modal-box bg-white max-w-md">
+  <div class="modal-box bg-white max-w-lg">
     <h3 class="font-bold text-sm text-slate-900">✏️ Editar Movimiento Kardex #<span id="es-id-lbl"></span></h3>
     <form id="es-form" method="post" action="" class="space-y-3 mt-3 text-xs">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <input type="hidden" name="periodo" value="{{ periodo }}" />
       <div class="grid grid-cols-2 gap-2.5">
-        <div><label class="label py-0.5 font-semibold text-slate-600">Fecha</label><input type="date" id="es-fecha" name="fecha" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="label py-0.5 font-semibold text-slate-600">Fecha registro</label><input type="date" id="es-fecha" name="fecha" required class="input input-bordered input-sm w-full bg-white" /></div>
         <div>
           <label class="label py-0.5 font-semibold text-slate-600">Presentación</label>
           <select id="es-producto" name="producto" class="select select-bordered select-sm w-full bg-white">
@@ -679,9 +812,28 @@
             {% for t in TIPOS_MOV_HIELO %}<option value="{{ t }}">{{ LABELS_MOV.get(t, t) }}</option>{% endfor %}
           </select>
         </div>
-        <div><label class="label py-0.5 font-semibold text-slate-600">Cantidad (bolsas)</label><input type="number" id="es-cantidad" name="cantidad" min="1" required class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="label py-0.5 font-semibold text-slate-600">Cantidad (bolsas)</label><input type="number" id="es-cantidad" name="cantidad" min="1" required oninput="actualizarDuracionStock('es')" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
       </div>
-      <div><label class="label py-0.5 font-semibold text-slate-600">Notas / Lote</label><input type="text" id="es-notas" name="notas" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div class="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-1.5">
+          <span class="font-bold text-[11px] text-indigo-950">⏱️ Horario de Producción (Madrugada / Turno)</span>
+          <span id="es-duracion-preview" class="text-[10px] font-bold text-indigo-700"></span>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" onclick="aplicarTurnoHielo('es', 'madrugada')" class="btn btn-xs bg-indigo-600 hover:bg-indigo-700 border-indigo-600 text-white">🌙 Madrugada (22:00→06:00)</button>
+          <button type="button" onclick="aplicarTurnoHielo('es', 'noche')" class="btn btn-xs btn-outline border-indigo-300 text-indigo-800 bg-white">🌃 Noche</button>
+          <button type="button" onclick="aplicarTurnoHielo('es', 'manana')" class="btn btn-xs btn-outline border-slate-300 text-slate-700 bg-white">☀️ Mañana</button>
+          <button type="button" onclick="aplicarTurnoHielo('es', 'tarde')" class="btn btn-xs btn-outline border-slate-300 text-slate-700 bg-white">🌤️ Tarde</button>
+          <button type="button" onclick="aplicarTurnoHielo('es', 'limpiar')" class="btn btn-xs btn-ghost text-slate-500">Limpiar</button>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Fecha inicio</label><input type="date" id="es-fi" name="fecha_inicio" onchange="actualizarDuracionStock('es')" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Hora inicio</label><input type="time" id="es-hi" name="hora_inicio" onchange="autoAjustarFechaFin('es'); actualizarDuracionStock('es')" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Fecha fin</label><input type="date" id="es-ff" name="fecha_fin" onchange="actualizarDuracionStock('es')" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Hora fin</label><input type="time" id="es-hf" name="hora_fin" onchange="autoAjustarFechaFin('es'); actualizarDuracionStock('es')" class="input input-bordered input-xs w-full bg-white" /></div>
+        </div>
+      </div>
+      <div><label class="label py-0.5 font-semibold text-slate-600">Notas / Lote (aparte del horario)</label><input type="text" id="es-notas" name="notas" class="input input-bordered input-sm w-full bg-white" /></div>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-editar-stock-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
         <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Cambios</button>
@@ -795,6 +947,119 @@
     openModal('modal-editar-gasto-hielo');
   }
 
+  function toggleHieloModoCliente() {
+    const chk = document.querySelector('#modal-nueva-venta-hielo input[name="modo_cliente"]:checked');
+    const modo = chk ? chk.value : 'varios';
+    const regWrap = document.getElementById('hv-cli-reg-wrap');
+    const note = document.getElementById('hv-cli-autonote');
+    const nomInp = document.getElementById('hv-cliente-nombre');
+    regWrap.classList.toggle('hidden', modo !== 'registrado');
+    note.classList.toggle('hidden', modo !== 'nuevo');
+    if (modo === 'varios') {
+      nomInp.value = 'Clientes varios';
+      document.getElementById('hv-dni').value = '';
+      document.getElementById('hv-telefono').value = '';
+      document.getElementById('hv-maps').value = '';
+    } else if (modo === 'nuevo') {
+      if (nomInp.value === 'Clientes varios') nomInp.value = '';
+      nomInp.focus();
+    } else if (modo === 'registrado') {
+      autocompletarHieloCliente();
+    }
+  }
+
+  function autocompletarHieloCliente() {
+    const sel = document.getElementById('hv-cli-select');
+    const opt = sel && sel.options[sel.selectedIndex];
+    if (!opt || !opt.value) return;
+    document.getElementById('hv-cliente-nombre').value = opt.dataset.nombre || '';
+    document.getElementById('hv-dni').value = opt.dataset.dni || '';
+    document.getElementById('hv-telefono').value = opt.dataset.tel || '';
+    document.getElementById('hv-maps').value = opt.dataset.maps || '';
+    const distSel = document.getElementById('hv-distrito');
+    if (opt.dataset.zona) {
+      if (!Array.from(distSel.options).some(o => o.value === opt.dataset.zona)) {
+        distSel.add(new Option(opt.dataset.zona, opt.dataset.zona));
+      }
+      distSel.value = opt.dataset.zona;
+    }
+  }
+
+  function sumarDiasISO(iso, dias) {
+    if (!iso || iso.length < 10) return iso;
+    const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    dt.setUTCDate(dt.getUTCDate() + dias);
+    return dt.toISOString().slice(0, 10);
+  }
+
+  function aplicarTurnoHielo(prefix, turno) {
+    const fBase = document.getElementById(`${prefix}-fecha`).value || '{{ hoy }}';
+    const fiEl = document.getElementById(`${prefix}-fi`);
+    const hiEl = document.getElementById(`${prefix}-hi`);
+    const ffEl = document.getElementById(`${prefix}-ff`);
+    const hfEl = document.getElementById(`${prefix}-hf`);
+    if (turno === 'limpiar') {
+      fiEl.value = ''; hiEl.value = ''; ffEl.value = ''; hfEl.value = '';
+    } else if (turno === 'madrugada') {
+      const hAhora = new Date().getHours();
+      fiEl.value = hAhora < 12 ? sumarDiasISO(fBase, -1) : fBase;
+      ffEl.value = hAhora < 12 ? fBase : sumarDiasISO(fBase, 1);
+      hiEl.value = '22:00';
+      hfEl.value = '06:00';
+    } else if (turno === 'noche') {
+      fiEl.value = fBase;
+      ffEl.value = sumarDiasISO(fBase, 1);
+      hiEl.value = '18:00';
+      hfEl.value = '02:00';
+    } else if (turno === 'manana') {
+      fiEl.value = fBase; ffEl.value = fBase; hiEl.value = '06:00'; hfEl.value = '14:00';
+    } else if (turno === 'tarde') {
+      fiEl.value = fBase; ffEl.value = fBase; hiEl.value = '14:00'; hfEl.value = '22:00';
+    }
+    actualizarDuracionStock(prefix);
+  }
+
+  function autoAjustarFechaFin(prefix) {
+    const fBase = document.getElementById(`${prefix}-fecha`).value || '{{ hoy }}';
+    const fiEl = document.getElementById(`${prefix}-fi`);
+    const hiEl = document.getElementById(`${prefix}-hi`);
+    const ffEl = document.getElementById(`${prefix}-ff`);
+    const hfEl = document.getElementById(`${prefix}-hf`);
+    if (hiEl.value && !fiEl.value) fiEl.value = fBase;
+    if (hiEl.value && hfEl.value && fiEl.value) {
+      ffEl.value = hfEl.value < hiEl.value ? sumarDiasISO(fiEl.value, 1) : fiEl.value;
+    }
+  }
+
+  function actualizarDuracionStock(prefix) {
+    const out = document.getElementById(`${prefix}-duracion-preview`);
+    if (!out) return;
+    const fi = document.getElementById(`${prefix}-fi`).value;
+    const hi = document.getElementById(`${prefix}-hi`).value;
+    const ff = document.getElementById(`${prefix}-ff`).value;
+    const hf = document.getElementById(`${prefix}-hf`).value;
+    const qty = Math.max(0, parseInt((document.getElementById(`${prefix}-cantidad`) || {}).value || '0', 10));
+    if (!fi || !hi || !ff || !hf) { out.textContent = ''; return; }
+    const dtI = new Date(`${fi}T${hi}:00`);
+    const dtF = new Date(`${ff}T${hf}:00`);
+    const diffMin = Math.round((dtF - dtI) / 60000);
+    if (isNaN(diffMin) || diffMin < 0) {
+      out.textContent = '⚠ Fin antes de inicio';
+      return;
+    }
+    const h = Math.floor(diffMin / 60);
+    const m = diffMin % 60;
+    const bph = diffMin > 0 && qty > 0 ? ` · ${(qty / (diffMin / 60)).toFixed(1)} bol/h` : '';
+    const icon = (ff > fi || hi >= '20:00' || hi < '06:00') ? '🌙 Madrugada · ' : '';
+    out.textContent = `${icon}${h}h ${String(m).padStart(2, '0')}m${bph}`;
+  }
+
+  function abrirNuevoStockHielo() {
+    actualizarDuracionStock('ns');
+    openModal('modal-nuevo-stock-hielo');
+  }
+
   function abrirEditarStockHielo(id) {
     const m = HIELO_KARDEX_MAP[id];
     if (!m || m.venta_id) return;
@@ -804,7 +1069,12 @@
     document.getElementById('es-producto').value = m.producto || 'ICE15KG';
     document.getElementById('es-tipo').value = m.tipo || 'PRODUCCION';
     document.getElementById('es-cantidad').value = m.cantidad || 1;
+    document.getElementById('es-fi').value = m.fecha_inicio || '';
+    document.getElementById('es-hi').value = m.hora_inicio || '';
+    document.getElementById('es-ff').value = m.fecha_fin || '';
+    document.getElementById('es-hf').value = m.hora_fin || '';
     document.getElementById('es-notas').value = m.notas || '';
+    actualizarDuracionStock('es');
     openModal('modal-editar-stock-hielo');
   }
 

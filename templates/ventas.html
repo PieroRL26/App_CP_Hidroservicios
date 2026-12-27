@@ -44,14 +44,18 @@
 
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
       <div class="col-span-2">
-        <label class="block text-slate-500 mb-1">Cliente (Zona)</label>
-        <select id="v-cliente" onchange="cotizarVentaUI()" class="select select-bordered select-sm w-full bg-white">
-          {% for c in clientes %}
-          <option value="{{ c.id }}" data-doctipo="{{ c.doc_tipo }}" data-fid='{{ fidelizacion[c.id]|tojson }}'>
-            {{ c.nombre }} [{{ c.zona }}] ({{ 'RUC ' if c.doc_tipo == '6' else 'DNI ' }}{{ c.doc_num or '-' }})
-          </option>
-          {% endfor %}
-        </select>
+        <label class="block text-slate-500 mb-1">Tipo de Cliente</label>
+        <div class="flex flex-wrap gap-3 items-center min-h-8 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1">
+          <label class="flex items-center gap-1.5 cursor-pointer font-semibold text-slate-700">
+            <input type="radio" name="v-modo-cli" value="registrado" checked onchange="toggleVentaCliente()" class="radio radio-xs radio-primary" /> 👤 Registrado
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer font-semibold text-emerald-700">
+            <input type="radio" name="v-modo-cli" value="varios" onchange="toggleVentaCliente()" class="radio radio-xs radio-success" /> ⚡ Clientes varios
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer font-semibold text-sky-700">
+            <input type="radio" name="v-modo-cli" value="nuevo" onchange="toggleVentaCliente()" class="radio radio-xs radio-info" /> ➕ Cliente nuevo
+          </label>
+        </div>
       </div>
       <div>
         <label class="block text-slate-500 mb-1">Fecha Emisión</label>
@@ -63,6 +67,60 @@
           <option value="03">Boleta (03)</option>
           <option value="01">Factura (01 - exige RUC)</option>
         </select>
+      </div>
+    </div>
+
+    <div id="v-cli-reg-wrap" class="text-xs">
+      <label class="block text-slate-500 mb-1">Seleccionar Cliente (Zona)</label>
+      <select id="v-cliente" onchange="cotizarVentaUI()" class="select select-bordered select-sm w-full bg-white">
+        {% for c in clientes %}
+        <option value="{{ c.id }}" data-doctipo="{{ c.doc_tipo }}" data-nombre="{{ c.nombre }}" data-fid='{{ fidelizacion[c.id]|tojson }}'>
+          {{ c.nombre }} [{{ c.zona }}] ({{ 'RUC ' if c.doc_tipo == '6' else ('DNI ' if c.doc_tipo == '1' else 'Sin doc ') }}{{ c.doc_num or '-' }})
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div id="v-cli-varios-wrap" class="hidden rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+      <strong>⚡ Venta rápida a Clientes varios:</strong> se emitirá Boleta (03) sin exigir datos adicionales.
+    </div>
+
+    <div id="v-cli-nuevo-wrap" class="hidden grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs bg-sky-50/70 border border-sky-200 rounded-xl p-3">
+      <div class="sm:col-span-4 flex items-center justify-between">
+        <span class="font-bold text-sky-900">➕ Datos del Cliente Nuevo</span>
+        <span class="text-[11px] text-sky-700 font-medium">Se guarda automáticamente en el módulo Clientes</span>
+      </div>
+      <div class="sm:col-span-2">
+        <label class="block text-[11px] font-semibold text-sky-900 mb-0.5">Nombre / Razón Social *</label>
+        <input type="text" id="v-nuevo-nombre" placeholder="Ej. Bodega Santa Clara / Juan Pérez" class="input input-bordered input-xs w-full bg-white" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-sky-900 mb-0.5">Tipo Doc.</label>
+        <select id="v-nuevo-doctipo" onchange="onChangeNuevoDocTipoVenta()" class="select select-bordered select-xs w-full bg-white">
+          <option value="1">DNI</option><option value="6">RUC</option><option value="0">Sin doc.</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] text-sky-900 mb-0.5">N° Documento</label>
+        <input type="text" id="v-nuevo-docnum" placeholder="DNI / RUC" class="input input-bordered input-xs w-full bg-white font-mono" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-sky-900 mb-0.5">WhatsApp</label>
+        <input type="text" id="v-nuevo-tel" placeholder="981..." class="input input-bordered input-xs w-full bg-white" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-sky-900 mb-0.5">Zona / Distrito</label>
+        <select id="v-nuevo-zona" class="select select-bordered select-xs w-full bg-white">
+          {% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="sm:col-span-2">
+        <label class="block text-[11px] text-sky-900 mb-0.5">Dirección (opc.)</label>
+        <input type="text" id="v-nuevo-dir" placeholder="Av. / Mz. / Lt. / Referencia" class="input input-bordered input-xs w-full bg-white" />
+      </div>
+      <div class="sm:col-span-4">
+        <label class="block text-[11px] text-sky-900 mb-0.5">Link Google Maps (opc.)</label>
+        <input type="url" id="v-nuevo-maps" placeholder="https://maps.google.com/..." class="input input-bordered input-xs w-full bg-white" />
       </div>
     </div>
 
@@ -320,6 +378,37 @@ document.addEventListener('click', (e) => {
   if (btn) aplicarQtyVenta(btn.dataset.cod, Number(btn.dataset.qty));
 });
 
+function getModoClienteVenta() {
+  const chk = document.querySelector('input[name="v-modo-cli"]:checked');
+  return chk ? chk.value : 'registrado';
+}
+
+function setModoClienteVenta(modo) {
+  const r = document.querySelector(`input[name="v-modo-cli"][value="${modo}"]`);
+  if (r) r.checked = true;
+  document.getElementById('v-cli-reg-wrap').classList.toggle('hidden', modo !== 'registrado');
+  document.getElementById('v-cli-varios-wrap').classList.toggle('hidden', modo !== 'varios');
+  document.getElementById('v-cli-nuevo-wrap').classList.toggle('hidden', modo !== 'nuevo');
+  if (modo === 'varios') {
+    document.getElementById('v-tipodoc').value = '03';
+    actualizarBannerFidelidad(null);
+  } else if (modo === 'nuevo') {
+    onChangeNuevoDocTipoVenta();
+    actualizarBannerFidelidad(null);
+  }
+}
+
+function onChangeNuevoDocTipoVenta() {
+  if (EDIT_VENTA_ID || getModoClienteVenta() !== 'nuevo') return;
+  const dt = document.getElementById('v-nuevo-doctipo').value;
+  document.getElementById('v-tipodoc').value = (dt === '6') ? '01' : '03';
+}
+
+function toggleVentaCliente() {
+  setModoClienteVenta(getModoClienteVenta());
+  cotizarVentaUI();
+}
+
 function payloadVenta() {
   const items = [];
   document.querySelectorAll('.v-row').forEach(r => {
@@ -334,11 +423,14 @@ function payloadVenta() {
     });
   });
   const pagRaw = document.getElementById('v-pagado').value;
+  const modo = getModoClienteVenta();
   const cliRaw = document.getElementById('v-cliente').value;
-  return {
+  const base = {
     fecha: document.getElementById('v-fecha').value,
     tipo_doc: document.getElementById('v-tipodoc').value,
-    cliente_id: cliRaw ? parseInt(cliRaw, 10) : 0,
+    cliente_id: modo === 'registrado' && cliRaw ? parseInt(cliRaw, 10) : null,
+    modo_cliente: modo,
+    es_cliente_nuevo: modo === 'nuevo',
     medio_pago: document.getElementById('v-medio').value,
     monto_pagado: pagRaw === '' ? null : parseFloat(pagRaw),
     items,
@@ -346,8 +438,18 @@ function payloadVenta() {
     bidones_devueltos: parseInt(document.getElementById('v-bdev').value || '0', 10),
     dispensadores_prestados: parseInt(document.getElementById('v-dprest').value || '0', 10),
     dispensadores_devueltos: parseInt(document.getElementById('v-ddev').value || '0', 10),
-    aplicar_descuento: document.getElementById('v-aplicar-descuento').checked,
+    aplicar_descuento: modo === 'registrado' ? document.getElementById('v-aplicar-descuento').checked : false,
   };
+  if (modo === 'nuevo') {
+    base.prospecto_nombre = document.getElementById('v-nuevo-nombre').value.trim();
+    base.prospecto_doc_tipo = document.getElementById('v-nuevo-doctipo').value;
+    base.prospecto_doc_num = document.getElementById('v-nuevo-docnum').value.trim();
+    base.prospecto_telefono = document.getElementById('v-nuevo-tel').value.trim();
+    base.distrito = document.getElementById('v-nuevo-zona').value;
+    base.prospecto_direccion = document.getElementById('v-nuevo-dir').value.trim();
+    base.prospecto_maps_url = document.getElementById('v-nuevo-maps').value.trim();
+  }
+  return base;
 }
 
 function fmtApiErr(detail, fallback) {
@@ -372,9 +474,12 @@ function actualizarBannerFidelidad(fid) {
 
 async function cotizarVentaUI() {
   const p = payloadVenta();
+  const modo = getModoClienteVenta();
   const sel = document.getElementById('v-cliente');
   const opt = sel.options[sel.selectedIndex];
-  if (!EDIT_VENTA_ID && opt) document.getElementById('v-tipodoc').value = (opt.dataset.doctipo === '6') ? '01' : '03';
+  if (!EDIT_VENTA_ID && modo === 'registrado' && opt) {
+    document.getElementById('v-tipodoc').value = (opt.dataset.doctipo === '6') ? '01' : '03';
+  }
   if (p.items.length === 0) return;
 
   const errBox = document.getElementById('v-error');
@@ -438,6 +543,7 @@ function editarVenta(v) {
   document.getElementById('v-form-title').textContent = `Editando Comprobante ${v.comprobante}`;
   document.getElementById('v-submit-btn').textContent = 'Actualizar Comprobante';
   document.getElementById('v-cancel-edit').classList.remove('hidden');
+  setModoClienteVenta('registrado');
   document.getElementById('v-cliente').value = v.cliente_id;
   document.getElementById('v-fecha').value = v.fecha;
   document.getElementById('v-tipodoc').value = v.tipo_doc;
@@ -457,6 +563,11 @@ function cancelarEdicionVenta() {
   document.getElementById('v-form-title').textContent = 'Emitir Venta (Factura 01 / Boleta 03) con Tarifario Escalonado IGV 18%';
   document.getElementById('v-submit-btn').textContent = 'Registrar Comprobante';
   document.getElementById('v-cancel-edit').classList.add('hidden');
+  setModoClienteVenta('registrado');
+  ['v-nuevo-nombre','v-nuevo-docnum','v-nuevo-tel','v-nuevo-dir','v-nuevo-maps'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
   document.getElementById('v-pagado').value = '';
   document.getElementById('v-bprest').value = 0;
   document.getElementById('v-bdev').value = 0;
@@ -470,8 +581,13 @@ async function registrarVentaUI() {
   const errBox = document.getElementById('v-error');
   errBox.classList.add('hidden');
   const p = payloadVenta();
-  if (!p.cliente_id) {
-    errBox.textContent = 'Primero registra o selecciona un cliente en el panel derecho.';
+  if (p.modo_cliente === 'registrado' && !p.cliente_id) {
+    errBox.textContent = 'Selecciona un cliente registrado o elige "Clientes varios" / "Cliente nuevo".';
+    errBox.classList.remove('hidden');
+    return;
+  }
+  if (p.modo_cliente === 'nuevo' && !p.prospecto_nombre) {
+    errBox.textContent = 'Ingresa el nombre / razón social del cliente nuevo.';
     errBox.classList.remove('hidden');
     return;
   }

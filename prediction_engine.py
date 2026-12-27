@@ -108,8 +108,8 @@ def estado_fidelizacion(
     cfg = get_config(conn)
     ref = _parse_date(fecha_ref)
     ym_actual = f"{ref.year:04d}-{ref.month:02d}"
-    cli = conn.execute("SELECT id, meta_mensual FROM clientes WHERE id = ?", (cliente_id,)).fetchone()
-    if not cli:
+    cli = conn.execute("SELECT id, nombre, meta_mensual FROM clientes WHERE id = ?", (cliente_id,)).fetchone()
+    if not cli or (cli["nombre"] or "").strip().lower() in ("cliente varios", "clientes varios", "varios", "publico general", "público general"):
         return {
             "bidones_mes": 0,
             "meta_mensual": DEFAULT_META_MENSUAL,

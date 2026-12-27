@@ -109,10 +109,20 @@ function normalizarTextoFiltro(str) {
 }
 
 function filtrarTabla(inputId, tbodyId) {
-  const inp = document.getElementById(inputId);
-  const tbody = document.getElementById(tbodyId);
-  if (!inp || !tbody) return;
-  const term = normalizarTextoFiltro(inp.value.trim());
+  const first = document.getElementById(inputId);
+  if (!first) return;
+  const second = document.getElementById(tbodyId);
+  let inp = null;
+  let tbody = null;
+  let term = '';
+  if (second) {
+    inp = first;
+    tbody = second;
+    term = normalizarTextoFiltro(inp.value.trim());
+  } else {
+    tbody = first.tagName === 'TABLE' ? (first.tBodies[0] || first) : first;
+    term = normalizarTextoFiltro(String(tbodyId || '').trim());
+  }
   let visibles = 0;
   tbody.querySelectorAll('tr').forEach((tr) => {
     const firstTd = tr.querySelector('td');
@@ -121,7 +131,7 @@ function filtrarTabla(inputId, tbodyId) {
     tr.classList.toggle('hidden', !match);
     if (match) visibles += 1;
   });
-  const countSel = inp.dataset.countTarget;
+  const countSel = inp && inp.dataset ? inp.dataset.countTarget : '';
   if (countSel) {
     const badge = document.querySelector(countSel);
     if (badge) badge.textContent = `${visibles} visible${visibles === 1 ? '' : 's'}`;

@@ -15,6 +15,7 @@ Reglas clave implementadas:
 from __future__ import annotations
 
 import math
+import re
 import sqlite3
 from collections import defaultdict
 from datetime import date, datetime, timedelta
@@ -1313,6 +1314,123 @@ def registrar_mantenimiento(conn, data: Dict[str, Any]) -> None:
 # =============================================================================
 # MÓDULO 4: CLIENTES, VENTAS, COBROS Y ENVASES
 # =============================================================================
+NOMBRES_CLIENTES_VARIOS = {
+    "cliente varios",
+    "clientes varios",
+    "varios",
+    "publico general",
+    "público general",
+}
+
+
+def obtener_o_crear_clientes_varios(conn) -> int:
+    """Retorna el ID del cliente genérico activo 'Clientes varios' (creándolo o reactivándolo si falta)."""
+    row = conn.execute(
+        "SELECT id, activo, nombre FROM clientes "
+        "WHERE LOWER(TRIM(nombre)) IN ('clientes varios', 'cliente varios') "
+        "ORDER BY CASE WHEN LOWER(TRIM(nombre))='clientes varios' THEN 0 ELSE 1 END, id ASC LIMIT 1"
+    ).fetchone()
+    if row:
+        if not row["activo"]:
+            conn.execute("UPDATE clientes SET activo=1 WHERE id=?", (row["id"],))
+        return int(row["id"])
+    return int(conn.execute(
+        "INSERT INTO clientes(nombre, doc_tipo, doc_num, telefono, direccion, zona, maps_url, comentario, activo) "
+        "VALUES ('Clientes varios', '0', '', '', '', 'Ancón', '', 'Cliente genérico para ventas rápidas', 1)"
+    ).lastrowid)
+
+
+def asegurar_cliente_desde_venta(
+    conn,
+    nombre: str,
+    doc_tipo: str = "",
+    doc_num: str = "",
+    telefono: str = "",
+    direccion: str = "",
+    zona: str = "Ancón",
+    maps_url: str = "",
+    comentario: str = "",
+) -> int:
+    """Busca y enriquece un cliente existente o lo crea automáticamente (deduplicando por doc o nombre)."""
+    nom = (nombre or "").strip()
+    if not nom or nom.lower() in NOMBRES_CLIENTES_VARIOS:
+        return obtener_o_crear_clientes_varios(conn)
+
+    doc_clean = "".join(ch for ch in (doc_num or "").strip() if ch.isdigit())
+    dt = (doc_tipo or "").strip()
+    if not dt:
+        if len(doc_clean) == 11:
+            dt = "6"
+        elif len(doc_clean) == 8:
+            dt = "1"
+        else:
+            dt = "0"
+    elif dt == "6" and len(doc_clean) != 11:
+        dt = "0"
+        doc_clean = ""
+    elif dt == "1" and doc_clean and len(doc_clean) != 8:
+        dt = "0"
+        doc_clean = ""
+
+    tel_clean = (telefono or "").strip()[:40]
+    dir_clean = (direccion or "").strip()[:200]
+    zona_clean = (zona or "Ancón").strip()[:80] or "Ancón"
+    maps_raw = (maps_url or "").strip()[:300]
+    maps_valid = ""
+    if maps_raw:
+        from urllib.parse import urlparse
+        parsed_m = urlparse(maps_raw)
+        if parsed_m.scheme.lower() in ("http", "https") and parsed_m.netloc:
+            maps_valid = maps_raw
+        elif not dir_clean and not maps_raw.lower().startswith(("javascript:", "data:", "vbscript:")):
+            dir_clean = maps_raw[:200]
+
+    existente = None
+    if doc_clean:
+        existente = conn.execute(
+            "SELECT * FROM clientes WHERE doc_num=? AND activo=1 ORDER BY id ASC LIMIT 1",
+            (doc_clean,),
+        ).fetchone()
+    if not existente:
+        existente = conn.execute(
+            "SELECT * FROM clientes WHERE LOWER(TRIM(nombre))=LOWER(?) AND activo=1 ORDER BY id ASC LIMIT 1",
+            (nom,),
+        ).fetchone()
+
+    if existente:
+        sets: List[str] = []
+        params: List[Any] = []
+        if tel_clean and not (existente["telefono"] or "").strip():
+            sets.append("telefono=?")
+            params.append(tel_clean)
+        if dir_clean and not (existente["direccion"] or "").strip():
+            sets.append("direccion=?")
+            params.append(dir_clean)
+        if maps_valid and not (existente["maps_url"] or "").strip():
+            sets.append("maps_url=?")
+            params.append(maps_valid)
+        if doc_clean and not (existente["doc_num"] or "").strip():
+            sets.append("doc_num=?")
+            params.append(doc_clean)
+            sets.append("doc_tipo=?")
+            params.append(dt)
+        if sets:
+            params.append(existente["id"])
+            conn.execute(f"UPDATE clientes SET {', '.join(sets)} WHERE id=?", params)
+        return int(existente["id"])
+
+    return guardar_cliente(conn, {
+        "nombre": nom[:120],
+        "doc_tipo": dt,
+        "doc_num": doc_clean,
+        "telefono": tel_clean,
+        "direccion": dir_clean,
+        "zona": zona_clean,
+        "maps_url": maps_valid,
+        "comentario": (comentario or "").strip()[:240],
+    })
+
+
 def guardar_cliente(conn, data: Dict[str, Any], cliente_id: Optional[int] = None) -> int:
     nombre = (data.get("nombre") or "").strip()
     if not nombre:
@@ -1540,7 +1658,14 @@ def cotizar_venta(conn, v: VentaIn, estricto: bool = True) -> Dict[str, Any]:
             "min_cantidad": min_req, "bajo_minimo_producto": bajo_min_prod,
         })
     descuento = 0.0
-    if v.aplicar_descuento and v.cliente_id and not v.es_cliente_nuevo:
+    modo_cli = (getattr(v, "modo_cliente", "") or "").strip().lower()
+    es_varios_o_nuevo = modo_cli in ("varios", "nuevo") or bool(v.es_cliente_nuevo)
+    cli_row_check = None
+    if v.cliente_id and v.cliente_id > 0 and not es_varios_o_nuevo:
+        cli_row_check = conn.execute("SELECT nombre, zona FROM clientes WHERE id=?", (v.cliente_id,)).fetchone()
+        if cli_row_check and (cli_row_check["nombre"] or "").strip().lower() in NOMBRES_CLIENTES_VARIOS:
+            es_varios_o_nuevo = True
+    if v.aplicar_descuento and v.cliente_id and not es_varios_o_nuevo:
         fid = prediction_engine.estado_fidelizacion(conn, v.cliente_id, v.fecha)
         if not fid["aplica_descuento_fin_mes"]:
             raise BusinessError("El cliente no califica (o ya usó) el descuento de fin de mes.")
@@ -1554,10 +1679,10 @@ def cotizar_venta(conn, v: VentaIn, estricto: bool = True) -> Dict[str, Any]:
     ubl_bonos = _consolidar_bonificaciones_ubl(conn, lineas)
     # Distrito efectivo: explícito o zona del cliente registrado
     distrito_eff = (v.distrito or "").strip()
-    if not distrito_eff and v.cliente_id and not v.es_cliente_nuevo:
-        cli_row = conn.execute("SELECT zona FROM clientes WHERE id=?", (v.cliente_id,)).fetchone()
-        if cli_row and cli_row["zona"]:
-            distrito_eff = cli_row["zona"]
+    if not distrito_eff and cli_row_check and cli_row_check["zona"]:
+        distrito_eff = cli_row_check["zona"]
+    elif not distrito_eff and modo_cli in ("varios", "nuevo"):
+        distrito_eff = "Ancón"
     recs = recomendar_compra_cotizacion(
         conn, lineas, total, distrito=distrito_eff, es_recojo_planta=bool(v.es_recojo_planta)
     )
@@ -1580,6 +1705,32 @@ def crear_venta(conn, v: VentaIn) -> int:
     cfg = get_config(conn)
     prods = productos_map(conn)
     parse_date(v.fecha)
+    modo_cli = (getattr(v, "modo_cliente", "") or "").strip().lower()
+    if modo_cli == "varios" or v.cliente_id == -1:
+        v.cliente_id = obtener_o_crear_clientes_varios(conn)
+        v.es_cliente_nuevo = False
+    elif modo_cli == "nuevo" or v.es_cliente_nuevo:
+        p_nom = (v.prospecto_nombre or "").strip()
+        if not p_nom:
+            raise BusinessError("Ingrese el nombre / razón social del cliente nuevo.")
+        p_doc_num = (v.prospecto_doc_num or "").strip()
+        p_doc_tipo = (v.prospecto_doc_tipo or "1").strip() or "1"
+        if v.tipo_doc == "01":
+            if len(p_doc_num) != 11 or not p_doc_num.isdigit():
+                raise BusinessError("La Factura (01) exige un RUC de 11 dígitos.")
+            p_doc_tipo = "6"
+        v.cliente_id = asegurar_cliente_desde_venta(
+            conn,
+            nombre=p_nom,
+            doc_tipo=p_doc_tipo,
+            doc_num=p_doc_num,
+            telefono=v.prospecto_telefono or "",
+            direccion=v.prospecto_direccion or "",
+            zona=(v.distrito or "Ancón").strip() or "Ancón",
+            maps_url=getattr(v, "prospecto_maps_url", "") or "",
+            comentario="Auto-guardado desde Ventas",
+        )
+        v.es_cliente_nuevo = False
     cli = conn.execute("SELECT * FROM clientes WHERE id=?", (v.cliente_id,)).fetchone()
     if not cli:
         raise BusinessError("Seleccione un cliente válido.")
@@ -3874,6 +4025,220 @@ def _sanitizar_maps_hielo(raw: str) -> str:
     return s
 
 
+def _parse_hora_token(tok: str) -> Optional[str]:
+    """Convierte tokens como '22:00', '22.30', '10pm', '10:30 pm', '6am', '22h' a 'HH:MM'."""
+    t = (tok or "").strip().lower().replace("a.m.", "am").replace("p.m.", "pm").replace("hrs", "h").replace("hr", "h")
+    m = re.fullmatch(r"(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|h)?", t)
+    if not m:
+        return None
+    hh = int(m.group(1))
+    mm = int(m.group(2) or 0)
+    suf = m.group(3) or ""
+    if mm < 0 or mm > 59:
+        return None
+    if suf == "pm":
+        if not (1 <= hh <= 12):
+            return None
+        if hh != 12:
+            hh += 12
+    elif suf == "am":
+        if not (1 <= hh <= 12):
+            return None
+        if hh == 12:
+            hh = 0
+    else:
+        if not (0 <= hh <= 23):
+            return None
+    return f"{hh:02d}:{mm:02d}"
+
+
+def _parse_fecha_corta(iso_s: Optional[str], d_s: Optional[str], m_s: Optional[str], y_s: Optional[str], ref_year: int) -> Optional[str]:
+    try:
+        if iso_s:
+            return date.fromisoformat(iso_s).isoformat()
+        if d_s and m_s:
+            yy = int(y_s) if y_s else ref_year
+            if yy < 100:
+                yy += 2000
+            return date(yy, int(m_s), int(d_s)).isoformat()
+    except ValueError:
+        return None
+    return None
+
+
+def analizar_horario_en_notas_hielo(notas: str, fecha_ref: str) -> Dict[str, str]:
+    """Extrae fechas y horas de inicio/fin desde el texto de Notas/Lote sin modificar la nota original."""
+    vacio = {"fecha_inicio": "", "hora_inicio": "", "fecha_fin": "", "hora_fin": ""}
+    txt = (notas or "").strip()
+    if not txt:
+        return vacio
+    try:
+        f_ref_dt = parse_date(fecha_ref[:10])
+    except BusinessError:
+        f_ref_dt = date.today()
+    f_ref = f_ref_dt.isoformat()
+
+    # 1) Rango con fecha + hora explícitas (ej: "25/12 22:00 - 26/12 06:00" o "2026-12-25 22:00 a 2026-12-26 06:00")
+    t_pat = r"(?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|hrs?|h)?)"
+    d_pat = r"(?:(\d{4}-\d{2}-\d{2})|(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?)"
+    m_full = re.search(
+        rf"{d_pat}\s+({t_pat})\s*(?:-|–|—|al|a|hasta|->|→)\s*{d_pat}\s+({t_pat})",
+        txt,
+        flags=re.IGNORECASE,
+    )
+    if m_full:
+        fi = _parse_fecha_corta(m_full.group(1), m_full.group(2), m_full.group(3), m_full.group(4), f_ref_dt.year)
+        hi = _parse_hora_token(m_full.group(5))
+        ff = _parse_fecha_corta(m_full.group(6), m_full.group(7), m_full.group(8), m_full.group(9), f_ref_dt.year)
+        hf = _parse_hora_token(m_full.group(10))
+        if fi and ff and hi and hf:
+            return {"fecha_inicio": fi, "hora_inicio": hi, "fecha_fin": ff, "hora_fin": hf}
+
+    # 2) Rango solo horas (ej: "22:00 - 06:00", "10:30pm a 5:30am", "22h a 6h", "inicio 21:00 fin 04:30")
+    m_rng = re.search(
+        r"(\d{1,2}(?:[:.]\d{2})\s*(?:am|pm|a\.m\.|p\.m\.)?|\d{1,2}\s*(?:am|pm|a\.m\.|p\.m\.|hrs?|h))\s*"
+        r"(?:-|–|—|al|a|hasta|->|→|fin\s*:?\s*)\s*"
+        r"(\d{1,2}(?:[:.]\d{2})\s*(?:am|pm|a\.m\.|p\.m\.)?|\d{1,2}\s*(?:am|pm|a\.m\.|p\.m\.|hrs?|h))",
+        txt,
+        flags=re.IGNORECASE,
+    )
+    if m_rng:
+        tok1, tok2 = m_rng.group(1), m_rng.group(2)
+        hi = _parse_hora_token(tok1)
+        hf = _parse_hora_token(tok2)
+        if hi and hf:
+            fi = f_ref
+            ff = (f_ref_dt + timedelta(days=1)).isoformat() if hf < hi else fi
+            return {"fecha_inicio": fi, "hora_inicio": hi, "fecha_fin": ff, "hora_fin": hf}
+
+    # 3) Horas sueltas con palabra clave inicio / fin
+    m_ini = re.search(
+        r"(?:inici[oóa]|empez[oó]|desde|arranc[oó]|prende\w*)\s*:?\s*(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|hrs?|h)?)",
+        txt,
+        flags=re.IGNORECASE,
+    )
+    m_fin = re.search(
+        r"(?:fin(?:aliz[oóa])?|termin[oó]|cerr[oó]|apag\w*|hasta)\s*:?\s*(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|hrs?|h)?)",
+        txt,
+        flags=re.IGNORECASE,
+    )
+    hi = _parse_hora_token(m_ini.group(1)) if m_ini else None
+    hf = _parse_hora_token(m_fin.group(1)) if m_fin else None
+    if hi or hf:
+        fi = f_ref if hi else ""
+        ff = ""
+        if hi and hf:
+            ff = (f_ref_dt + timedelta(days=1)).isoformat() if hf < hi else fi
+        elif hf:
+            ff = f_ref
+        return {"fecha_inicio": fi, "hora_inicio": hi or "", "fecha_fin": ff, "hora_fin": hf or ""}
+
+    return vacio
+
+
+def _validar_hora_hhmm(raw: str, etiqueta: str) -> str:
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", s):
+        raise BusinessError(f"Hora de {etiqueta} inválida ('{s}'). Use formato HH:MM.")
+    return s
+
+
+def normalizar_y_validar_horario_hielo(
+    fecha_mov: str,
+    fecha_inicio: str = "",
+    hora_inicio: str = "",
+    fecha_fin: str = "",
+    hora_fin: str = "",
+    notas: str = "",
+) -> Dict[str, str]:
+    fi = (fecha_inicio or "").strip()[:10]
+    ff = (fecha_fin or "").strip()[:10]
+    hi = _validar_hora_hhmm(hora_inicio, "inicio")
+    hf = _validar_hora_hhmm(hora_fin, "fin")
+
+    # Si no ingresó horas manualmente, intentar inferir desde notas sin modificar la nota
+    if not hi and not hf and not fi and not ff and (notas or "").strip():
+        inf = analizar_horario_en_notas_hielo(notas, fecha_mov)
+        fi, hi, ff, hf = inf["fecha_inicio"], inf["hora_inicio"], inf["fecha_fin"], inf["hora_fin"]
+
+    if fi:
+        parse_date(fi)
+    if ff:
+        parse_date(ff)
+
+    if hi and not fi:
+        fi = fecha_mov[:10]
+    if hf and not ff:
+        if hi and fi and hf < hi:
+            ff = (parse_date(fi) + timedelta(days=1)).isoformat()
+        else:
+            ff = fi or fecha_mov[:10]
+    if hi and hf and fi and ff:
+        dt_i = datetime.strptime(f"{fi} {hi}", "%Y-%m-%d %H:%M")
+        dt_f = datetime.strptime(f"{ff} {hf}", "%Y-%m-%d %H:%M")
+        if dt_f < dt_i:
+            raise BusinessError("La fecha y hora de fin no pueden ser anteriores a la fecha y hora de inicio.")
+    return {"fecha_inicio": fi, "hora_inicio": hi, "fecha_fin": ff, "hora_fin": hf}
+
+
+def calcular_metricas_horario_hielo(m: Dict[str, Any]) -> Dict[str, Any]:
+    fi = (m.get("fecha_inicio") or "").strip()[:10]
+    hi = (m.get("hora_inicio") or "").strip()[:5]
+    ff = (m.get("fecha_fin") or "").strip()[:10]
+    hf = (m.get("hora_fin") or "").strip()[:5]
+    duracion_min = 0
+    duracion_texto = ""
+    bolsas_por_hora = 0.0
+    es_madrugada = False
+    if hi:
+        es_madrugada = (hi >= "20:00" or hi < "06:00")
+    if fi and ff and ff > fi:
+        es_madrugada = True
+    if fi and hi and ff and hf:
+        try:
+            dt_i = datetime.strptime(f"{fi} {hi}", "%Y-%m-%d %H:%M")
+            dt_f = datetime.strptime(f"{ff} {hf}", "%Y-%m-%d %H:%M")
+            diff = int((dt_f - dt_i).total_seconds() // 60)
+            if diff > 0:
+                duracion_min = diff
+                duracion_texto = f"{diff // 60}h {diff % 60:02d}m"
+                cant = int(m.get("cantidad") or 0)
+                if cant > 0:
+                    bolsas_por_hora = round(cant / (diff / 60.0), 1)
+        except ValueError:
+            pass
+    return {
+        "tiene_horario": bool(hi or hf),
+        "duracion_min": duracion_min,
+        "duracion_texto": duracion_texto,
+        "es_madrugada": es_madrugada,
+        "bolsas_por_hora": bolsas_por_hora,
+    }
+
+
+def analizar_notas_kardex_hielo(conn) -> Dict[str, int]:
+    """Analiza notas/lote ya registradas en hielo_stock_mov sin horario y llena campos de fecha/hora."""
+    pendientes = rows(conn.execute(
+        "SELECT id, fecha, notas FROM hielo_stock_mov "
+        "WHERE venta_id IS NULL "
+        "AND (hora_inicio IS NULL OR TRIM(hora_inicio)='') "
+        "AND (hora_fin IS NULL OR TRIM(hora_fin)='') "
+        "AND notas IS NOT NULL AND TRIM(notas)!=''"
+    ))
+    actualizados = 0
+    for m in pendientes:
+        inf = analizar_horario_en_notas_hielo(m["notas"], str(m["fecha"] or "")[:10])
+        if inf["hora_inicio"] or inf["hora_fin"]:
+            conn.execute(
+                "UPDATE hielo_stock_mov SET fecha_inicio=?, hora_inicio=?, fecha_fin=?, hora_fin=? WHERE id=?",
+                (inf["fecha_inicio"], inf["hora_inicio"], inf["fecha_fin"], inf["hora_fin"], m["id"]),
+            )
+            actualizados += 1
+    return {"revisados": len(pendientes), "actualizados": actualizados}
+
+
 def _sync_kardex_venta_hielo(
     conn,
     venta_id: int,
@@ -3940,6 +4305,8 @@ def crear_venta_hielo(
     creado_por: str = "",
     dni: str = "",
     ubicacion_maps: str = "",
+    cliente_id: Optional[int] = None,
+    modo_cliente: str = "",
 ) -> int:
     parse_date(fecha)
     prod = (producto or "").strip().upper()
@@ -3976,18 +4343,60 @@ def crear_venta_hielo(
     else:
         estado_pago = "PENDIENTE"
 
-    cli = (cliente_nombre or "").strip() or "Cliente Varios"
+    modo = (modo_cliente or "").strip().lower()
     dni_clean = "".join(ch for ch in (dni or "").strip() if ch.isalnum())[:20]
+    tel_clean = (telefono or "").strip()[:40]
+    dist_clean = (distrito or "Ancón").strip()[:80] or "Ancón"
     maps_clean = _sanitizar_maps_hielo(ubicacion_maps)
+
+    if modo == "varios":
+        cli_id_final = obtener_o_crear_clientes_varios(conn)
+        cli = "Clientes varios"
+    elif modo == "registrado" and cliente_id:
+        cli_row = conn.execute("SELECT * FROM clientes WHERE id=?", (int(cliente_id),)).fetchone()
+        if not cli_row:
+            raise BusinessError("Cliente seleccionado no encontrado.")
+        cli_id_final = int(cli_row["id"])
+        cli = (cli_row["nombre"] or "Clientes varios").strip()[:120]
+        if not dni_clean:
+            dni_clean = (cli_row["doc_num"] or "").strip()[:20]
+        if not tel_clean:
+            tel_clean = (cli_row["telefono"] or "").strip()[:40]
+        if not (distrito or "").strip():
+            dist_clean = (cli_row["zona"] or "Ancón").strip()[:80]
+        if not maps_clean:
+            maps_clean = _sanitizar_maps_hielo(cli_row["maps_url"] or "")
+        # Enriquecer datos nuevos en ficha de cliente si estaban vacíos
+        if cli.lower() not in NOMBRES_CLIENTES_VARIOS:
+            asegurar_cliente_desde_venta(
+                conn, nombre=cli, doc_num=dni_clean, telefono=tel_clean,
+                zona=dist_clean, maps_url=maps_clean,
+            )
+    else:
+        cli = (cliente_nombre or "").strip() or "Clientes varios"
+        if cli.lower() in NOMBRES_CLIENTES_VARIOS:
+            cli_id_final = obtener_o_crear_clientes_varios(conn)
+            cli = "Clientes varios"
+        else:
+            cli_id_final = asegurar_cliente_desde_venta(
+                conn,
+                nombre=cli,
+                doc_num=dni_clean,
+                telefono=tel_clean,
+                zona=dist_clean,
+                maps_url=maps_clean,
+                comentario="Auto-guardado desde Ventas Hielo",
+            )
+
     vid = int(conn.execute(
         "INSERT INTO hielo_ventas("
-        "fecha, cliente_nombre, dni, telefono, distrito, ubicacion_maps, producto, cantidad, bonificacion, "
+        "fecha, cliente_id, cliente_nombre, dni, telefono, distrito, ubicacion_maps, producto, cantidad, bonificacion, "
         "precio_unit, delivery_cobrado, subtotal, total, medio_pago, pagado, estado_pago, "
         "observaciones, creado_por"
-        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
-            fecha[:10], cli[:120], dni_clean, (telefono or "").strip()[:40],
-            (distrito or "Ancón").strip()[:80], maps_clean,
+            fecha[:10], cli_id_final, cli[:120], dni_clean, tel_clean,
+            dist_clean, maps_clean,
             prod, qty, bono_val, r2(p_unit), r2(deliv), subtotal, total,
             medio, pagado_real, estado_pago, (observaciones or "").strip()[:300], creado_por[:64],
         ),
@@ -4014,6 +4423,8 @@ def actualizar_venta_hielo(
     bonificacion: int = 0,
     observaciones: str = "",
     creado_por: str = "",
+    cliente_id: Optional[int] = None,
+    modo_cliente: str = "",
 ) -> Dict[str, Any]:
     prev = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (venta_id,)).fetchone()
     if not prev:
@@ -4050,18 +4461,37 @@ def actualizar_venta_hielo(
     else:
         estado_pago = "PENDIENTE"
 
-    cli = (cliente_nombre or "").strip() or "Cliente Varios"
+    cli = (cliente_nombre or "").strip() or "Clientes varios"
     dni_clean = "".join(ch for ch in (dni or "").strip() if ch.isalnum())[:20]
+    tel_clean = (telefono or "").strip()[:40]
+    dist_clean = (distrito or "Ancón").strip()[:80] or "Ancón"
     maps_clean = _sanitizar_maps_hielo(ubicacion_maps)
+
+    if (modo_cliente or "").strip().lower() == "varios" or cli.lower() in NOMBRES_CLIENTES_VARIOS:
+        cli_id_final = obtener_o_crear_clientes_varios(conn)
+        cli = "Clientes varios"
+    elif (modo_cliente or "").strip().lower() == "registrado" and cliente_id:
+        cli_id_final = int(cliente_id)
+    else:
+        cli_id_final = asegurar_cliente_desde_venta(
+            conn,
+            nombre=cli,
+            doc_num=dni_clean,
+            telefono=tel_clean,
+            zona=dist_clean,
+            maps_url=maps_clean,
+            comentario="Auto-guardado desde Ventas Hielo",
+        )
+
     conn.execute(
         "UPDATE hielo_ventas SET "
-        "fecha=?, cliente_nombre=?, dni=?, telefono=?, distrito=?, ubicacion_maps=?, "
+        "fecha=?, cliente_id=?, cliente_nombre=?, dni=?, telefono=?, distrito=?, ubicacion_maps=?, "
         "producto=?, cantidad=?, bonificacion=?, precio_unit=?, delivery_cobrado=?, "
         "subtotal=?, total=?, medio_pago=?, pagado=?, estado_pago=?, observaciones=? "
         "WHERE id=?",
         (
-            fecha[:10], cli[:120], dni_clean, (telefono or "").strip()[:40],
-            (distrito or "Ancón").strip()[:80], maps_clean,
+            fecha[:10], cli_id_final, cli[:120], dni_clean, tel_clean,
+            dist_clean, maps_clean,
             prod, qty, bono_val, r2(p_unit), r2(deliv),
             subtotal, total, medio, pagado_real, estado_pago,
             (observaciones or "").strip()[:300], venta_id,
@@ -4191,6 +4621,10 @@ def crear_mov_stock_hielo(
     cantidad: int,
     notas: str = "",
     creado_por: str = "",
+    fecha_inicio: str = "",
+    hora_inicio: str = "",
+    fecha_fin: str = "",
+    hora_fin: str = "",
 ) -> int:
     parse_date(fecha)
     prod = (producto or "").strip().upper()
@@ -4202,10 +4636,18 @@ def crear_mov_stock_hielo(
     qty = int(cantidad)
     if qty < 1:
         raise BusinessError("La cantidad debe ser al menos 1 bolsa.")
+    hor = normalizar_y_validar_horario_hielo(
+        fecha[:10], fecha_inicio, hora_inicio, fecha_fin, hora_fin, notas=notas
+    )
     return int(conn.execute(
-        "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, notas, creado_por) "
-        "VALUES (?,?,?,?,NULL,?,?)",
-        (fecha[:10], prod, tp, qty, (notas or "").strip()[:240], creado_por[:64]),
+        "INSERT INTO hielo_stock_mov("
+        "fecha, producto, tipo, cantidad, venta_id, fecha_inicio, hora_inicio, fecha_fin, hora_fin, notas, creado_por"
+        ") VALUES (?,?,?,?,NULL,?,?,?,?,?,?)",
+        (
+            fecha[:10], prod, tp, qty,
+            hor["fecha_inicio"], hor["hora_inicio"], hor["fecha_fin"], hor["hora_fin"],
+            (notas or "").strip()[:240], creado_por[:64],
+        ),
     ).lastrowid)
 
 
@@ -4217,6 +4659,10 @@ def actualizar_mov_stock_hielo(
     tipo: str,
     cantidad: int,
     notas: str = "",
+    fecha_inicio: str = "",
+    hora_inicio: str = "",
+    fecha_fin: str = "",
+    hora_fin: str = "",
 ) -> None:
     row = conn.execute("SELECT * FROM hielo_stock_mov WHERE id=?", (mov_id,)).fetchone()
     if not row:
@@ -4233,9 +4679,18 @@ def actualizar_mov_stock_hielo(
     qty = int(cantidad)
     if qty < 1:
         raise BusinessError("La cantidad debe ser al menos 1 bolsa.")
+    hor = normalizar_y_validar_horario_hielo(
+        fecha[:10], fecha_inicio, hora_inicio, fecha_fin, hora_fin, notas=notas
+    )
     conn.execute(
-        "UPDATE hielo_stock_mov SET fecha=?, producto=?, tipo=?, cantidad=?, notas=? WHERE id=?",
-        (fecha[:10], prod, tp, qty, (notas or "").strip()[:240], mov_id),
+        "UPDATE hielo_stock_mov SET "
+        "fecha=?, producto=?, tipo=?, cantidad=?, fecha_inicio=?, hora_inicio=?, fecha_fin=?, hora_fin=?, notas=? "
+        "WHERE id=?",
+        (
+            fecha[:10], prod, tp, qty,
+            hor["fecha_inicio"], hor["hora_inicio"], hor["fecha_fin"], hor["hora_fin"],
+            (notas or "").strip()[:240], mov_id,
+        ),
     )
 
 
@@ -4320,20 +4775,46 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
         if en_periodo:
             if es_entrada and prod in produccion_periodo:
                 produccion_periodo[prod] += cant
+            m.update(calcular_metricas_horario_hielo(m))
             kardex_calc.append(m)
     kardex_desc = list(reversed(kardex_calc))
     stock_actual = stock_hielo_actual(conn)
 
+    # KPIs de ventas del DÍA actual (independiente del filtro de mes)
+    hoy_iso = date.today().isoformat()
+    ventas_hoy = rows(conn.execute("SELECT * FROM hielo_ventas WHERE fecha=?", (hoy_iso,)))
+    hoy_kpi: Dict[str, Dict[str, Any]] = {}
+    for code in PRODUCTOS_HIELO:
+        sub_h = [v for v in ventas_hoy if v["producto"] == code]
+        bolsas_h = sum(int(v["cantidad"] or 0) for v in sub_h)
+        bono_h = sum(int(v["bonificacion"] or 0) for v in sub_h)
+        ped_h = len(sub_h)
+        monto_h = r2(sum(float(v["total"] or 0) for v in sub_h))
+        hoy_kpi[code] = {
+            "fecha": hoy_iso,
+            "bolsas_hoy": bolsas_h,
+            "bono_hoy": bono_h,
+            "pedidos_hoy": ped_h,
+            "monto_hoy": monto_h,
+            "promedio_bolsas_venta_hoy": round(bolsas_h / ped_h, 1) if ped_h > 0 else 0.0,
+            "promedio_soles_venta_hoy": r2(monto_h / ped_h) if ped_h > 0 else 0.0,
+        }
+
     por_producto: Dict[str, Dict[str, Any]] = {}
     for code in PRODUCTOS_HIELO:
         sub = [v for v in ventas if v["producto"] == code]
+        ped_p = len(sub)
+        uni_p = sum(int(v["cantidad"] or 0) for v in sub)
+        tot_p = r2(sum(float(v["total"] or 0) for v in sub))
         por_producto[code] = {
-            "pedidos": len(sub),
-            "unidades": sum(int(v["cantidad"] or 0) for v in sub),
+            "pedidos": ped_p,
+            "unidades": uni_p,
             "bonificacion": sum(int(v["bonificacion"] or 0) for v in sub),
-            "total": r2(sum(float(v["total"] or 0) for v in sub)),
+            "total": tot_p,
             "cobrado": r2(sum(float(v["pagado"] or 0) for v in sub)),
             "producido_periodo": produccion_periodo.get(code, 0),
+            "promedio_bolsas_venta": round(uni_p / ped_p, 1) if ped_p > 0 else 0.0,
+            "promedio_soles_venta": r2(tot_p / ped_p) if ped_p > 0 else 0.0,
         }
 
     # Serie últimos 6 meses (incluyendo mes actual o seleccionado)
@@ -4385,6 +4866,7 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
         "utilidad_devengada": utilidad_devengada,
         "margen_caja_pct": margen_caja_pct,
         "saldo_acumulado_caja": saldo_acumulado_caja,
+        "hoy_kpi": hoy_kpi,
         "por_producto": por_producto,
         "stock": stock_actual,
         "kardex": kardex_desc,

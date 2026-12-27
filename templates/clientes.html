@@ -12,10 +12,11 @@
       </select>
       <button type="submit" class="btn btn-outline btn-sm border-slate-300">Buscar</button>
     </form>
-    <div class="flex items-center gap-2">
-      <span id="clientes-count-badge" class="text-xs text-slate-500">{{ clientes|length }} clientes</span>
-      <button type="button" onclick="abrirNuevoCliente()" class="btn btn-primary btn-sm text-white">+ Nuevo Cliente</button>
-    </div>
+  <div class="flex items-center gap-2">
+    <span class="hidden sm:inline-flex pill pill-green">Auto-guardado desde Ventas y Hielo</span>
+    <span id="clientes-count-badge" class="text-xs text-slate-500">{{ clientes|length }} clientes</span>
+    <button type="button" onclick="abrirNuevoCliente()" class="btn btn-primary btn-sm text-white">+ Nuevo Cliente</button>
+  </div>
   </div>
 
   <div class="flex justify-end">
@@ -91,8 +92,39 @@
 
 {% block scripts %}
 <script>
+const CLI_DRAFT_KEY = 'acqua_erp_cliente_draft_v1';
+const CLI_DRAFT_FIELDS = ['cli-nombre','cli-doctipo','cli-docnum','cli-tel','cli-zona','cli-dir','cli-maps','cli-frec','cli-meta','cli-com'];
+
+function guardarBorradorCliente() {
+  if (document.getElementById('cli-id').value) return;
+  const draft = {};
+  CLI_DRAFT_FIELDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) draft[id] = el.value;
+  });
+  try { localStorage.setItem(CLI_DRAFT_KEY, JSON.stringify(draft)); } catch (_e) {}
+}
+
+function restaurarBorradorCliente() {
+  try {
+    const raw = localStorage.getItem(CLI_DRAFT_KEY);
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    if (!draft || typeof draft !== 'object') return;
+    CLI_DRAFT_FIELDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (el && typeof draft[id] === 'string' && draft[id] !== '') el.value = draft[id];
+    });
+  } catch (_e) {}
+}
+
+function limpiarBorradorCliente() {
+  try { localStorage.removeItem(CLI_DRAFT_KEY); } catch (_e) {}
+}
+
 function abrirNuevoCliente() {
   resetClienteForm();
+  restaurarBorradorCliente();
   openModal('modal-cliente');
 }
 function editarCliente(c) {
@@ -117,5 +149,16 @@ function resetClienteForm() {
   ['cli-nombre','cli-docnum','cli-tel','cli-dir','cli-maps','cli-frec','cli-meta','cli-com'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('cli-submit').textContent = 'Guardar Cliente';
 }
+document.addEventListener('DOMContentLoaded', () => {
+  CLI_DRAFT_FIELDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', guardarBorradorCliente);
+      el.addEventListener('change', guardarBorradorCliente);
+    }
+  });
+  const cliForm = document.querySelector('#modal-cliente form');
+  if (cliForm) cliForm.addEventListener('submit', limpiarBorradorCliente);
+});
 </script>
 {% endblock %}

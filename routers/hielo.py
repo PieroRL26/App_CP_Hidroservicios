@@ -23,6 +23,8 @@ from services import (
     actualizar_gasto_hielo,
     actualizar_mov_stock_hielo,
     actualizar_venta_hielo,
+    analizar_notas_kardex_hielo,
+    clientes_listado,
     cobrar_venta_hielo,
     cotizar_hielo_rapido,
     crear_gasto_hielo,
@@ -60,6 +62,7 @@ def hielo_page(request: Request, periodo: str = ""):
             "periodo": per,
             "periodo_actual": date.today().strftime("%Y-%m"),
             "res": res,
+            "clientes": clientes_listado(conn),
             "PRODUCTOS_HIELO": PRODUCTOS_HIELO,
             "CATEGORIAS_GASTO_HIELO": CATEGORIAS_GASTO_HIELO,
             "TIPOS_MOV_HIELO": TIPOS_MOV_HIELO,
@@ -94,7 +97,9 @@ def post_hielo_venta(
     precio_unit: str = Form(...),
     delivery_cobrado: str = Form("0"),
     bonificacion: Optional[str] = Form(None),
-    cliente_nombre: str = Form("Cliente Varios"),
+    cliente_nombre: str = Form("Clientes varios"),
+    cliente_id: Optional[str] = Form(None),
+    modo_cliente: str = Form(""),
     dni: str = Form(""),
     telefono: str = Form(""),
     distrito: str = Form("Ancón"),
@@ -109,10 +114,13 @@ def post_hielo_venta(
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
             bono_val = int(bonificacion) if bonificacion not in (None, "") else None
+            cid_val = int(cliente_id) if (cliente_id and str(cliente_id).strip().isdigit()) else None
             vid = crear_venta_hielo(
                 conn,
                 fecha=fecha,
                 cliente_nombre=cliente_nombre,
+                cliente_id=cid_val,
+                modo_cliente=modo_cliente,
                 dni=dni,
                 telefono=telefono,
                 distrito=distrito,
@@ -131,7 +139,7 @@ def post_hielo_venta(
                 conn, user, "hielo", "CREAR_VENTA_HIELO", "hielo_venta", vid,
                 f"Venta hielo #{vid}: {cantidad}x {producto} ({cliente_nombre})",
             )
-        return redir(f"/hielo?periodo={per}", msg="Venta de hielo registrada y descontada del Kardex.")
+        return redir(f"/hielo?periodo={per}", msg="Venta de hielo registrada, cliente sincronizado y descontada del Kardex.")
     except (BusinessError, ValueError) as exc:
         return redir(f"/hielo?periodo={per}", err=str(exc))
 
@@ -146,7 +154,9 @@ def post_hielo_venta_editar(
     precio_unit: str = Form(...),
     delivery_cobrado: str = Form("0"),
     bonificacion: str = Form("0"),
-    cliente_nombre: str = Form("Cliente Varios"),
+    cliente_nombre: str = Form("Clientes varios"),
+    cliente_id: Optional[str] = Form(None),
+    modo_cliente: str = Form(""),
     dni: str = Form(""),
     telefono: str = Form(""),
     distrito: str = Form("Ancón"),
@@ -160,11 +170,14 @@ def post_hielo_venta_editar(
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
+            cid_val = int(cliente_id) if (cliente_id and str(cliente_id).strip().isdigit()) else None
             info = actualizar_venta_hielo(
                 conn,
                 venta_id=venta_id,
                 fecha=fecha,
                 cliente_nombre=cliente_nombre,
+                cliente_id=cid_val,
+                modo_cliente=modo_cliente,
                 dni=dni,
                 telefono=telefono,
                 distrito=distrito,
@@ -330,6 +343,10 @@ def post_hielo_stock(
     producto: str = Form(...),
     tipo: str = Form(...),
     cantidad: int = Form(...),
+    fecha_inicio: str = Form(""),
+    hora_inicio: str = Form(""),
+    fecha_fin: str = Form(""),
+    hora_fin: str = Form(""),
     notas: str = Form(""),
     periodo: str = Form(""),
 ):
@@ -343,6 +360,10 @@ def post_hielo_stock(
                 producto=producto,
                 tipo=tipo,
                 cantidad=cantidad,
+                fecha_inicio=fecha_inicio,
+                hora_inicio=hora_inicio,
+                fecha_fin=fecha_fin,
+                hora_fin=hora_fin,
                 notas=notas,
                 creado_por=user.get("usuario", ""),
             )
@@ -355,6 +376,25 @@ def post_hielo_stock(
         return redir(f"/hielo?periodo={per}", err=str(exc))
 
 
+@router.post("/hielo/stock/analizar-notas")
+def post_hielo_stock_analizar_notas(
+    request: Request,
+    periodo: str = Form(""),
+):
+    per = _periodo_valido(periodo)
+    with db_session() as conn:
+        user = require_module(request, conn, "hielo")
+        info = analizar_notas_kardex_hielo(conn)
+        security.log_audit(
+            conn, user, "hielo", "ANALIZAR_NOTAS_HIELO", "hielo_stock", "lote",
+            f"Analizó {info['revisados']} nota(s) del Kardex hielo; {info['actualizados']} horario(s) completados.",
+        )
+    return redir(
+        f"/hielo?periodo={per}",
+        msg=f"Notas analizadas: {info['actualizados']} de {info['revisados']} movimiento(s) recibieron fecha/hora de inicio y fin automáticamente.",
+    )
+
+
 @router.post("/hielo/stock/{mov_id}/editar")
 def post_hielo_stock_editar(
     request: Request,
@@ -363,6 +403,10 @@ def post_hielo_stock_editar(
     producto: str = Form(...),
     tipo: str = Form(...),
     cantidad: int = Form(...),
+    fecha_inicio: str = Form(""),
+    hora_inicio: str = Form(""),
+    fecha_fin: str = Form(""),
+    hora_fin: str = Form(""),
     notas: str = Form(""),
     periodo: str = Form(""),
 ):
@@ -377,6 +421,10 @@ def post_hielo_stock_editar(
                 producto=producto,
                 tipo=tipo,
                 cantidad=cantidad,
+                fecha_inicio=fecha_inicio,
+                hora_inicio=hora_inicio,
+                fecha_fin=fecha_fin,
+                hora_fin=hora_fin,
                 notas=notas,
             )
             security.log_audit(

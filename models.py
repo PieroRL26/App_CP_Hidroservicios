@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "2.15.0"
+APP_VERSION = "2.16.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 ENCARGADOS_CALIDAD = (
@@ -380,3 +380,6 @@ class VentaIn(BaseModel):
     prospecto_direccion: str = ""
     distrito: str = ""
     es_recojo_planta: bool = False
+    # v2.16.0: modo rápido de cliente en Ventas (registrado | varios | nuevo)
+    modo_cliente: str = ""
+    prospecto_maps_url: str = ""

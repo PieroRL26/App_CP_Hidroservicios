@@ -2427,6 +2427,200 @@ def test_v215_calidad_opcional_encargado_y_max_catalogo(seeded_env):
             assert "data-sidebar-group=" in resp.text
 
 
+def test_v216_clientes_auto_hielo_kpis_madrugada_y_modulos(seeded_env):
+    import app as erp_app
+    from services import (
+        analizar_horario_en_notas_hielo,
+        estado_resultados_y_flujo,
+        resumen_hielo,
+    )
+
+    hoy = date.today()
+    ayer = hoy - timedelta(days=1)
+    manana = hoy + timedelta(days=1)
+    per = f"{hoy.year:04d}-{hoy.month:02d}"
+
+    # 1) Parser unitario de notas -> fecha/hora inicio y fin (incluyendo madrugada)
+    p1 = analizar_horario_en_notas_hielo("Tanda madrugada 22:00 a 06:00 freezer 1", hoy.isoformat())
+    assert p1 == {
+        "fecha_inicio": hoy.isoformat(),
+        "hora_inicio": "22:00",
+        "fecha_fin": manana.isoformat(),
+        "hora_fin": "06:00",
+    }
+    p2 = analizar_horario_en_notas_hielo("Turno noche 10:30pm - 5:30am lote B", hoy.isoformat())
+    assert p2["hora_inicio"] == "22:30" and p2["hora_fin"] == "05:30"
+    assert p2["fecha_fin"] == manana.isoformat()
+    p3 = analizar_horario_en_notas_hielo("25/12 23:00 - 26/12 05:00", "2026-12-26")
+    assert p3 == {
+        "fecha_inicio": "2026-12-25",
+        "hora_inicio": "23:00",
+        "fecha_fin": "2026-12-26",
+        "hora_fin": "05:00",
+    }
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+            base_v = conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM ventas").fetchone()
+            base_c = conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM compras").fetchone()
+            base_fin = estado_resultados_y_flujo(conn, hoy.year)
+            # Asegurar 'Clientes varios' existe por migración
+            cv = conn.execute("SELECT id, nombre FROM clientes WHERE LOWER(TRIM(nombre))='clientes varios'").fetchone()
+            assert cv is not None
+
+        # 2) Venta ERP en modo 'varios' y en modo 'nuevo' (auto-guardado + deduplicación)
+        r_cv = client.post("/api/ventas", json={
+            "fecha": hoy.isoformat(),
+            "tipo_doc": "03",
+            "modo_cliente": "varios",
+            "medio_pago": "EFECTIVO",
+            "items": [{"producto": "ICE15KG", "cantidad": 2}],
+        })
+        assert r_cv.status_code == 200, r_cv.text
+
+        r_cn = client.post("/api/ventas", json={
+            "fecha": hoy.isoformat(),
+            "tipo_doc": "03",
+            "modo_cliente": "nuevo",
+            "es_cliente_nuevo": True,
+            "prospecto_nombre": "Bodega Auto ERP",
+            "prospecto_doc_tipo": "1",
+            "prospecto_doc_num": "44556677",
+            "prospecto_telefono": "981222333",
+            "distrito": "Ancón",
+            "medio_pago": "YAPE_PLIN",
+            "items": [{"producto": "ICE15KG", "cantidad": 4}],
+        })
+        assert r_cn.status_code == 200, r_cn.text
+
+        # Segunda venta mismo cliente nuevo (no debe duplicarse en tabla clientes)
+        r_cn2 = client.post("/api/ventas", json={
+            "fecha": hoy.isoformat(),
+            "tipo_doc": "03",
+            "modo_cliente": "nuevo",
+            "es_cliente_nuevo": True,
+            "prospecto_nombre": "Bodega Auto ERP",
+            "prospecto_doc_tipo": "1",
+            "prospecto_doc_num": "44556677",
+            "medio_pago": "EFECTIVO",
+            "items": [{"producto": "ICE15KG", "cantidad": 1}],
+        })
+        assert r_cn2.status_code == 200, r_cn2.text
+        with database.db_session(seeded_env) as conn:
+            n_dup = conn.execute("SELECT COUNT(*) FROM clientes WHERE doc_num='44556677'").fetchone()[0]
+            assert n_dup == 1
+            base_v_after_erp = conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM ventas").fetchone()
+            assert base_v_after_erp[0] == base_v[0] + 3
+            base_fin_after_erp = estado_resultados_y_flujo(conn, hoy.year)
+
+        # 3) Ventas de Hielo: modo 'varios', 'nuevo' (auto-guardado en clientes) y KPIs del día + promedios
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "10",
+            "precio_unit": "3.00", "delivery_cobrado": "0", "modo_cliente": "varios",
+            "cliente_nombre": "Clientes varios", "distrito": "Ancón", "medio_pago": "EFECTIVO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "20",
+            "precio_unit": "3.00", "delivery_cobrado": "5.00", "modo_cliente": "nuevo",
+            "cliente_nombre": "Licorería Polar", "dni": "77889900", "telefono": "981333444",
+            "distrito": "Miramar", "medio_pago": "YAPE_PLIN", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE3KG", "cantidad": "6",
+            "precio_unit": "6.00", "delivery_cobrado": "0", "modo_cliente": "registrado",
+            "cliente_id": str(cv["id"]), "cliente_nombre": "Clientes varios",
+            "distrito": "Ancón", "medio_pago": "EFECTIVO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE3KG", "cantidad": "12",
+            "precio_unit": "5.40", "delivery_cobrado": "0", "modo_cliente": "nuevo",
+            "cliente_nombre": "Restaurante Brisa Hielo", "distrito": "Santa Rosa",
+            "medio_pago": "EFECTIVO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            # Auto-guardados en clientes sin afectar finanzas empresa
+            assert conn.execute("SELECT COUNT(*) FROM clientes WHERE nombre='Licorería Polar' AND doc_num='77889900'").fetchone()[0] == 1
+            assert conn.execute("SELECT COUNT(*) FROM clientes WHERE nombre='Restaurante Brisa Hielo'").fetchone()[0] == 1
+            assert conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM ventas").fetchone() == base_v_after_erp
+            assert conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM compras").fetchone() == base_c
+            assert estado_resultados_y_flujo(conn, hoy.year) == base_fin_after_erp
+
+            res = resumen_hielo(conn, per)
+            hk15 = res["hoy_kpi"]["ICE15KG"]
+            hk30 = res["hoy_kpi"]["ICE3KG"]
+            assert hk15["bolsas_hoy"] == 30
+            assert hk15["pedidos_hoy"] == 2
+            assert hk15["promedio_bolsas_venta_hoy"] == pytest.approx(15.0)
+            assert hk15["promedio_soles_venta_hoy"] == pytest.approx(47.50)  # (30 + 65)/2
+            assert hk30["bolsas_hoy"] == 18
+            assert hk30["pedidos_hoy"] == 2
+            assert hk30["promedio_bolsas_venta_hoy"] == pytest.approx(9.0)
+            assert hk30["promedio_soles_venta_hoy"] == pytest.approx(50.40)  # (36 + 64.80)/2
+
+        # 4) Kardex Hielo: turno madrugada explícito, validación fin < inicio y análisis de notas previas
+        r_bad = client.post("/hielo/stock", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "tipo": "PRODUCCION", "cantidad": "40",
+            "fecha_inicio": hoy.isoformat(), "hora_inicio": "14:00",
+            "fecha_fin": hoy.isoformat(), "hora_fin": "10:00",
+            "notas": "Inválido", "periodo": per,
+        }, follow_redirects=False)
+        assert r_bad.status_code == 303 and "err=" in r_bad.headers["location"]
+
+        r_mad = client.post("/hielo/stock", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "tipo": "PRODUCCION", "cantidad": "48",
+            "fecha_inicio": ayer.isoformat(), "hora_inicio": "22:00",
+            "fecha_fin": hoy.isoformat(), "hora_fin": "06:00",
+            "notas": "Lote M-01 freezer principal", "periodo": per,
+        }, follow_redirects=False)
+        assert r_mad.status_code == 303 and "msg=" in r_mad.headers["location"]
+
+        # Insertar nota histórica sin campos fecha/hora y analizar con botón /hielo/stock/analizar-notas
+        with database.db_session(seeded_env) as conn:
+            mid_hist = conn.execute(
+                "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, notas) VALUES (?,?,?,?,?)",
+                (hoy.isoformat(), "ICE3KG", "PRODUCCION", 24, "Lote nocturno 23:00 - 05:00 freezer 2"),
+            ).lastrowid
+        r_ana = client.post("/hielo/stock/analizar-notas", data={"periodo": per}, follow_redirects=False)
+        assert r_ana.status_code == 303 and "msg=" in r_ana.headers["location"]
+
+        with database.db_session(seeded_env) as conn:
+            row_h = conn.execute("SELECT * FROM hielo_stock_mov WHERE id=?", (mid_hist,)).fetchone()
+            assert row_h["hora_inicio"] == "23:00"
+            assert row_h["hora_fin"] == "05:00"
+            assert row_h["fecha_fin"] == manana.isoformat()
+            assert row_h["notas"] == "Lote nocturno 23:00 - 05:00 freezer 2"
+
+            res_k = resumen_hielo(conn, per)
+            mad_row = next(x for x in res_k["kardex"] if x["notas"] == "Lote M-01 freezer principal")
+            assert mad_row["es_madrugada"] is True
+            assert mad_row["duracion_texto"] == "8h 00m"
+            assert mad_row["bolsas_por_hora"] == pytest.approx(6.0)
+
+        # 5) Smoke test de las 22 rutas GET + verificación HTML (sin filtrarTabla roto)
+        import re as _re
+        for ruta in (
+            "/", "/hielo", "/hielo?periodo=TODOS", "/ventas", "/cotizaciones", "/comprobantes",
+            "/productos", "/clientes", "/radar-reposicion", "/logistica", "/crm-whatsapp",
+            "/produccion", "/inventario", "/calidad", "/activos", "/compras",
+            "/flujo-caja", "/rentabilidad", "/finanzas", "/tributario",
+            "/configuracion", "/backups", "/health",
+        ):
+            resp = client.get(ruta)
+            assert resp.status_code == 200, f"Falló {ruta}: {resp.status_code}"
+            assert not _re.search(r"filtrarTabla\([^)]*this\.value", resp.text), f"filtrarTabla roto en {ruta}"
+        r_hielo_html = client.get(f"/hielo?periodo={per}")
+        assert "Ventas del Día · Hielo 1.5 kg" in r_hielo_html.text
+        assert "Ventas del Día · Hielo 3 kg" in r_hielo_html.text
+        assert "Promedio por venta (hoy)" in r_hielo_html.text
+        assert "Analizar notas" in r_hielo_html.text
+        assert "filtrarTabla('tbl-hielo-kardex', this.value)" not in r_hielo_html.text
+        assert "filtrarTabla('tbl-hielo-ventas', this.value)" not in r_hielo_html.text
+        assert "filtrarTabla('tbl-hielo-gastos', this.value)" not in r_hielo_html.text
+
+
+
 
 
 
