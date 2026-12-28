@@ -16,18 +16,18 @@
     <div class="w-9 h-9 rounded-xl bg-cyan-600/10 border border-cyan-200 flex items-center justify-center text-lg shrink-0">🧊</div>
     <div>
       <div class="flex items-center gap-2 flex-wrap">
-        <span class="font-bold text-sm text-slate-900">Caja y Kardex Independiente de Hielo (1.5 kg y 3 kg)</span>
-        <span class="pill pill-sky">Aislado de Finanzas Empresa</span>
+        <span class="font-bold text-sm text-slate-900">Caja y Kardex Independiente de Hielo y Otros Productos</span>
+        <span class="pill pill-sky">Paralelo · Sin Finanzas</span>
       </div>
       <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">
-        Ingresos, gastos y stock listo para vender se calculan en un flujo propio y <strong>NO ingresan</strong> a las ventas, compras, inventario ni tributos (SUNAT) de {{ cfg.razon_social }}.
+        Gestiona hielo (1.5 kg, 3 kg) y otros productos habilitados (filtros, insumos, accesorios) en un flujo propio que <strong>NO ingresa</strong> a las ventas, compras, inventario ni tributos (SUNAT) de {{ cfg.razon_social }}.
       </p>
     </div>
   </div>
 
   <!-- Selector de periodo + Botones de registro rápido (modales) -->
   <div class="flex flex-wrap items-center gap-2 shrink-0 no-print">
-    <form method="get" action="/hielo" class="flex items-center gap-1.5">
+    <form method="get" action="/gestion-paralela" class="flex items-center gap-1.5">
       <input
         type="month"
         name="periodo"
@@ -40,9 +40,10 @@
       <a href="/hielo?periodo={{ periodo_actual }}" class="btn btn-xs btn-outline border-slate-300 text-slate-700">Mes actual</a>
       {% endif %}
     </form>
-    <button type="button" onclick="openModal('modal-nueva-venta-hielo'); cotizarHielo();" class="btn btn-xs btn-primary text-white">+ Venta Hielo</button>
+    <button type="button" onclick="openModal('modal-habilitar-paralelo')" class="btn btn-xs btn-outline border-cyan-500 text-cyan-800 bg-white">+ Habilitar prod.</button>
+    <button type="button" onclick="openModal('modal-nueva-venta-hielo'); cotizarHielo();" class="btn btn-xs btn-primary text-white">+ Venta</button>
     <button type="button" onclick="openModal('modal-nuevo-gasto-hielo')" class="btn btn-xs bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">+ Gasto</button>
-    <button type="button" onclick="openModal('modal-nuevo-stock-hielo')" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Stock / Prod.</button>
+    <button type="button" onclick="abrirNuevoStockHielo()" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Stock / Prod.</button>
     <button type="button" onclick="window.print()" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🖨️</button>
   </div>
 </div>
@@ -212,6 +213,39 @@
   </div>
 </div>
 
+<!-- Otros productos habilitados en Caja Paralela (sin Finanzas) -->
+{% set otros_par = [] %}
+{% for pp in productos_paralelos %}
+  {% if pp.codigo not in ('ICE15KG', 'ICE3KG') %}
+    {% set _ = otros_par.append(pp) %}
+  {% endif %}
+{% endfor %}
+{% if otros_par %}
+<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+  {% for pp in otros_par %}
+  {% set pstat = res.por_producto.get(pp.codigo, {}) %}
+  {% set pstk = res.stock.get(pp.codigo, {}) %}
+  <div class="card bg-white border border-slate-200 shadow-2xs">
+    <div class="card-body p-3.5 flex-row items-center justify-between gap-3">
+      <div class="min-w-0 space-y-1">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="cat-chip cat-{{ pp.categoria }}">{{ pp.categoria_icono }} {{ pp.sku }}</span>
+          <span class="pill {{ 'pill-green' if (pstk.stock_actual or 0) > 0 else 'pill-amber' }}">Stock: {{ pstk.stock_actual or 0 }}</span>
+        </div>
+        <div class="font-bold text-xs text-slate-900 truncate">{{ pp.nombre }}</div>
+        <div class="text-[11px] text-slate-500">{{ pstat.pedidos or 0 }} ped. · {{ pstat.unidades or 0 }} vend. · S/ {{ '%.2f'|format(pstat.total or 0) }}</div>
+      </div>
+      <form method="post" action="/hielo/productos/{{ pp.codigo }}/deshabilitar" class="shrink-0 no-print" onsubmit="return confirm('¿Retirar {{ pp.nombre }} de Caja Paralela?')">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="periodo" value="{{ periodo }}" />
+        <button type="submit" class="btn btn-xs btn-ghost text-slate-400 hover:text-red-600" title="Retirar de Caja Paralela">✕</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
 <!-- Kardex / Almacenamiento Simple Independiente -->
 <div class="card bg-white border border-cyan-200/80 shadow-2xs">
   <div class="card-body p-5 space-y-4">
@@ -254,7 +288,7 @@
           {% for m in res.kardex %}
           <tr>
             <td class="whitespace-nowrap tabular-nums text-slate-600">{{ m.fecha }}</td>
-            <td><span class="pill {{ 'pill-sky' if m.producto == 'ICE15KG' else 'pill-purple' }}">{{ '1.5 kg' if m.producto == 'ICE15KG' else '3 kg' }}</span></td>
+            <td><span class="pill {{ 'pill-sky' if m.producto == 'ICE15KG' else ('pill-purple' if m.producto == 'ICE3KG' else 'pill-slate') }}">{{ '1.5 kg' if m.producto == 'ICE15KG' else ('3 kg' if m.producto == 'ICE3KG' else (PRODUCTOS[m.producto].sku if m.producto in PRODUCTOS else m.producto)) }}</span></td>
             <td>
               <span class="pill {{ 'pill-green' if m.signo > 0 else 'pill-amber' }}">{{ LABELS_MOV.get(m.tipo, m.tipo) }}</span>
             </td>
@@ -393,7 +427,7 @@
               </div>
             </td>
             <td>
-              <span class="pill {{ 'pill-sky' if v.producto == 'ICE15KG' else 'pill-purple' }}">{{ '1.5 kg' if v.producto == 'ICE15KG' else '3 kg' }}</span>
+              <span class="pill {{ 'pill-sky' if v.producto == 'ICE15KG' else ('pill-purple' if v.producto == 'ICE3KG' else 'pill-slate') }}">{{ '1.5 kg' if v.producto == 'ICE15KG' else ('3 kg' if v.producto == 'ICE3KG' else (PRODUCTOS[v.producto].sku if v.producto in PRODUCTOS else v.producto)) }}</span>
               {% if v.bonificacion > 0 %}<span class="text-[10px] font-bold text-emerald-700 ml-1">+{{ v.bonificacion }} gratis</span>{% endif %}
             </td>
             <td class="text-right tabular-nums font-semibold">{{ v.cantidad }}</td>
@@ -508,8 +542,9 @@
         <div class="col-span-2">
           <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Presentación</label>
           <select id="hv-producto" name="producto" onchange="cotizarHielo()" class="select select-bordered select-sm w-full bg-white">
-            <option value="ICE15KG">❄️ Hielo bolsa 1.5 kg (ICE15KG)</option>
-            <option value="ICE3KG">🧊 Hielo bolsa 3 kg (ICE3KG)</option>
+            {% for pp in productos_paralelos %}
+            <option value="{{ pp.codigo }}">{{ pp.categoria_icono }} {{ pp.nombre }} ({{ pp.sku or pp.codigo }})</option>
+            {% endfor %}
           </select>
         </div>
       </div>
@@ -625,7 +660,11 @@
         <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Fecha registro</label><input type="date" id="ns-fecha" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
         <div>
           <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Presentación</label>
-          <select name="producto" class="select select-bordered select-sm w-full bg-white"><option value="ICE15KG">Hielo 1.5 kg</option><option value="ICE3KG">Hielo 3 kg</option></select>
+          <select name="producto" class="select select-bordered select-sm w-full bg-white">
+            {% for pp in productos_paralelos %}
+            <option value="{{ pp.codigo }}">{{ pp.categoria_icono }} {{ pp.nombre }} ({{ pp.sku or pp.codigo }})</option>
+            {% endfor %}
+          </select>
         </div>
       </div>
       <div class="grid grid-cols-2 gap-2.5">
@@ -705,8 +744,9 @@
         <div class="col-span-2">
           <label class="label py-0.5 font-semibold text-slate-600">Presentación</label>
           <select id="ev-producto" name="producto" class="select select-bordered select-sm w-full bg-white">
-            <option value="ICE15KG">❄️ Hielo bolsa 1.5 kg (ICE15KG)</option>
-            <option value="ICE3KG">🧊 Hielo bolsa 3 kg (ICE3KG)</option>
+            {% for pp in productos_paralelos %}
+            <option value="{{ pp.codigo }}">{{ pp.categoria_icono }} {{ pp.nombre }} ({{ pp.sku or pp.codigo }})</option>
+            {% endfor %}
           </select>
         </div>
       </div>
@@ -800,8 +840,9 @@
         <div>
           <label class="label py-0.5 font-semibold text-slate-600">Presentación</label>
           <select id="es-producto" name="producto" class="select select-bordered select-sm w-full bg-white">
-            <option value="ICE15KG">Hielo 1.5 kg</option>
-            <option value="ICE3KG">Hielo 3 kg</option>
+            {% for pp in productos_paralelos %}
+            <option value="{{ pp.codigo }}">{{ pp.categoria_icono }} {{ pp.nombre }} ({{ pp.sku or pp.codigo }})</option>
+            {% endfor %}
           </select>
         </div>
       </div>
@@ -839,6 +880,40 @@
         <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Cambios</button>
       </div>
     </form>
+  </div>
+</dialog>
+
+<!-- Modal Habilitar Otro Producto en Caja Paralela -->
+<dialog id="modal-habilitar-paralelo" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h3 class="font-bold text-sm text-slate-900">➕ Habilitar Producto en Caja Paralela</h3>
+      <button type="button" onclick="closeModal('modal-habilitar-paralelo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    {% if productos_habilitables %}
+    <form method="post" action="/hielo/productos/habilitar" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <p class="text-slate-600">Elige un producto del catálogo (ej. filtros, insumos de tratamiento, accesorios) para venderlo y controlar su Kardex aquí, <strong>aislado de Finanzas de la empresa</strong>.</p>
+      <select name="codigo" class="select select-bordered select-sm w-full bg-white" required>
+        {% for ph in productos_habilitables %}
+        <option value="{{ ph.codigo }}">{{ ph.categoria_icono }} {{ ph.sku }} · {{ ph.nombre }}</option>
+        {% endfor %}
+      </select>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-habilitar-paralelo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Habilitar</button>
+      </div>
+    </form>
+    {% else %}
+    <div class="space-y-3 text-xs text-slate-600">
+      <p>No hay más productos disponibles para habilitar. Crea primero un producto (filtro, insumo, accesorio) en <a href="/productos" class="text-sky-700 font-semibold underline">Catálogo, SKU y Stock</a>.</p>
+      <div class="modal-action">
+        <a href="/productos" class="btn btn-primary btn-sm text-white">Ir a Productos</a>
+        <button type="button" onclick="closeModal('modal-habilitar-paralelo')" class="btn btn-ghost btn-sm">Cerrar</button>
+      </div>
+    </div>
+    {% endif %}
   </div>
 </dialog>
 

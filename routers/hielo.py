@@ -24,6 +24,7 @@ from services import (
     actualizar_mov_stock_hielo,
     actualizar_venta_hielo,
     analizar_notas_kardex_hielo,
+    cambiar_modulo_paralelo,
     clientes_listado,
     cobrar_venta_hielo,
     cotizar_hielo_rapido,
@@ -52,17 +53,20 @@ def _periodo_valido(raw: Optional[str]) -> str:
 
 
 @router.get("/hielo", response_class=HTMLResponse)
+@router.get("/gestion-paralela", response_class=HTMLResponse)
 def hielo_page(request: Request, periodo: str = ""):
     per = _periodo_valido(periodo)
     with db_session() as conn:
         user = require_module(request, conn, "hielo")
         res = resumen_hielo(conn, per)
-        ctx = base_ctx(request, "hielo", "Negocio Hielo (Caja Independiente)", conn, user)
+        ctx = base_ctx(request, "hielo", "Gestión Paralela · Hielo y Otros (Sin Finanzas)", conn, user)
         ctx.update({
             "periodo": per,
             "periodo_actual": date.today().strftime("%Y-%m"),
             "res": res,
             "clientes": clientes_listado(conn),
+            "productos_paralelos": res.get("productos_paralelos", []),
+            "productos_habilitables": res.get("productos_habilitables", []),
             "PRODUCTOS_HIELO": PRODUCTOS_HIELO,
             "CATEGORIAS_GASTO_HIELO": CATEGORIAS_GASTO_HIELO,
             "TIPOS_MOV_HIELO": TIPOS_MOV_HIELO,
@@ -71,6 +75,36 @@ def hielo_page(request: Request, periodo: str = ""):
             "MEDIOS_PAGO_VENTA": MEDIOS_PAGO_VENTA,
         })
         return templates.TemplateResponse(request, "hielo.html", ctx)
+
+
+@router.post("/hielo/productos/habilitar")
+def post_hielo_habilitar_producto(request: Request, codigo: str = Form(...), periodo: str = Form("")):
+    per = _periodo_valido(periodo)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            cod = (codigo or "").strip().upper()
+            cambiar_modulo_paralelo(conn, cod, True)
+            security.log_audit(conn, user, "hielo", "HABILITAR_PRODUCTO_PARALELO", "producto", cod,
+                               f"Habilitó {cod} en Gestión Paralela (sin Finanzas)")
+        return redir(f"/hielo?periodo={per}", msg=f"Producto {cod} habilitado en Gestión Paralela (aislado de Finanzas).")
+    except BusinessError as exc:
+        return redir(f"/hielo?periodo={per}", err=str(exc))
+
+
+@router.post("/hielo/productos/{codigo}/deshabilitar")
+def post_hielo_deshabilitar_producto(request: Request, codigo: str, periodo: str = Form("")):
+    per = _periodo_valido(periodo)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            cod = (codigo or "").strip().upper()
+            cambiar_modulo_paralelo(conn, cod, False)
+            security.log_audit(conn, user, "hielo", "DESHABILITAR_PRODUCTO_PARALELO", "producto", cod,
+                               f"Retiró {cod} de Gestión Paralela")
+        return redir(f"/hielo?periodo={per}", msg=f"Producto {cod} retirado de Gestión Paralela.")
+    except BusinessError as exc:
+        return redir(f"/hielo?periodo={per}", err=str(exc))
 
 
 @router.get("/api/hielo/cotizar")

@@ -16,9 +16,10 @@ from fastapi.templating import Jinja2Templates
 
 import security
 from database import get_config
-from models import APP_VERSION, TURNOS, ZONAS
+from models import APP_VERSION, CATEGORIAS_PRODUCTO, CATEGORIAS_PRODUCTO_MAP, TURNOS, UNIDADES_PRODUCTO, ZONAS
 from services import (
     alertas_sistema,
+    estado_sync_web,
     minimos_por_producto,
     obtener_catalogo,
     productos_map,
@@ -217,6 +218,10 @@ def base_ctx(request: Request, nav: str, title: str, conn, user: Optional[Dict[s
         "err": request.query_params.get("err", ""),
         "PRODUCTOS": productos_map(conn),
         "PRODUCTOS_ACTIVOS": productos_map(conn, solo_activos=True),
+        "CATEGORIAS_PRODUCTO": CATEGORIAS_PRODUCTO,
+        "CATEGORIAS_PRODUCTO_MAP": CATEGORIAS_PRODUCTO_MAP,
+        "UNIDADES_PRODUCTO": UNIDADES_PRODUCTO,
+        "web_sync": estado_sync_web(conn),
         "ZONAS": zonas_cat,
         "ZONAS_ENTREGA": zonas_ent,
         "MINIMOS_PRODUCTO": minimos_por_producto(conn),

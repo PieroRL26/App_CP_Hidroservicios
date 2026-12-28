@@ -1,13 +1,39 @@
 /* styles.css - Executive Corporate SaaS UI + Pills Sin Recortes + Impresión */
 :root {
-  --p: 0.588 0.158 241.966;
-  --s: 0.511 0.096 186.391;
+    /* Paleta corporativa Water-Tech Industrial SaaS v3.0 */
+    --p: 0.588 0.158 241.966;
+    --s: 0.511 0.096 186.391;
+    --brand-navy: #0B172A;
+    --brand-sky: #0284C7;
+    --brand-teal: #0F766E;
+    --brand-surface: #F3F6FB;
 }
 
 body {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   color: #1e293b;
+  background-color: var(--brand-surface);
 }
+
+/* Badges de categoría multi-línea */
+.cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.cat-AGUA { background: #e0f2fe; color: #0369a1; border-color: #bae6fd; }
+.cat-HIELO { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
+.cat-FILTROS { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+.cat-INSUMOS_TRATAMIENTO { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.cat-EQUIPOS { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+.cat-ACCESORIOS { background: #f8fafc; color: #334155; border-color: #cbd5e1; }
+.cat-OTROS { background: #fefce8; color: #a16207; border-color: #fef08a; }
 
 /* Cards elevadas con estética ejecutiva */
 .card {

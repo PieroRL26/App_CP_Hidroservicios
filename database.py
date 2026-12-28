@@ -50,14 +50,36 @@ CREATE TABLE IF NOT EXISTS tarifas (
 
 CREATE TABLE IF NOT EXISTS productos (
     codigo TEXT PRIMARY KEY,
+    sku TEXT DEFAULT '',
     nombre TEXT NOT NULL,
+    categoria TEXT DEFAULT 'AGUA',
+    unidad TEXT DEFAULT 'und',
+    descripcion_corta TEXT DEFAULT '',
     litros REAL DEFAULT 0,
     producible INTEGER DEFAULT 0,
     cuenta_bidones INTEGER DEFAULT 0,
     requiere_lote INTEGER DEFAULT 0,
     activo INTEGER DEFAULT 1,
     disponible_web INTEGER DEFAULT 1,
+    publicar_web INTEGER DEFAULT 0,
+    en_modulo_paralelo INTEGER DEFAULT 0,
+    stock_actual REAL DEFAULT 0,
+    stock_minimo REAL DEFAULT 0,
+    control_stock_web INTEGER DEFAULT 0,
     orden INTEGER DEFAULT 99
+);
+
+CREATE TABLE IF NOT EXISTS producto_stock_mov (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    producto_codigo TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    cantidad REAL NOT NULL,
+    saldo_resultante REAL NOT NULL DEFAULT 0,
+    referencia TEXT DEFAULT '',
+    notas TEXT DEFAULT '',
+    creado_por TEXT DEFAULT '',
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS catalogos_extra (
@@ -595,6 +617,13 @@ CONFIG_DEFAULT: Dict[str, str] = {
     "ruc_fecha_obtencion": "2026-09-15",
     "telefono": "981190707",
     "direccion": "Av. Industrial Mz. B Lt. 4, Ancón, Lima",
+    "direccion_web": "",
+    "web_auto_sync": "1",
+    "web_sync_pendiente": "0",
+    "web_sync_motivo": "",
+    "web_sync_ultimo_ok": "",
+    "web_sync_ultimo_estado": "",
+    "web_sync_ultimo_detalle": "",
     "registro_sanitario": "DIGESA P1234526N-NAAQUA",
     "fecha_instalacion": "2026-10-05",
     "fecha_inicio_operaciones": "2026-10-10",
@@ -749,6 +778,29 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("cotizaciones", "estado", "TEXT DEFAULT 'PENDIENTE'")
     add_col("cotizaciones", "venta_id", "INTEGER DEFAULT NULL")
     add_col("productos", "disponible_web", "INTEGER DEFAULT 1")
+    add_col("productos", "sku", "TEXT DEFAULT ''")
+    add_col("productos", "categoria", "TEXT DEFAULT 'AGUA'")
+    add_col("productos", "unidad", "TEXT DEFAULT 'und'")
+    add_col("productos", "descripcion_corta", "TEXT DEFAULT ''")
+    add_col("productos", "publicar_web", "INTEGER DEFAULT 0")
+    add_col("productos", "en_modulo_paralelo", "INTEGER DEFAULT 0")
+    add_col("productos", "stock_actual", "REAL DEFAULT 0")
+    add_col("productos", "stock_minimo", "REAL DEFAULT 0")
+    add_col("productos", "control_stock_web", "INTEGER DEFAULT 0")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS producto_stock_mov (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fecha TEXT NOT NULL,
+            producto_codigo TEXT NOT NULL,
+            tipo TEXT NOT NULL,
+            cantidad REAL NOT NULL,
+            saldo_resultante REAL NOT NULL DEFAULT 0,
+            referencia TEXT DEFAULT '',
+            notas TEXT DEFAULT '',
+            creado_por TEXT DEFAULT '',
+            creado TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
     add_col("hielo_ventas", "dni", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "ubicacion_maps", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "cliente_id", "INTEGER REFERENCES clientes(id) ON DELETE SET NULL")
@@ -772,6 +824,8 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_hielo_ventas_prod_fecha ON hielo_ventas(producto, fecha)",
         "CREATE INDEX IF NOT EXISTS idx_hielo_stock_prod_fecha ON hielo_stock_mov(producto, fecha, id)",
         "CREATE INDEX IF NOT EXISTS idx_clientes_doc_num ON clientes(doc_num)",
+        "CREATE INDEX IF NOT EXISTS idx_productos_sku ON productos(sku)",
+        "CREATE INDEX IF NOT EXISTS idx_prod_stock_mov_cod ON producto_stock_mov(producto_codigo, fecha, id)",
     ):
         conn.execute(idx_sql)
     init_row = conn.execute("SELECT valor FROM config WHERE clave='erp_inicializado'").fetchone()
@@ -835,6 +889,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_v212_stock_distritos_hielo(conn)
         _migrar_v214_empresa_y_hielo(conn)
         _migrar_v216_clientes_y_hielo(conn)
+        _migrar_v30_multilinea_sku_sync(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1102,6 +1157,72 @@ def _migrar_v216_clientes_y_hielo(conn: sqlite3.Connection) -> None:
                     m["id"],
                 ),
             )
+
+
+def _migrar_v30_multilinea_sku_sync(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v3.0: SKU, categorías multi-línea, control de publicación web,
+    caja paralela configurable y direccion_web vacía por defecto."""
+    from models import SKU_DEFAULT_MAP
+
+    flag = conn.execute("SELECT valor FROM config WHERE clave='migracion_v30_multilinea'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+
+    cat_map = {
+        "AGUA10": "AGUA",
+        "BID20C": "AGUA",
+        "BID20R": "AGUA",
+        "ICE15KG": "HIELO",
+        "ICE3KG": "HIELO",
+        "ICE5KG": "HIELO",
+        "ACC": "ACCESORIOS",
+    }
+    uni_map = {
+        "AGUA10": "botella",
+        "BID20C": "bidón",
+        "BID20R": "bidón",
+        "ICE15KG": "bolsa",
+        "ICE3KG": "bolsa",
+        "ICE5KG": "bolsa",
+        "ACC": "und",
+    }
+    pub_web_inicial = {"AGUA10", "BID20C", "BID20R", "ICE15KG", "ICE3KG"}
+    paralelo_inicial = {"ICE15KG", "ICE3KG"}
+
+    prods = conn.execute("SELECT codigo, sku, categoria, unidad, publicar_web, en_modulo_paralelo FROM productos").fetchall()
+    for p in prods:
+        cod = (p["codigo"] or "").strip().upper()
+        cat = (p["categoria"] or "").strip().upper()
+        if not cat or (cod in cat_map and cat == "AGUA" and cat_map[cod] != "AGUA"):
+            cat = cat_map.get(cod, "OTROS")
+        elif cod not in cat_map and not cat:
+            cat = "OTROS"
+        sku = (p["sku"] or "").strip().upper()
+        if not sku:
+            sku = SKU_DEFAULT_MAP.get(cod, f"AQN-OTR-{cod[:8]}")
+        uni = (p["unidad"] or "").strip() or uni_map.get(cod, "und")
+        if cod in uni_map and uni == "und" and uni_map[cod] != "und":
+            uni = uni_map[cod]
+        pub = 1 if cod in pub_web_inicial else int(p["publicar_web"] or 0)
+        par = 1 if cod in paralelo_inicial else int(p["en_modulo_paralelo"] or 0)
+        conn.execute(
+            "UPDATE productos SET sku=?, categoria=?, unidad=?, publicar_web=?, en_modulo_paralelo=? WHERE codigo=?",
+            (sku, cat, uni, pub, par, p["codigo"]),
+        )
+
+    # Asegurar claves de config nuevas (direccion_web VACÍA por defecto para ocultar en la web)
+    conn.execute("INSERT OR IGNORE INTO config(clave, valor) VALUES ('direccion_web', '')")
+    for k, v in (
+        ("web_auto_sync", "1"),
+        ("web_sync_pendiente", "0"),
+        ("web_sync_motivo", ""),
+        ("web_sync_ultimo_ok", ""),
+        ("web_sync_ultimo_estado", ""),
+        ("web_sync_ultimo_detalle", ""),
+    ):
+        conn.execute("INSERT OR IGNORE INTO config(clave, valor) VALUES (?, ?)", (k, v))
+
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v30_multilinea', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

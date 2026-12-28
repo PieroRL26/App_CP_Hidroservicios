@@ -20,13 +20,34 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "2.16.0"
+APP_VERSION = "3.0.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 ENCARGADOS_CALIDAD = (
     "Supervisor Piero Rondan Lopez",
     "Gerente Cristian Del Rio",
 )
+CATEGORIAS_PRODUCTO = (
+    ("AGUA", "Agua Embotellada", "💧"),
+    ("HIELO", "Hielo en Cubos", "🧊"),
+    ("FILTROS", "Filtros y Membranas", "🧩"),
+    ("INSUMOS_TRATAMIENTO", "Insumos Tratamiento de Agua", "🧪"),
+    ("EQUIPOS", "Equipos y Dispensadores", "⚙️"),
+    ("ACCESORIOS", "Accesorios y Repuestos", "🔧"),
+    ("OTROS", "Otros Productos", "📦"),
+)
+CATEGORIAS_PRODUCTO_MAP: Dict[str, Dict[str, str]] = {
+    cod: {"nombre": nom, "icono": ic} for cod, nom, ic in CATEGORIAS_PRODUCTO
+}
+UNIDADES_PRODUCTO = ("und", "bolsa", "bidón", "botella", "kg", "L", "gal", "kit", "caja", "m")
+SKU_DEFAULT_MAP: Dict[str, str] = {
+    "AGUA10": "AQN-AGUA-10L",
+    "BID20C": "AQN-BID-20C",
+    "BID20R": "AQN-BID-20R",
+    "ICE15KG": "AQN-HIE-15K",
+    "ICE3KG": "AQN-HIE-3K",
+    "ACC": "AQN-ACC-001",
+}
 PRODUCTOS_HIELO = ("ICE15KG", "ICE3KG")
 CATEGORIAS_GASTO_HIELO = (
     "Compra de Hielo",

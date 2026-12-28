@@ -131,9 +131,9 @@
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <strong class="text-sky-950">📍 Evaluador de Delivery por Kilómetros (Google Maps)</strong>
-        <span class="block text-[11px] text-slate-600">Origen: AA. HH. 21 de Marzo Mz. C Lt. 20, Ancón</span>
+        <span class="block text-[11px] text-slate-600">Origen: {{ cfg.direccion or 'Ancón, Lima Norte' }}</span>
       </div>
-      <a id="deliv-maps-link" href="https://www.google.com/maps/dir/?api=1&origin=AA.+HH.+21+de+Marzo+Mz.+C+Lt.+20,+Anc%C3%B3n,+Lima,+Per%C3%BA&destination=Anc%C3%B3n,+Lima,+Per%C3%BA&travelmode=driving" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-info text-white">🗺️ Abrir ruta en Google Maps</a>
+      <a id="deliv-maps-link" href="https://www.google.com/maps/dir/?api=1&origin={{ (cfg.direccion or 'Ancón, Lima, Perú')|urlencode }}&destination=Anc%C3%B3n,+Lima,+Per%C3%BA&travelmode=driving" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-info text-white">🗺️ Abrir ruta en Google Maps</a>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-6 gap-2 items-end">
       <div class="sm:col-span-2">
@@ -505,7 +505,7 @@ async function recalcularCot() {
   }
 }
 
-const DELIV_ORIGEN = 'AA. HH. 21 de Marzo Mz. C Lt. 20, Ancón, Lima, Perú';
+const DELIV_ORIGEN = {{ (cfg.direccion or 'Ancón, Lima, Perú')|tojson }};
 function syncDelivDestino() {
   const dirEl = document.getElementById('cot-prosp-dir');
   const distEl = document.getElementById('cot-distrito');

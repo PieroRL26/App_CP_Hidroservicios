@@ -27,7 +27,8 @@ from database import cfg_float, get_config, rows
 from models import (
     BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, ENCARGADOS_CALIDAD, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
     LIMITE_BOLETAS_RUS_UIT, LIMITES_MICRO, LIMITES_VMA, MEDIOS_BANCARIZADOS, MEDIOS_PAGO_VENTA,
-    PARAMETROS_QC, PRODUCTOS, PRODUCTOS_HIELO, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
+    PARAMETROS_QC, PRODUCTOS, PRODUCTOS_HIELO, CATEGORIAS_PRODUCTO, CATEGORIAS_PRODUCTO_MAP, SKU_DEFAULT_MAP,
+    UNIDADES_PRODUCTO, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
     TIPOS_DOC_COMPRA, TIPOS_MOV_HIELO, UMBRAL_BANCARIZACION_PEN, UMBRAL_BANCARIZACION_USD, UMBRAL_BOLETA_DNI,
     UMBRAL_RETENCION_4TA, VENTA_DIRECTA_ITEM, ZONAS, LoteIn, VentaIn, VentaItemIn,
 )
@@ -84,13 +85,84 @@ def horas_entre(hi: str, hf: str) -> float:
 # =============================================================================
 # PRODUCTOS, TARIFARIO CON BONIFICACIONES Y CATÁLOGOS DINÁMICOS
 # =============================================================================
+def generar_sku_sugerido(codigo: str, categoria: str = "OTROS") -> str:
+    cod = "".join(c for c in (codigo or "").upper().strip() if c.isalnum())[:10] or "PROD"
+    if cod in SKU_DEFAULT_MAP:
+        return SKU_DEFAULT_MAP[cod]
+    pref_map = {
+        "AGUA": "AGUA",
+        "HIELO": "HIE",
+        "FILTROS": "FIL",
+        "INSUMOS_TRATAMIENTO": "INS",
+        "EQUIPOS": "EQP",
+        "ACCESORIOS": "ACC",
+        "OTROS": "OTR",
+    }
+    pref = pref_map.get((categoria or "OTROS").upper(), "OTR")
+    return f"AQN-{pref}-{cod[:8]}"
+
+
+def marcar_sync_web_pendiente(conn, motivo: str = "Cambios en ERP") -> None:
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('web_sync_pendiente', '1')")
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('web_sync_motivo', ?)", ((motivo or "")[:180],))
+
+
+def registrar_resultado_sync_web(conn, ok: bool, detalle: str = "", motivo: str = "") -> None:
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if ok:
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('web_sync_pendiente', '0')")
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('web_sync_motivo', '')")
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('web_sync_ultimo_ok', ?)", (ahora,))
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('web_sync_ultimo_estado', 'OK')")
+    else:
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('web_sync_ultimo_estado', 'ERROR')")
+        if motivo:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('web_sync_motivo', ?)", (motivo[:180],))
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('web_sync_ultimo_detalle', ?)", ((detalle or "")[:240],))
+
+
+def estado_sync_web(conn) -> Dict[str, Any]:
+    cfg = get_config(conn)
+    total_activos = conn.execute("SELECT COUNT(*) FROM productos WHERE activo=1").fetchone()[0]
+    publicados = conn.execute("SELECT COUNT(*) FROM productos WHERE activo=1 AND COALESCE(publicar_web,0)=1").fetchone()[0]
+    paralelos = conn.execute("SELECT COUNT(*) FROM productos WHERE activo=1 AND COALESCE(en_modulo_paralelo,0)=1").fetchone()[0]
+    con_auto_stock = conn.execute(
+        "SELECT COUNT(*) FROM productos WHERE activo=1 AND COALESCE(publicar_web,0)=1 AND COALESCE(control_stock_web,0)=1"
+    ).fetchone()[0]
+    return {
+        "auto_sync": cfg.get("web_auto_sync", "1") == "1",
+        "pendiente": cfg.get("web_sync_pendiente", "0") == "1",
+        "motivo": cfg.get("web_sync_motivo", ""),
+        "ultimo_ok": cfg.get("web_sync_ultimo_ok", ""),
+        "ultimo_estado": cfg.get("web_sync_ultimo_estado", ""),
+        "ultimo_detalle": cfg.get("web_sync_ultimo_detalle", ""),
+        "direccion_web": (cfg.get("direccion_web") or "").strip(),
+        "total_productos": int(total_activos or 0),
+        "publicados_web": int(publicados or 0),
+        "en_paralelo": int(paralelos or 0),
+        "con_auto_stock": int(con_auto_stock or 0),
+    }
+
+
 def productos_map(conn, solo_activos: bool = False) -> Dict[str, Dict]:
     res: Dict[str, Dict] = {}
     q = "SELECT * FROM productos" + (" WHERE activo=1" if solo_activos else "") + " ORDER BY orden, codigo"
     for r in conn.execute(q):
-        res[r["codigo"]] = {
-            "codigo": r["codigo"],
+        keys = set(r.keys())
+        cat = ((r["categoria"] if "categoria" in keys else "") or "AGUA").strip().upper()
+        if cat not in CATEGORIAS_PRODUCTO_MAP:
+            cat = "OTROS"
+        cod = r["codigo"]
+        sku = ((r["sku"] if "sku" in keys else "") or "").strip().upper() or generar_sku_sugerido(cod, cat)
+        res[cod] = {
+            "codigo": cod,
+            "sku": sku,
             "nombre": r["nombre"],
+            "categoria": cat,
+            "categoria_nombre": CATEGORIAS_PRODUCTO_MAP[cat]["nombre"],
+            "categoria_icono": CATEGORIAS_PRODUCTO_MAP[cat]["icono"],
+            "unidad": ((r["unidad"] if "unidad" in keys else "") or "und").strip() or "und",
+            "descripcion_corta": ((r["descripcion_corta"] if "descripcion_corta" in keys else "") or "").strip(),
             "litros": float(r["litros"] or 0),
             "producible": bool(r["producible"]),
             "cuenta_bidones": bool(r["cuenta_bidones"]),
@@ -98,12 +170,27 @@ def productos_map(conn, solo_activos: bool = False) -> Dict[str, Dict]:
             "activo": bool(r["activo"]),
             "disponible_web": bool(
                 r["disponible_web"]
-                if "disponible_web" in r.keys() and r["disponible_web"] is not None
+                if "disponible_web" in keys and r["disponible_web"] is not None
                 else 1
             ),
+            "publicar_web": bool(r["publicar_web"]) if "publicar_web" in keys and r["publicar_web"] is not None else False,
+            "en_modulo_paralelo": bool(r["en_modulo_paralelo"]) if "en_modulo_paralelo" in keys and r["en_modulo_paralelo"] is not None else False,
+            "stock_actual": float(r["stock_actual"] or 0) if "stock_actual" in keys and r["stock_actual"] is not None else 0.0,
+            "stock_minimo": float(r["stock_minimo"] or 0) if "stock_minimo" in keys and r["stock_minimo"] is not None else 0.0,
+            "control_stock_web": bool(r["control_stock_web"]) if "control_stock_web" in keys and r["control_stock_web"] is not None else False,
             "orden": int(r["orden"] or 99),
         }
     return res or dict(PRODUCTOS)
+
+
+def productos_paralelos_map(conn) -> Dict[str, Dict]:
+    """Productos activos habilitados en el módulo de Gestión Paralela (sin Finanzas)."""
+    prods = productos_map(conn, solo_activos=True)
+    out = {c: p for c, p in prods.items() if p.get("en_modulo_paralelo")}
+    for base_ice in PRODUCTOS_HIELO:
+        if base_ice in prods and base_ice not in out:
+            out[base_ice] = prods[base_ice]
+    return out
 
 
 def guardar_producto(conn, d: Dict[str, Any]) -> str:
@@ -111,27 +198,68 @@ def guardar_producto(conn, d: Dict[str, Any]) -> str:
     nombre = (d.get("nombre") or "").strip()
     if not cod or not nombre:
         raise BusinessError("El código y nombre del producto son obligatorios.")
+    cat = (d.get("categoria") or "OTROS").strip().upper()
+    if cat not in CATEGORIAS_PRODUCTO_MAP:
+        cat = "OTROS"
+    sku_raw = (d.get("sku") or "").upper().strip()
+    sku = "".join(c for c in sku_raw if c.isalnum() or c in ("-", "_"))[:24] or generar_sku_sugerido(cod, cat)
+    dup_sku = conn.execute("SELECT codigo FROM productos WHERE UPPER(sku)=UPPER(?) AND codigo!=?", (sku, cod)).fetchone()
+    if dup_sku:
+        raise BusinessError(f"El SKU '{sku}' ya está asignado al producto '{dup_sku['codigo']}'.")
+    unidad = (d.get("unidad") or "und").strip()[:20] or "und"
+    desc_corta = (d.get("descripcion_corta") or "").strip()[:160]
     litros = float(d.get("litros") or 0)
     producible = int(bool(d.get("producible")))
     cuenta_bidones = int(bool(d.get("cuenta_bidones")))
     requiere_lote = int(bool(d.get("requiere_lote")))
     orden = int(d.get("orden") or 50)
-    existe = conn.execute("SELECT codigo, disponible_web FROM productos WHERE codigo=?", (cod,)).fetchone()
+    stock_min = max(0.0, float(d.get("stock_minimo") or 0))
+    existe = conn.execute(
+        "SELECT codigo, disponible_web, publicar_web, en_modulo_paralelo, stock_actual, control_stock_web "
+        "FROM productos WHERE codigo=?",
+        (cod,),
+    ).fetchone()
     disp_web = d.get("disponible_web")
+    pub_web = d.get("publicar_web")
+    en_par = d.get("en_modulo_paralelo")
+    ctrl_sw = d.get("control_stock_web")
+    stock_in = d.get("stock_actual")
+
     if existe:
         disp_val = int(bool(disp_web)) if disp_web is not None else int(existe["disponible_web"] if existe["disponible_web"] is not None else 1)
+        pub_val = int(bool(pub_web)) if pub_web is not None else int(existe["publicar_web"] or 0)
+        par_val = int(bool(en_par)) if en_par is not None else int(existe["en_modulo_paralelo"] or 0)
+        ctrl_val = int(bool(ctrl_sw)) if ctrl_sw is not None else int(existe["control_stock_web"] or 0)
+        stock_val = max(0.0, float(stock_in)) if stock_in not in (None, "") else float(existe["stock_actual"] or 0)
+        if ctrl_val == 1 and not par_val and not requiere_lote:
+            disp_val = 1 if stock_val > 0 else 0
         conn.execute(
-            "UPDATE productos SET nombre=?, litros=?, producible=?, cuenta_bidones=?, requiere_lote=?, activo=1, disponible_web=?, orden=? "
-            "WHERE codigo=?",
-            (nombre, litros, producible, cuenta_bidones, requiere_lote, disp_val, orden, cod),
+            "UPDATE productos SET sku=?, nombre=?, categoria=?, unidad=?, descripcion_corta=?, litros=?, "
+            "producible=?, cuenta_bidones=?, requiere_lote=?, activo=1, disponible_web=?, publicar_web=?, "
+            "en_modulo_paralelo=?, stock_actual=?, stock_minimo=?, control_stock_web=?, orden=? WHERE codigo=?",
+            (sku, nombre, cat, unidad, desc_corta, litros, producible, cuenta_bidones, requiere_lote,
+             disp_val, pub_val, par_val, stock_val, stock_min, ctrl_val, orden, cod),
         )
+        if pub_val == 1 or int(existe["publicar_web"] or 0) != pub_val:
+            marcar_sync_web_pendiente(conn, f"Producto {cod} ({sku}) actualizado")
     else:
+        # Los productos nuevos nacen con publicar_web=0 salvo indicación explícita
+        pub_val = int(bool(pub_web)) if pub_web is not None else 0
+        par_val = int(bool(en_par)) if en_par is not None else 0
+        ctrl_val = int(bool(ctrl_sw)) if ctrl_sw is not None else 0
+        stock_val = max(0.0, float(stock_in)) if stock_in not in (None, "") else 0.0
         disp_val = 1 if disp_web is None else int(bool(disp_web))
+        if ctrl_val == 1 and not par_val and not requiere_lote:
+            disp_val = 1 if stock_val > 0 else 0
         conn.execute(
-            "INSERT INTO productos(codigo, nombre, litros, producible, cuenta_bidones, requiere_lote, activo, disponible_web, orden) "
-            "VALUES (?,?,?,?,?,?,1,?,?)",
-            (cod, nombre, litros, producible, cuenta_bidones, requiere_lote, disp_val, orden),
+            "INSERT INTO productos(codigo, sku, nombre, categoria, unidad, descripcion_corta, litros, producible, "
+            "cuenta_bidones, requiere_lote, activo, disponible_web, publicar_web, en_modulo_paralelo, "
+            "stock_actual, stock_minimo, control_stock_web, orden) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)",
+            (cod, sku, nombre, cat, unidad, desc_corta, litros, producible, cuenta_bidones, requiere_lote,
+             disp_val, pub_val, par_val, stock_val, stock_min, ctrl_val, orden),
         )
+        if pub_val == 1:
+            marcar_sync_web_pendiente(conn, f"Nuevo producto {cod} ({sku}) publicado para web")
     return cod
 
 
@@ -142,7 +270,102 @@ def cambiar_disponibilidad_web(conn, codigo: str, disponible: bool) -> bool:
         raise BusinessError(f"Producto no encontrado: {cod}")
     val = 1 if disponible else 0
     conn.execute("UPDATE productos SET disponible_web=? WHERE codigo=?", (val, cod))
+    marcar_sync_web_pendiente(conn, f"Stock web {cod} -> {'EN STOCK' if val else 'SIN STOCK'}")
     return bool(val)
+
+
+def cambiar_publicar_web(conn, codigo: str, publicar: bool) -> bool:
+    cod = (codigo or "").strip().upper()
+    existe = conn.execute("SELECT codigo, nombre FROM productos WHERE codigo=?", (cod,)).fetchone()
+    if not existe:
+        raise BusinessError(f"Producto no encontrado: {cod}")
+    val = 1 if publicar else 0
+    conn.execute("UPDATE productos SET publicar_web=? WHERE codigo=?", (val, cod))
+    marcar_sync_web_pendiente(conn, f"Publicación web {cod} -> {'VISIBLE' if val else 'OCULTO'}")
+    return bool(val)
+
+
+def cambiar_modulo_paralelo(conn, codigo: str, activo: bool) -> bool:
+    cod = (codigo or "").strip().upper()
+    existe = conn.execute("SELECT codigo FROM productos WHERE codigo=?", (cod,)).fetchone()
+    if not existe:
+        raise BusinessError(f"Producto no encontrado: {cod}")
+    if cod in PRODUCTOS_HIELO and not activo:
+        raise BusinessError("Los productos base de hielo (ICE15KG / ICE3KG) permanecen en Gestión Paralela.")
+    val = 1 if activo else 0
+    conn.execute("UPDATE productos SET en_modulo_paralelo=? WHERE codigo=?", (val, cod))
+    return bool(val)
+
+
+def registrar_mov_stock_producto(
+    conn,
+    codigo: str,
+    fecha: str,
+    tipo: str,
+    cantidad: float,
+    referencia: str = "",
+    notas: str = "",
+    creado_por: str = "",
+) -> Dict[str, Any]:
+    parse_date(fecha)
+    cod = (codigo or "").strip().upper()
+    row = conn.execute("SELECT * FROM productos WHERE codigo=?", (cod,)).fetchone()
+    if not row:
+        raise BusinessError(f"Producto no encontrado: {cod}")
+    tp = (tipo or "").strip().upper()
+    if tp not in ("INGRESO", "SALIDA", "MERMA", "AJUSTE_FIJO"):
+        raise BusinessError("Tipo de movimiento inválido (use INGRESO, SALIDA, MERMA o AJUSTE_FIJO).")
+    qty = float(cantidad)
+    if qty < 0 or (tp != "AJUSTE_FIJO" and qty == 0):
+        raise BusinessError("La cantidad debe ser positiva.")
+    actual = float(row["stock_actual"] or 0)
+    if tp == "INGRESO":
+        nuevo = round(actual + qty, 2)
+    elif tp in ("SALIDA", "MERMA"):
+        if qty > actual + 1e-6:
+            raise BusinessError(f"Stock insuficiente de {row['nombre']} (disponible: {actual:g}).")
+        nuevo = round(max(0.0, actual - qty), 2)
+    else:
+        nuevo = round(qty, 2)
+    conn.execute("UPDATE productos SET stock_actual=? WHERE codigo=?", (nuevo, cod))
+    conn.execute(
+        "INSERT INTO producto_stock_mov(fecha, producto_codigo, tipo, cantidad, saldo_resultante, referencia, notas, creado_por) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (fecha[:10], cod, tp, round(qty, 2), nuevo, (referencia or "")[:80], (notas or "")[:240], (creado_por or "")[:64]),
+    )
+    cambio_disp = False
+    disp_nueva = bool(row["disponible_web"] if row["disponible_web"] is not None else 1)
+    if int(row["control_stock_web"] or 0) == 1 and int(row["en_modulo_paralelo"] or 0) == 0:
+        esperada = nuevo > 0
+        if esperada != disp_nueva:
+            conn.execute("UPDATE productos SET disponible_web=? WHERE codigo=?", (1 if esperada else 0, cod))
+            disp_nueva = esperada
+            cambio_disp = True
+            if int(row["publicar_web"] or 0) == 1:
+                marcar_sync_web_pendiente(conn, f"Auto-stock {cod}: {'EN STOCK' if esperada else 'AGOTADO'} ({nuevo:g})")
+    return {"codigo": cod, "stock_actual": nuevo, "disponible_web": disp_nueva, "cambio_disponibilidad_web": cambio_disp}
+
+
+def stock_efectivo_por_producto(conn) -> Dict[str, float]:
+    """Devuelve el stock real efectivo para cada producto según su tipo de gestión."""
+    prods = productos_map(conn, solo_activos=True)
+    par_stock = stock_hielo_actual(conn)
+    lotes_stock: Dict[str, float] = {}
+    for r in conn.execute(
+        "SELECT ll.producto, COALESCE(SUM(ll.cantidad - ll.vendido), 0) AS disp "
+        "FROM lote_lineas ll JOIN lotes l ON l.id=ll.lote_id "
+        "WHERE l.estado='LIBERADO' GROUP BY ll.producto"
+    ):
+        lotes_stock[r["producto"]] = float(r["disp"] or 0)
+    out: Dict[str, float] = {}
+    for cod, p in prods.items():
+        if p.get("en_modulo_paralelo"):
+            out[cod] = float(par_stock.get(cod, {}).get("stock_actual", 0))
+        elif p.get("requiere_lote"):
+            out[cod] = float(lotes_stock.get(cod, 0.0))
+        else:
+            out[cod] = float(p.get("stock_actual", 0.0))
+    return out
 
 
 def eliminar_producto(conn, codigo: str) -> str:
@@ -3169,9 +3392,10 @@ def construir_ubl_json(conn, det: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def exportar_catalogo_web(conn) -> Dict[str, Any]:
-    """Exporta catálogo de productos, precios escalonados y bonos en formato listo para otra web."""
+    """Exporta SOLO productos marcados con publicar_web=1, con SKU, categoría, stock ERP, precios y reglas de envío."""
     cfg = get_config(conn)
     prods = productos_map(conn, solo_activos=True)
+    stock_eff = stock_efectivo_por_producto(conn)
     tars = tarifas(conn)
     tar_por_prod: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for t in tars:
@@ -3197,14 +3421,27 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
 
     productos_out = []
     for cod, p in prods.items():
+        if not p.get("publicar_web"):
+            continue
         tramos = sorted(tar_por_prod.get(cod, []), key=lambda x: x["min_cantidad"])
         precios = [x["precio_unitario"] for x in tramos]
+        s_erp = round(float(stock_eff.get(cod, 0.0)), 2)
+        if p.get("control_stock_web"):
+            disp_final = s_erp > 0
+        else:
+            disp_final = bool(p.get("disponible_web", True))
         productos_out.append({
             "codigo": cod,
+            "sku": p.get("sku") or generar_sku_sugerido(cod, p.get("categoria", "OTROS")),
+            "categoria": p.get("categoria") or "OTROS",
+            "unidad": p.get("unidad") or "und",
+            "descripcion_corta": p.get("descripcion_corta") or "",
             "nombre": p["nombre"],
             "litros": float(p.get("litros") or 0),
             "producible": bool(p.get("producible")),
-            "disponible": bool(p.get("disponible_web", 1) if p.get("disponible_web") is not None else True),
+            "disponible": disp_final,
+            "control_stock_web": bool(p.get("control_stock_web")),
+            "stock_erp": s_erp,
             "min_cantidad": tramos[0]["min_cantidad"] if tramos else 1,
             "max_cantidad": tramos[-1]["max_cantidad"] if tramos else None,
             "precio_base": precios[0] if precios else 0.0,
@@ -3278,7 +3515,7 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
             "nombre_comercial": cfg.get("nombre_comercial", "ACQUA Nova"),
             "razon_social": cfg.get("razon_social", ""),
             "ruc": cfg.get("ruc", ""),
-            "direccion": cfg.get("direccion", ""),
+            "direccion": (cfg.get("direccion_web") or "").strip(),
             "registro_sanitario": cfg.get("registro_sanitario", ""),
             "telefono": tel_digits,
             "whatsapp": wa_num,
@@ -4262,10 +4499,29 @@ def _sync_kardex_venta_hielo(
     )
 
 
+def _sync_disponible_web_paralelo(conn, prod_cod: str) -> None:
+    row = conn.execute(
+        "SELECT publicar_web, control_stock_web, disponible_web FROM productos WHERE codigo=?",
+        (prod_cod,),
+    ).fetchone()
+    if not row or int(row["control_stock_web"] or 0) != 1:
+        return
+    st = stock_hielo_actual(conn).get(prod_cod, {}).get("stock_actual", 0)
+    esperada = 1 if st > 0 else 0
+    if int(row["disponible_web"] if row["disponible_web"] is not None else 1) != esperada:
+        conn.execute("UPDATE productos SET disponible_web=? WHERE codigo=?", (esperada, prod_cod))
+        if int(row["publicar_web"] or 0) == 1:
+            marcar_sync_web_pendiente(
+                conn,
+                f"Auto-stock paralelo {prod_cod}: {'EN STOCK' if esperada else 'AGOTADO'} ({st})",
+            )
+
+
 def cotizar_hielo_rapido(conn, producto: str, cantidad: int) -> Dict[str, Any]:
     prod = (producto or "").strip().upper()
-    if prod not in PRODUCTOS_HIELO:
-        raise BusinessError("Solo se permiten productos de hielo: ICE15KG o ICE3KG.")
+    prods_par = productos_paralelos_map(conn)
+    if prod not in prods_par:
+        raise BusinessError(f"El producto '{prod}' no está habilitado en Gestión Paralela.")
     qty = int(cantidad)
     if qty < 1:
         raise BusinessError("La cantidad debe ser al menos 1.")
@@ -4310,8 +4566,8 @@ def crear_venta_hielo(
 ) -> int:
     parse_date(fecha)
     prod = (producto or "").strip().upper()
-    if prod not in PRODUCTOS_HIELO:
-        raise BusinessError("Solo se permiten productos de hielo (ICE15KG o ICE3KG).")
+    if prod not in productos_paralelos_map(conn):
+        raise BusinessError(f"El producto '{prod}' no está habilitado en Gestión Paralela.")
     qty = int(cantidad)
     if qty < 1:
         raise BusinessError("La cantidad debe ser mayor o igual a 1.")
@@ -4402,6 +4658,7 @@ def crear_venta_hielo(
         ),
     ).lastrowid)
     _sync_kardex_venta_hielo(conn, vid, fecha, prod, qty, bono_val, cli, creado_por)
+    _sync_disponible_web_paralelo(conn, prod)
     return vid
 
 
@@ -4431,8 +4688,8 @@ def actualizar_venta_hielo(
         raise BusinessError("Venta de hielo no encontrada.")
     parse_date(fecha)
     prod = (producto or "").strip().upper()
-    if prod not in PRODUCTOS_HIELO:
-        raise BusinessError("Solo se permiten productos de hielo (ICE15KG o ICE3KG).")
+    if prod not in productos_paralelos_map(conn):
+        raise BusinessError(f"El producto '{prod}' no está habilitado en Gestión Paralela.")
     qty = int(cantidad)
     if qty < 1:
         raise BusinessError("La cantidad debe ser mayor o igual a 1.")
@@ -4498,6 +4755,9 @@ def actualizar_venta_hielo(
         ),
     )
     _sync_kardex_venta_hielo(conn, venta_id, fecha, prod, qty, bono_val, cli, creado_por or prev["creado_por"])
+    _sync_disponible_web_paralelo(conn, prev["producto"])
+    if prod != prev["producto"]:
+        _sync_disponible_web_paralelo(conn, prod)
     return {"venta_id": venta_id, "total": total, "pagado": pagado_real, "estado_pago": estado_pago}
 
 
@@ -4537,10 +4797,13 @@ def cobrar_venta_hielo(
 
 
 def eliminar_venta_hielo(conn, venta_id: int) -> None:
+    prev = conn.execute("SELECT producto FROM hielo_ventas WHERE id=?", (venta_id,)).fetchone()
     conn.execute("DELETE FROM hielo_stock_mov WHERE venta_id=?", (venta_id,))
     cur = conn.execute("DELETE FROM hielo_ventas WHERE id=?", (venta_id,))
     if cur.rowcount == 0:
-        raise BusinessError("Venta de hielo no encontrada.")
+        raise BusinessError("Venta no encontrada.")
+    if prev:
+        _sync_disponible_web_paralelo(conn, prev["producto"])
 
 
 def crear_gasto_hielo(
@@ -4628,8 +4891,8 @@ def crear_mov_stock_hielo(
 ) -> int:
     parse_date(fecha)
     prod = (producto or "").strip().upper()
-    if prod not in PRODUCTOS_HIELO:
-        raise BusinessError("Solo se permiten productos de hielo (ICE15KG o ICE3KG).")
+    if prod not in productos_paralelos_map(conn):
+        raise BusinessError(f"El producto '{prod}' no está habilitado en Gestión Paralela.")
     tp = (tipo or "").strip().upper()
     if tp not in TIPOS_MOV_HIELO:
         raise BusinessError(f"Tipo de movimiento de stock inválido: {tp}")
@@ -4639,7 +4902,7 @@ def crear_mov_stock_hielo(
     hor = normalizar_y_validar_horario_hielo(
         fecha[:10], fecha_inicio, hora_inicio, fecha_fin, hora_fin, notas=notas
     )
-    return int(conn.execute(
+    mid = int(conn.execute(
         "INSERT INTO hielo_stock_mov("
         "fecha, producto, tipo, cantidad, venta_id, fecha_inicio, hora_inicio, fecha_fin, hora_fin, notas, creado_por"
         ") VALUES (?,?,?,?,NULL,?,?,?,?,?,?)",
@@ -4649,6 +4912,8 @@ def crear_mov_stock_hielo(
             (notas or "").strip()[:240], creado_por[:64],
         ),
     ).lastrowid)
+    _sync_disponible_web_paralelo(conn, prod)
+    return mid
 
 
 def actualizar_mov_stock_hielo(
@@ -4671,8 +4936,8 @@ def actualizar_mov_stock_hielo(
         raise BusinessError("Este movimiento proviene de una venta: edítalo desde la tabla de Ventas de Hielo.")
     parse_date(fecha)
     prod = (producto or "").strip().upper()
-    if prod not in PRODUCTOS_HIELO:
-        raise BusinessError("Solo se permiten productos de hielo (ICE15KG o ICE3KG).")
+    if prod not in productos_paralelos_map(conn):
+        raise BusinessError(f"El producto '{prod}' no está habilitado en Gestión Paralela.")
     tp = (tipo or "").strip().upper()
     if tp not in TIPOS_MOV_HIELO:
         raise BusinessError(f"Tipo de movimiento de stock inválido: {tp}")
@@ -4692,29 +4957,37 @@ def actualizar_mov_stock_hielo(
             (notas or "").strip()[:240], mov_id,
         ),
     )
+    _sync_disponible_web_paralelo(conn, row["producto"])
+    if prod != row["producto"]:
+        _sync_disponible_web_paralelo(conn, prod)
 
 
 def eliminar_mov_stock_hielo(conn, mov_id: int) -> None:
-    row = conn.execute("SELECT id, venta_id FROM hielo_stock_mov WHERE id=?", (mov_id,)).fetchone()
+    row = conn.execute("SELECT id, producto, venta_id FROM hielo_stock_mov WHERE id=?", (mov_id,)).fetchone()
     if not row:
-        raise BusinessError("Movimiento de Kardex de hielo no encontrado.")
+        raise BusinessError("Movimiento de Kardex no encontrado.")
     if row["venta_id"] is not None:
-        raise BusinessError("Este movimiento proviene de una venta: elimínalo desde la tabla de Ventas de Hielo.")
+        raise BusinessError("Este movimiento proviene de una venta: elimínalo desde la tabla de Ventas.")
     conn.execute("DELETE FROM hielo_stock_mov WHERE id=?", (mov_id,))
+    _sync_disponible_web_paralelo(conn, row["producto"])
 
 
 def stock_hielo_actual(conn) -> Dict[str, Dict[str, int]]:
-    out = {c: {"entradas": 0, "salidas": 0, "stock_actual": 0} for c in PRODUCTOS_HIELO}
+    par_codes = list(productos_paralelos_map(conn).keys())
+    for c in PRODUCTOS_HIELO:
+        if c not in par_codes:
+            par_codes.append(c)
+    out = {c: {"entradas": 0, "salidas": 0, "stock_actual": 0} for c in par_codes}
     for r in conn.execute("SELECT producto, tipo, SUM(cantidad) AS s FROM hielo_stock_mov GROUP BY producto, tipo"):
         prod = r["producto"]
         if prod not in out:
-            continue
+            out[prod] = {"entradas": 0, "salidas": 0, "stock_actual": 0}
         cant = int(r["s"] or 0)
         if r["tipo"] in HIELO_MOV_ENTRADAS:
             out[prod]["entradas"] += cant
         else:
             out[prod]["salidas"] += cant
-    for c in PRODUCTOS_HIELO:
+    for c in out:
         out[c]["stock_actual"] = out[c]["entradas"] - out[c]["salidas"]
     return out
 
@@ -4757,10 +5030,22 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
     acum_gas = float(conn.execute("SELECT COALESCE(SUM(monto), 0) FROM hielo_gastos").fetchone()[0] or 0)
     saldo_acumulado_caja = r2(acum_cob - acum_gas)
 
+    # Productos habilitados en Gestión Paralela (siempre incluye ICE15KG e ICE3KG)
+    todos_activos = productos_map(conn, solo_activos=True)
+    prods_par = productos_paralelos_map(conn)
+    cods_par = list(prods_par.keys())
+    for c_base in PRODUCTOS_HIELO:
+        if c_base not in cods_par:
+            cods_par.append(c_base)
+    prods_habilitables = [
+        p for c, p in todos_activos.items()
+        if c not in prods_par and not p.get("requiere_lote")
+    ]
+
     # Kardex cronológico con saldo acumulado por producto
     all_movs = rows(conn.execute("SELECT * FROM hielo_stock_mov ORDER BY fecha ASC, id ASC"))
-    saldo_running: Dict[str, int] = {c: 0 for c in PRODUCTOS_HIELO}
-    produccion_periodo: Dict[str, int] = {c: 0 for c in PRODUCTOS_HIELO}
+    saldo_running: Dict[str, int] = {c: 0 for c in cods_par}
+    produccion_periodo: Dict[str, int] = {c: 0 for c in cods_par}
     kardex_calc: List[Dict[str, Any]] = []
     for m in all_movs:
         prod = m["producto"]
@@ -4773,8 +5058,8 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
         m["saldo_resultante"] = saldo_running[prod]
         en_periodo = es_todos or str(m["fecha"])[:7] == periodo
         if en_periodo:
-            if es_entrada and prod in produccion_periodo:
-                produccion_periodo[prod] += cant
+            if es_entrada:
+                produccion_periodo[prod] = produccion_periodo.get(prod, 0) + cant
             m.update(calcular_metricas_horario_hielo(m))
             kardex_calc.append(m)
     kardex_desc = list(reversed(kardex_calc))
@@ -4784,7 +5069,7 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
     hoy_iso = date.today().isoformat()
     ventas_hoy = rows(conn.execute("SELECT * FROM hielo_ventas WHERE fecha=?", (hoy_iso,)))
     hoy_kpi: Dict[str, Dict[str, Any]] = {}
-    for code in PRODUCTOS_HIELO:
+    for code in cods_par:
         sub_h = [v for v in ventas_hoy if v["producto"] == code]
         bolsas_h = sum(int(v["cantidad"] or 0) for v in sub_h)
         bono_h = sum(int(v["bonificacion"] or 0) for v in sub_h)
@@ -4801,7 +5086,7 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
         }
 
     por_producto: Dict[str, Dict[str, Any]] = {}
-    for code in PRODUCTOS_HIELO:
+    for code in cods_par:
         sub = [v for v in ventas if v["producto"] == code]
         ped_p = len(sub)
         uni_p = sum(int(v["cantidad"] or 0) for v in sub)
@@ -4868,6 +5153,8 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
         "saldo_acumulado_caja": saldo_acumulado_caja,
         "hoy_kpi": hoy_kpi,
         "por_producto": por_producto,
+        "productos_paralelos": list(prods_par.values()),
+        "productos_habilitables": prods_habilitables,
         "stock": stock_actual,
         "kardex": kardex_desc,
         "gastos_por_categoria": gastos_cat,

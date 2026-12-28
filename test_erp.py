@@ -1877,7 +1877,7 @@ def test_publicar_web_boton_rbac_y_dispatch(seeded_env, monkeypatch):
         client.cookies.delete(security.SESSION_COOKIE)
         assert client.post("/login", data={"usuario": "admin", "password": "admin123"}, follow_redirects=False).status_code == 303
         r_pub = client.post("/productos/publicar-web", follow_redirects=False)
-        assert r_pub.status_code == 303 and "Tarifario+y+reglas+de+env%C3%ADo+enviados+a+la+Web" in r_pub.headers["location"]
+        assert r_pub.status_code == 303 and "enviados+a+la+Web" in r_pub.headers["location"]
         assert captured == {"repo": "PieroRL26/web-planta-de-agua", "token": "ghp_test_token_123"}
         with database.db_session(seeded_env) as conn:
             ev = conn.execute("SELECT accion FROM audit_log WHERE accion='PUBLICAR_WEB'").fetchone()
@@ -2618,6 +2618,135 @@ def test_v216_clientes_auto_hielo_kpis_madrugada_y_modulos(seeded_env):
         assert "filtrarTabla('tbl-hielo-kardex', this.value)" not in r_hielo_html.text
         assert "filtrarTabla('tbl-hielo-ventas', this.value)" not in r_hielo_html.text
         assert "filtrarTabla('tbl-hielo-gastos', this.value)" not in r_hielo_html.text
+
+
+def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypatch):
+    import app as erp_app
+    from models import APP_VERSION
+    from routers import productos as prod_router
+    from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
+
+    assert APP_VERSION == "3.0.0"
+    hoy = date.today()
+    per = f"{hoy.year:04d}-{hoy.month:02d}"
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+            base_v = conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM ventas").fetchone()
+            base_c = conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM compras").fetchone()
+            base_fin = estado_resultados_y_flujo(conn, hoy.year)
+
+        # 1) Dirección web vacía por defecto en /api/public/catalogo.json + SKUs en los 5 productos web
+        pub0 = client.get("/api/public/catalogo.json").json()
+        assert pub0["empresa"]["direccion"] == ""
+        cods0 = {p["codigo"]: p for p in pub0["productos"]}
+        assert set(cods0.keys()) == {"AGUA10", "BID20C", "BID20R", "ICE15KG", "ICE3KG"}
+        assert cods0["AGUA10"]["sku"] == "AQN-AGUA-10L"
+        assert cods0["ICE15KG"]["sku"] == "AQN-HIE-15K"
+        assert cods0["ICE3KG"]["sku"] == "AQN-HIE-3K"
+        assert "ACC" not in cods0
+
+        # 2) Configurar dirección personalizada para la web desde /configuracion/empresa
+        r_cfg = client.post("/configuracion/empresa", data={
+            "nombre_comercial": "ACQUA NOVA", "razon_social": "C&P HIDROSERVICIOS S.A.C.",
+            "ruc": "20617024960", "telefono": "981190707",
+            "direccion": "Planta Interna Mz Z",
+            "direccion_web": "Av. Nueva Web 123, Ancón",
+            "registro_sanitario": "DIGESA P1234526N-NAAQUA",
+            "capacidad_lph": "300", "vida_util_dias": "180", "uit": "5500",
+            "web_auto_sync_present": "1", "web_auto_sync": "1",
+        }, follow_redirects=False)
+        assert r_cfg.status_code == 303 and "msg=" in r_cfg.headers["location"]
+        pub_dir = client.get("/api/public/catalogo.json").json()
+        assert pub_dir["empresa"]["direccion"] == "Av. Nueva Web 123, Ancón"
+        with database.db_session(seeded_env) as conn:
+            assert estado_sync_web(conn)["pendiente"] is True
+
+        # 3) Crear producto nuevo multi-línea (FILT_SED): nace SOLO ERP (publicar_web=0)
+        r_np = client.post("/productos/guardar", data={
+            "codigo": "FILT_SED", "sku": "", "nombre": "Filtro Sedimentos PP 10\"",
+            "categoria": "FILTROS", "unidad": "und",
+            "descripcion_corta": "Cartucho 5 micras para planta",
+            "litros": "0", "stock_actual": "0", "stock_minimo": "2", "orden": "20",
+            "disponible_web_present": "1", "disponible_web": "1",
+            "publicar_web_present": "1",  # sin check => 0
+            "en_modulo_paralelo_present": "1",  # sin check => 0
+            "control_stock_web_present": "1", "control_stock_web": "1",
+        }, follow_redirects=False)
+        assert r_np.status_code == 303 and "msg=" in r_np.headers["location"]
+
+        pub_sin_filt = client.get("/api/public/catalogo.json").json()
+        assert "FILT_SED" not in {p["codigo"] for p in pub_sin_filt["productos"]}
+
+        # Activar publicación web de FILT_SED -> aparece con SKU autogenerado y agotado (stock=0)
+        monkeypatch.setenv("ERP_GITHUB_DISPATCH_TOKEN", "ghp_test_v30")
+        dispatched = []
+        monkeypatch.setattr(prod_router, "_disparar_sync_web_github", lambda repo, tok: (dispatched.append(repo) or True, "HTTP 204"))
+        assert client.post("/productos/FILT_SED/toggle-publicar-web", follow_redirects=False).status_code == 303
+        pub_f0 = {p["codigo"]: p for p in client.get("/api/public/catalogo.json").json()["productos"]}
+        assert "FILT_SED" in pub_f0
+        assert pub_f0["FILT_SED"]["sku"].startswith("AQN-FIL-")
+        assert pub_f0["FILT_SED"]["categoria"] == "FILTROS"
+        assert pub_f0["FILT_SED"]["disponible"] is False
+        assert pub_f0["FILT_SED"]["stock_erp"] == pytest.approx(0.0)
+
+        # Ingresar +10 stock ERP -> pasa automáticamente a EN STOCK en web
+        assert client.post("/productos/FILT_SED/stock", data={
+            "fecha": hoy.isoformat(), "tipo": "INGRESO", "cantidad": "10", "referencia": "GUIA-001",
+        }, follow_redirects=False).status_code == 303
+        pub_f1 = {p["codigo"]: p for p in client.get("/api/public/catalogo.json").json()["productos"]}
+        assert pub_f1["FILT_SED"]["disponible"] is True
+        assert pub_f1["FILT_SED"]["stock_erp"] == pytest.approx(10.0)
+
+        # Salida -10 stock ERP -> vuelve automáticamente a AGOTADO en web
+        assert client.post("/productos/FILT_SED/stock", data={
+            "fecha": hoy.isoformat(), "tipo": "SALIDA", "cantidad": "10", "referencia": "VENTA-INT",
+        }, follow_redirects=False).status_code == 303
+        pub_f2 = {p["codigo"]: p for p in client.get("/api/public/catalogo.json").json()["productos"]}
+        assert pub_f2["FILT_SED"]["disponible"] is False
+        assert len(dispatched) >= 3
+
+        # 4) Publicación manual limpia estado pendiente y registra ultimo_ok
+        r_pub_m = client.post("/productos/publicar-web", follow_redirects=False)
+        assert r_pub_m.status_code == 303 and "msg=" in r_pub_m.headers["location"]
+        with database.db_session(seeded_env) as conn:
+            st_ok = estado_sync_web(conn)
+            assert st_ok["pendiente"] is False
+            assert st_ok["ultimo_estado"] == "OK"
+            assert st_ok["ultimo_ok"] != ""
+
+        # 5) Habilitar FILT_SED en Gestión Paralela (/gestion-paralela), sin afectar Finanzas Empresa
+        r_hab = client.post("/hielo/productos/habilitar", data={"codigo": "FILT_SED", "periodo": per}, follow_redirects=False)
+        assert r_hab.status_code == 303 and "msg=" in r_hab.headers["location"]
+        assert client.post("/hielo/stock", data={
+            "fecha": hoy.isoformat(), "producto": "FILT_SED", "tipo": "COMPRA_STOCK",
+            "cantidad": "5", "notas": "Lote filtros paralelo", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "FILT_SED", "cantidad": "2",
+            "precio_unit": "35.00", "delivery_cobrado": "0", "modo_cliente": "varios",
+            "cliente_nombre": "Clientes varios", "distrito": "Ancón", "medio_pago": "EFECTIVO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            res_p = resumen_hielo(conn, per)
+            assert res_p["stock"]["FILT_SED"]["stock_actual"] == 3
+            assert res_p["por_producto"]["FILT_SED"]["unidades"] == 2
+            assert res_p["por_producto"]["FILT_SED"]["total"] == pytest.approx(70.0)
+            # Aislamiento financiero 100% intacto
+            assert conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM ventas").fetchone() == base_v
+            assert conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM compras").fetchone() == base_c
+            assert estado_resultados_y_flujo(conn, hoy.year) == base_fin
+
+        # 6) Smoke test vistas clave v3.0
+        for ruta in ("/productos", "/gestion-paralela", "/hielo", "/configuracion", "/cotizaciones", "/"):
+            resp = client.get(ruta)
+            assert resp.status_code == 200, f"Falló {ruta}: {resp.status_code}"
+        assert "AQN-FIL-" in client.get("/productos").text
+        assert "Filtro Sedimentos PP" in client.get("/gestion-paralela").text
+        assert "Dirección Personalizada para la Página Web" in client.get("/configuracion").text
+
 
 
 

@@ -22,7 +22,17 @@
     <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
       <div><label class="block text-slate-500 mb-1">Nombre de Marca Comercial</label><input type="text" name="nombre_comercial" value="{{ cfg.nombre_comercial }}" required class="input input-bordered input-sm w-full bg-white" /></div>
       <div><label class="block text-slate-500 mb-1">Razón Social / Empresa</label><input type="text" name="razon_social" value="{{ cfg.razon_social }}" required class="input input-bordered input-sm w-full bg-white" /></div>
-      <div><label class="block text-slate-500 mb-1">Dirección de Planta</label><input type="text" name="direccion" value="{{ cfg.direccion }}" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="block text-slate-500 mb-1">Dirección de Planta (Uso Interno / Comprobantes)</label><input type="text" id="cfg-dir-planta" name="direccion" value="{{ cfg.direccion }}" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div class="md:col-span-3 rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label class="font-bold text-sky-950">🌐 Dirección Personalizada para la Página Web <span class="font-normal text-slate-600">(si se deja vacía, NO se muestra dirección en la web)</span></label>
+          <div class="flex gap-1.5">
+            <button type="button" onclick="document.getElementById('cfg-dir-web').value = document.getElementById('cfg-dir-planta').value" class="btn btn-xs btn-outline border-sky-300 text-sky-800 bg-white">Copiar de planta</button>
+            <button type="button" onclick="document.getElementById('cfg-dir-web').value = ''" class="btn btn-xs btn-ghost text-slate-600">Vaciar (ocultar)</button>
+          </div>
+        </div>
+        <input type="text" id="cfg-dir-web" name="direccion_web" value="{{ cfg.direccion_web or '' }}" maxlength="220" placeholder="Ej. Ancón, Lima Norte (dejar vacío para no mostrar dirección pública)" class="input input-bordered input-sm w-full bg-white" />
+      </div>
       <div><label class="block text-slate-500 mb-1">RUC (11 dígitos)</label><input type="text" name="ruc" value="{{ cfg.ruc }}" required class="input input-bordered input-sm w-full bg-white font-mono" /></div>
       <div><label class="block text-slate-500 mb-1">Teléfono / WhatsApp Oficial</label><input type="text" name="telefono" value="{{ cfg.telefono or '981190707' }}" required placeholder="981190707" class="input input-bordered input-sm w-full bg-white font-mono" /></div>
       <div><label class="block text-slate-500 mb-1">Registro Sanitario DIGESA</label><input type="text" name="registro_sanitario" value="{{ cfg.registro_sanitario }}" required class="input input-bordered input-sm w-full bg-white" /></div>
@@ -45,6 +55,11 @@
         <label class="flex items-center gap-2 cursor-pointer text-slate-700">
           <input type="checkbox" name="bloqueo_calidad_activo" value="1" {{ 'checked' if cfg.bloqueo_calidad_activo != '0' else '' }} class="checkbox checkbox-xs checkbox-warning" />
           Bloqueo automático de producción por calidad activo por defecto (al desactivarlo se exigirá nombre del encargado autorizado en cada lote)
+        </label>
+        <input type="hidden" name="web_auto_sync_present" value="1" />
+        <label class="flex items-center gap-2 cursor-pointer text-slate-700">
+          <input type="checkbox" name="web_auto_sync" value="1" {{ 'checked' if cfg.web_auto_sync != '0' else '' }} class="checkbox checkbox-xs checkbox-success" />
+          Auto-sincronizar cambios de stock/publicación hacia la página web cuando <code>ERP_GITHUB_DISPATCH_TOKEN</code> esté configurado
         </label>
       </div>
       <button type="submit" class="btn btn-primary btn-sm">Guardar Configuración</button>

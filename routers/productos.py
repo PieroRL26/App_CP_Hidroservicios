@@ -16,20 +16,27 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 import security
-from database import db_session
+from database import db_session, rows
 from routers.deps import base_ctx, redir, require_module, templates
 from services import (
     BusinessError,
     agregar_catalogo,
     cambiar_disponibilidad_web,
+    cambiar_modulo_paralelo,
+    cambiar_publicar_web,
     eliminar_producto,
     eliminar_tarifa,
     eliminar_zona_entrega,
+    estado_sync_web,
     exportar_catalogo_web,
     guardar_producto,
     guardar_tarifa,
     guardar_zona_entrega,
+    marcar_sync_web_pendiente,
     productos_map,
+    registrar_mov_stock_producto,
+    registrar_resultado_sync_web,
+    stock_efectivo_por_producto,
     tarifas,
     zonas_entrega_listado,
 )
@@ -79,14 +86,52 @@ class CatalogoIn(BaseModel):
     valor: str
 
 
+def _ejecutar_sync_web(conn, user, motivo: str, respetar_auto: bool = False) -> Tuple[bool, str]:
+    """Ejecuta repository_dispatch hacia GitHub y registra el estado de sincronización en config."""
+    token = (os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()
+    repo = (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip()
+    if respetar_auto:
+        st = estado_sync_web(conn)
+        if not st["auto_sync"]:
+            marcar_sync_web_pendiente(conn, motivo)
+            return False, "Auto-sync pausado (pendiente de publicar manualmente)."
+    if not token:
+        marcar_sync_web_pendiente(conn, motivo)
+        return False, "Falta ERP_GITHUB_DISPATCH_TOKEN en .env (ciclo automático cada 2h activo)."
+    if not security.check_web_publish_rate_limit(str(user.get("id") or user.get("usuario"))):
+        marcar_sync_web_pendiente(conn, motivo)
+        return False, "Límite temporal alcanzado (máx. 5 publicaciones cada 5 min)."
+    ok, detalle = _disparar_sync_web_github(repo, token)
+    registrar_resultado_sync_web(conn, ok, detalle, motivo=motivo)
+    if ok:
+        security.log_audit(conn, user, "productos", "PUBLICAR_WEB", "catalogo", repo,
+                           f"Sync web exitoso ({motivo}) -> {detalle}")
+    else:
+        security.log_audit(conn, user, "productos", "PUBLICAR_WEB_ERROR", "catalogo", repo,
+                           f"Falló sync web ({motivo}): {detalle}")
+    return ok, detalle
+
+
 @router.get("/productos", response_class=HTMLResponse)
 def productos_page(request: Request):
     with db_session() as conn:
         user = require_module(request, conn, "productos")
-        ctx = base_ctx(request, "productos", "Productos, Tarifas y Bonificaciones", conn, user)
+        ctx = base_ctx(request, "productos", "Productos, SKU, Stock y Sync Web", conn, user)
         prods = productos_map(conn, solo_activos=True)
+        stock_eff = stock_efectivo_por_producto(conn)
+        prods_lista = []
+        for cod, p in prods.items():
+            item = dict(p)
+            item["stock_efectivo"] = round(float(stock_eff.get(cod, 0.0)), 2)
+            prods_lista.append(item)
+        movs_stock = rows(conn.execute(
+            "SELECT m.*, p.nombre AS producto_nombre, p.sku AS producto_sku "
+            "FROM producto_stock_mov m LEFT JOIN productos p ON p.codigo=m.producto_codigo "
+            "ORDER BY m.id DESC LIMIT 40"
+        ))
         ctx.update({
-            "productos_lista": list(prods.values()),
+            "productos_lista": prods_lista,
+            "movimientos_stock": movs_stock,
             "tarifas_lista": tarifas(conn),
             "zonas_entrega_lista": zonas_entrega_listado(conn, solo_activos=False),
             "github_sync_configurado": bool((os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()),
@@ -95,30 +140,105 @@ def productos_page(request: Request):
         return templates.TemplateResponse(request, "productos.html", ctx)
 
 
+@router.post("/productos/sync-config")
+def post_sync_config(request: Request, web_auto_sync: Optional[str] = Form(None)):
+    with db_session() as conn:
+        user = require_module(request, conn, "productos_admin")
+        val = "1" if web_auto_sync else "0"
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('web_auto_sync', ?)", (val,))
+        security.log_audit(conn, user, "productos", "CONFIG_SYNC", "config", "web_auto_sync",
+                           f"Auto-sync web {'ACTIVADO' if val == '1' else 'PAUSADO'}")
+    return redir("/productos", msg=f"Auto-sincronización Web {'activada' if val == '1' else 'pausada'}.")
+
+
 @router.post("/productos/publicar-web")
 def post_publicar_tarifario_web(request: Request):
     with db_session() as conn:
         user = require_module(request, conn, "productos_admin")
-        if not security.check_web_publish_rate_limit(str(user.get("id") or user.get("usuario"))):
-            return redir("/productos", err="Espera unos minutos antes de volver a publicar (máx. 5 veces cada 5 min).")
-        token = (os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()
-        repo = (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip()
-        if not token:
-            return redir(
-                "/productos",
-                err="Falta configurar ERP_GITHUB_DISPATCH_TOKEN en el archivo .env del servidor para publicar al instante (el ciclo automático cada 2h sigue activo).",
-            )
-        ok, detalle = _disparar_sync_web_github(repo, token)
+        ok, detalle = _ejecutar_sync_web(conn, user, "Publicación manual desde Catálogo", respetar_auto=False)
         if not ok:
-            security.log_audit(conn, user, "productos", "PUBLICAR_WEB_ERROR", "catalogo", repo,
-                               f"Falló publicación web: {detalle}")
-            return redir("/productos", err=f"No se pudo disparar la actualización web ({detalle}).")
-        security.log_audit(conn, user, "productos", "PUBLICAR_WEB", "catalogo", repo,
-                           f"Disparó actualización inmediata de tarifario y reglas de envío en {repo}")
+            return redir("/productos", err=f"No se pudo disparar la actualización web: {detalle}")
     return redir(
         "/productos",
-        msg="¡Tarifario y reglas de envío enviados a la Web! En ~1 minuto los precios, bonos y mínimos por distrito estarán en línea en acqua-nova.pages.dev.",
+        msg="¡Catálogo, SKU, stock, dirección web, tarifario y envíos enviados a la Web! En ~1 minuto estarán en línea en acqua-nova.pages.dev.",
     )
+
+
+@router.post("/productos/{codigo}/toggle-publicar-web")
+def post_toggle_publicar_web(request: Request, codigo: str):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "productos_admin")
+            cod = codigo.strip().upper()
+            row = conn.execute("SELECT nombre, publicar_web FROM productos WHERE codigo=?", (cod,)).fetchone()
+            if not row:
+                return redir("/productos", err=f"Producto {cod} no encontrado.")
+            nuevo = not bool(row["publicar_web"])
+            cambiar_publicar_web(conn, cod, nuevo)
+            estado_txt = "PUBLICADO EN API WEB" if nuevo else "OCULTO DE LA WEB"
+            security.log_audit(conn, user, "productos", "PUBLICAR_PROD_WEB", "producto", cod,
+                               f"Cambió publicación web de {cod} a {estado_txt}")
+            msg = f"{row['nombre']}: {estado_txt}."
+            ok, detalle = _ejecutar_sync_web(conn, user, f"Visibilidad web {cod} -> {estado_txt}", respetar_auto=True)
+            if ok:
+                msg += " Sincronización automática enviada (~1 min)."
+            else:
+                msg += f" ({detalle})"
+        return redir("/productos", msg=msg)
+    except BusinessError as e:
+        return redir("/productos", err=str(e))
+
+
+@router.post("/productos/{codigo}/toggle-paralelo")
+def post_toggle_paralelo(request: Request, codigo: str):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "productos_admin")
+            cod = codigo.strip().upper()
+            row = conn.execute("SELECT nombre, en_modulo_paralelo FROM productos WHERE codigo=?", (cod,)).fetchone()
+            if not row:
+                return redir("/productos", err=f"Producto {cod} no encontrado.")
+            nuevo = not bool(row["en_modulo_paralelo"])
+            cambiar_modulo_paralelo(conn, cod, nuevo)
+            txt = "HABILITADO en Caja Paralela (sin Finanzas)" if nuevo else "RETIRADO de Caja Paralela"
+            security.log_audit(conn, user, "productos", "MODULO_PARALELO", "producto", cod, f"{cod}: {txt}")
+        return redir("/productos", msg=f"{row['nombre']}: {txt}.")
+    except BusinessError as e:
+        return redir("/productos", err=str(e))
+
+
+@router.post("/productos/{codigo}/stock")
+def post_stock_producto(
+    request: Request,
+    codigo: str,
+    fecha: str = Form(...),
+    tipo: str = Form(...),
+    cantidad: float = Form(...),
+    referencia: str = Form(""),
+    notas: str = Form(""),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "productos_admin")
+            info = registrar_mov_stock_producto(
+                conn, codigo, fecha, tipo, cantidad, referencia=referencia, notas=notas, creado_por=user.get("usuario", "")
+            )
+            security.log_audit(
+                conn, user, "productos", "STOCK_PROD", "producto", info["codigo"],
+                f"Movimiento stock {tipo} {cantidad:g} en {info['codigo']} -> saldo {info['stock_actual']:g}",
+            )
+            msg = f"Stock de {info['codigo']} actualizado: {info['stock_actual']:g}."
+            if info["cambio_disponibilidad_web"]:
+                estado_txt = "EN STOCK" if info["disponible_web"] else "SIN STOCK"
+                msg += f" Disponibilidad web actualizada a {estado_txt}."
+                ok, detalle = _ejecutar_sync_web(conn, user, f"Auto-stock {info['codigo']} -> {estado_txt}", respetar_auto=True)
+                if ok:
+                    msg += " Web sincronizándose (~1 min)."
+                else:
+                    msg += f" ({detalle})"
+        return redir("/productos", msg=msg)
+    except (BusinessError, ValueError) as e:
+        return redir("/productos", err=str(e))
 
 
 @router.post("/productos/{codigo}/toggle-stock-web")
@@ -137,18 +257,11 @@ def post_toggle_stock_web(request: Request, codigo: str):
             security.log_audit(conn, user, "productos", "STOCK_WEB", "producto", cod,
                                f"Cambió disponibilidad web de {cod} a {estado_txt}")
             msg = f"Stock web de {row['nombre']} actualizado a: {estado_txt}."
-            token = (os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()
-            repo = (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip()
-            if token and security.check_web_publish_rate_limit(str(user.get("id") or user.get("usuario"))):
-                ok, detalle = _disparar_sync_web_github(repo, token)
-                if ok:
-                    security.log_audit(conn, user, "productos", "PUBLICAR_WEB", "catalogo", repo,
-                                       f"Auto-sync web tras cambio de stock {cod} -> {estado_txt}")
-                    msg += " Web actualizándose automáticamente (~1 min)."
-                else:
-                    msg += f" Aviso: no se pudo auto-publicar ({detalle}); usa el botón 'Publicar'."
-            elif not token:
-                msg += " Configura ERP_GITHUB_DISPATCH_TOKEN para sincronización automática al instante."
+            ok, detalle = _ejecutar_sync_web(conn, user, f"Stock web {cod} -> {estado_txt}", respetar_auto=True)
+            if ok:
+                msg += " Web actualizándose automáticamente (~1 min)."
+            else:
+                msg += f" ({detalle})"
         return redir("/productos", msg=msg)
     except BusinessError as e:
         return redir("/productos", err=str(e))
@@ -158,30 +271,52 @@ def post_toggle_stock_web(request: Request, codigo: str):
 def post_guardar_producto(
     request: Request,
     codigo: str = Form(...),
+    sku: str = Form(""),
     nombre: str = Form(...),
+    categoria: str = Form("OTROS"),
+    unidad: str = Form("und"),
+    descripcion_corta: str = Form(""),
     litros: float = Form(0.0),
+    stock_actual: Optional[str] = Form(None),
+    stock_minimo: float = Form(0.0),
     producible: Optional[str] = Form(None),
     cuenta_bidones: Optional[str] = Form(None),
     requiere_lote: Optional[str] = Form(None),
     disponible_web: Optional[str] = Form(None),
     disponible_web_present: Optional[str] = Form(None),
+    publicar_web: Optional[str] = Form(None),
+    publicar_web_present: Optional[str] = Form(None),
+    en_modulo_paralelo: Optional[str] = Form(None),
+    en_modulo_paralelo_present: Optional[str] = Form(None),
+    control_stock_web: Optional[str] = Form(None),
+    control_stock_web_present: Optional[str] = Form(None),
     orden: int = Form(50),
 ):
     try:
         with db_session() as conn:
             user = require_module(request, conn, "productos_admin")
             payload = {
-                "codigo": codigo, "nombre": nombre, "litros": litros,
+                "codigo": codigo, "sku": sku, "nombre": nombre, "categoria": categoria,
+                "unidad": unidad, "descripcion_corta": descripcion_corta, "litros": litros,
+                "stock_minimo": stock_minimo,
                 "producible": bool(producible), "cuenta_bidones": bool(cuenta_bidones),
                 "requiere_lote": bool(requiere_lote), "orden": orden,
             }
+            if stock_actual not in (None, ""):
+                payload["stock_actual"] = float(stock_actual)
             if disponible_web_present == "1":
                 payload["disponible_web"] = bool(disponible_web)
+            if publicar_web_present == "1":
+                payload["publicar_web"] = bool(publicar_web)
+            if en_modulo_paralelo_present == "1":
+                payload["en_modulo_paralelo"] = bool(en_modulo_paralelo)
+            if control_stock_web_present == "1":
+                payload["control_stock_web"] = bool(control_stock_web)
             cod = guardar_producto(conn, payload)
             security.log_audit(conn, user, "productos", "GUARDAR", "producto", cod,
-                               f"Guardó producto {cod} - {nombre}")
+                               f"Guardó producto {cod} ({categoria}) - {nombre}")
         return redir("/productos", msg=f"Producto {cod} guardado.")
-    except BusinessError as e:
+    except (BusinessError, ValueError) as e:
         return redir("/productos", err=str(e))
 
 
@@ -217,6 +352,7 @@ def post_guardar_tarifa(
                 "precio": precio, "bonificacion_unidades": bonificacion_unidades,
                 "bonificacion_producto": bonificacion_producto,
             }, tarifa_id=int(tarifa_id) if tarifa_id else None)
+            marcar_sync_web_pendiente(conn, f"Tarifa {producto} modificada")
             security.log_audit(conn, user, "productos", "EDITAR" if tarifa_id else "CREAR",
                                "tarifa", tid, f"Tarifa {producto} ({min_qty}-{max_qty or '∞'}) S/ {precio:.2f} + {bonificacion_unidades} bono")
         return redir("/productos", msg="Tarifa y bonificación guardadas.")
@@ -229,6 +365,7 @@ def post_eliminar_tarifa(request: Request, tarifa_id: int):
     with db_session() as conn:
         user = require_module(request, conn, "productos_admin")
         eliminar_tarifa(conn, tarifa_id)
+        marcar_sync_web_pendiente(conn, f"Tarifa #{tarifa_id} eliminada")
         security.log_audit(conn, user, "productos", "ELIMINAR", "tarifa", tarifa_id, f"Eliminó tramo tarifa #{tarifa_id}")
     return redir("/productos", msg="Tramo de tarifa eliminado.")
 
@@ -257,6 +394,7 @@ def post_guardar_zona_entrega(
                 "orden": orden,
                 "activo": bool(activo) if zona_id else True,
             }, zona_id=int(zona_id) if zona_id else None)
+            marcar_sync_web_pendiente(conn, f"Regla de envío {distrito} actualizada")
             security.log_audit(
                 conn, user, "productos", "EDITAR" if zona_id else "CREAR", "zona_entrega", zid,
                 f"Zona {distrito} ({zona}): ruta S/ {minimo_ruta:.2f} · inm S/ {minimo_inmediato:.2f}",
@@ -271,6 +409,7 @@ def post_eliminar_zona_entrega(request: Request, zona_id: int):
     with db_session() as conn:
         user = require_module(request, conn, "productos_admin")
         eliminar_zona_entrega(conn, zona_id)
+        marcar_sync_web_pendiente(conn, f"Distrito #{zona_id} eliminado")
         security.log_audit(conn, user, "productos", "ELIMINAR", "zona_entrega", zona_id, f"Eliminó distrito #{zona_id}")
     return redir("/productos", msg="Regla de distrito eliminada.")
 
@@ -371,12 +510,13 @@ def export_catalogo_csv(request: Request):
         data = exportar_catalogo_web(conn)
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["Codigo", "Producto", "Litros", "MinQty", "MaxQty", "PrecioUnit_IGV", "PrecioSinIGV", "BonoUnidades", "BonoProducto"])
+    w.writerow(["SKU", "Codigo", "Categoria", "Producto", "Litros", "StockERP", "MinQty", "MaxQty", "PrecioUnit_IGV", "PrecioSinIGV", "BonoUnidades", "BonoProducto"])
     for p in data["productos"]:
         for t in p["tarifas"]:
             bono = t.get("bonificacion") or {}
             w.writerow([
-                _csv_safe(p["codigo"]), _csv_safe(p["nombre"]), p["litros"], t["min_cantidad"],
+                _csv_safe(p.get("sku", "")), _csv_safe(p["codigo"]), _csv_safe(p.get("categoria", "")),
+                _csv_safe(p["nombre"]), p["litros"], p.get("stock_erp", 0), t["min_cantidad"],
                 t["max_cantidad"] if t["max_cantidad"] is not None else "SIN_LIMITE",
                 f"{t['precio_unitario']:.2f}", f"{t['precio_sin_igv']:.2f}",
                 bono.get("unidades", 0), _csv_safe(bono.get("producto", "")),

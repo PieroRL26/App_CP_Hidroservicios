@@ -169,6 +169,7 @@ def post_config_empresa(
     ruc: str = Form(...),
     ruc_fecha_obtencion: str = Form(""),
     direccion: str = Form(""),
+    direccion_web: str = Form(""),
     registro_sanitario: str = Form(...),
     telefono: str = Form("981190707"),
     fecha_instalacion: str = Form(""),
@@ -179,6 +180,8 @@ def post_config_empresa(
     auth_requerida: Optional[str] = Form(None),
     bloqueo_calidad_activo: Optional[str] = Form(None),
     bloqueo_calidad_present: Optional[str] = Form(None),
+    web_auto_sync: Optional[str] = Form(None),
+    web_auto_sync_present: Optional[str] = Form(None),
 ):
     if len(ruc.strip()) != 11 or not ruc.strip().isdigit():
         return redir("/configuracion", err="El RUC debe tener exactamente 11 dígitos numéricos.")
@@ -193,6 +196,7 @@ def post_config_empresa(
         "ruc": ruc.strip(),
         "ruc_fecha_obtencion": ruc_fecha_obtencion.strip(),
         "direccion": direccion.strip(),
+        "direccion_web": direccion_web.strip()[:220],
         "registro_sanitario": registro_sanitario.strip(),
         "telefono": tel_digits or "981190707",
         "fecha_instalacion": fecha_instalacion.strip(),
@@ -203,40 +207,31 @@ def post_config_empresa(
         "auth_requerida": auth_val,
         "bloqueo_calidad_activo": bloqueo_val,
     }
+    if web_auto_sync_present == "1":
+        updates["web_auto_sync"] = "1" if web_auto_sync else "0"
+    from services import marcar_sync_web_pendiente
     with db_session() as conn:
         user = require_module(request, conn, "configuracion")
         for k, v in updates.items():
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES (?, ?)", (k, v))
+        marcar_sync_web_pendiente(conn, "Datos de empresa / dirección web actualizados")
         security.log_audit(conn, user, "configuracion", "EDITAR", "config", "empresa",
-                           f"Actualizó datos empresa: {updates['nombre_comercial']} · RUC {updates['ruc']} · Tel {updates['telefono']} · DIGESA {updates['registro_sanitario']}")
-    return redir("/configuracion", msg="Configuración de empresa y parámetros guardada.")
+                           f"Actualizó datos empresa: {updates['nombre_comercial']} · RUC {updates['ruc']} · Tel {updates['telefono']} · DirWeb '{updates['direccion_web']}'")
+    return redir("/configuracion", msg="Configuración de empresa, dirección web y parámetros guardada.")
 
 
 @router.post("/configuracion/publicar-web")
 def post_config_publicar_web(request: Request):
-    from routers.productos import _disparar_sync_web_github
+    from routers.productos import _ejecutar_sync_web
 
     with db_session() as conn:
         user = require_module(request, conn, "configuracion")
-        if not security.check_web_publish_rate_limit(str(user.get("id") or user.get("usuario"))):
-            return redir("/configuracion", err="Espera unos minutos antes de volver a publicar (máx. 5 veces cada 5 min).")
-        token = (os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()
-        repo = (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip()
-        if not token:
-            return redir(
-                "/configuracion",
-                err="Falta configurar ERP_GITHUB_DISPATCH_TOKEN en el archivo .env del servidor para publicar al instante (el ciclo automático cada 2h sigue activo).",
-            )
-        ok, detalle = _disparar_sync_web_github(repo, token)
+        ok, detalle = _ejecutar_sync_web(conn, user, "Publicación manual desde Configuración", respetar_auto=False)
         if not ok:
-            security.log_audit(conn, user, "configuracion", "PUBLICAR_WEB_ERROR", "empresa", repo,
-                               f"Falló publicación de datos empresa a web: {detalle}")
-            return redir("/configuracion", err=f"No se pudo disparar la actualización web ({detalle}).")
-        security.log_audit(conn, user, "configuracion", "PUBLICAR_WEB", "empresa", repo,
-                           f"Disparó sincronización inmediata de RUC, registro sanitario, teléfono, tarifario y stock en {repo}")
+            return redir("/configuracion", err=f"No se pudo disparar la actualización web: {detalle}")
     return redir(
         "/configuracion",
-        msg="¡Datos de empresa enviados a la Web! En ~1 minuto el RUC, Registro Sanitario, teléfono, tarifario y stock estarán actualizados en acqua-nova.pages.dev.",
+        msg="¡Datos de empresa y dirección web enviados! En ~1 minuto el RUC, dirección web, Registro Sanitario, teléfono, tarifario y stock estarán actualizados en acqua-nova.pages.dev.",
     )
 
 

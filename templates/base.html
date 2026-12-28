@@ -20,7 +20,7 @@
         <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-cyan-500 flex items-center justify-center text-white font-black text-base shadow-lg shadow-sky-500/20 shrink-0 group-hover:scale-105 transition-transform">💧</div>
         <div class="min-w-0">
           <div class="font-extrabold text-sm text-white leading-tight truncate">{{ cfg.nombre_comercial }}</div>
-          <div class="text-[11px] text-sky-300 font-semibold leading-tight truncate">Planta {{ cfg.capacidad_lph }} LPH · v{{ APP_VERSION }}</div>
+          <div class="text-[11px] text-sky-300 font-semibold leading-tight truncate">Agua, Hielo y Tratamiento · v{{ APP_VERSION }}</div>
         </div>
       </a>
       <button onclick="toggleSidebar()" class="btn btn-ghost btn-xs text-slate-400 hover:text-white hover:bg-slate-800 shrink-0" title="Ocultar menú">✕</button>
@@ -32,14 +32,16 @@
         ("Resumen", [
           ("dashboard", "/", "📊", "Dashboard KPIs", "dashboard", ""),
         ]),
-        ("Negocio Hielo (Indep.)", [
-          ("hielo", "/hielo", "🧊", "Hielo 1.5 y 3 kg", "hielo", "Indep."),
+        ("Caja Paralela (Sin Finanzas)", [
+          ("hielo", "/gestion-paralela", "🧊", "Hielo y Otros Productos", "hielo", "Paralelo"),
         ]),
-        ("Ventas y Catálogo", [
+        ("Catálogo, SKU y Sync Web", [
+          ("productos", "/productos", "🏷️", "Productos, SKU y Stock", "productos", ""),
+        ]),
+        ("Ventas y Facturación", [
           ("ventas", "/ventas", "🧾", "Ventas y Envases", "ventas", ""),
           ("cotizaciones", "/cotizaciones", "📋", "Cotizaciones", "cotizaciones", ""),
           ("comprobantes", "/comprobantes", "🖨️", "Boletas y Plantilla", "comprobantes", ""),
-          ("productos", "/productos", "🏷️", "Productos y Tarifas", "productos", ""),
         ]),
         ("Clientes y Reparto", [
           ("clientes", "/clientes", "👥", "Clientes CRM", "clientes", ""),
@@ -47,7 +49,7 @@
           ("logistica", "/logistica", "🚚", "Hoja de Ruta", "logistica", ""),
           ("whatsapp", "/crm-whatsapp", "💬", "WhatsApp Booster", "whatsapp", ""),
         ]),
-        ("Operaciones Planta", [
+        ("Planta y Almacén", [
           ("produccion", "/produccion", "🏭", "Producción y Lotes", "produccion", ""),
           ("inventario", "/inventario", "📦", "Inventario Insumos", "inventario", ""),
           ("calidad", "/calidad", "🧪", "Calidad e Inocuidad", "calidad", ""),
@@ -140,6 +142,18 @@
       </div>
 
       <div class="flex items-center gap-2 relative shrink-0">
+        {% if can('productos') and web_sync %}
+          {% if web_sync.pendiente %}
+          <a href="/productos#sync-web" class="hidden xl:inline-flex items-center gap-1.5 pill pill-amber hover:opacity-90" title="{{ web_sync.motivo or 'Hay cambios pendientes por publicar a la web' }}">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+            Sync Web pendiente
+          </a>
+          {% else %}
+          <a href="/productos#sync-web" class="hidden xl:inline-flex items-center gap-1 pill pill-green hover:opacity-90" title="Catálogo web al día ({{ web_sync.publicados_web }} publicados)">
+            🌐 Web al día
+          </a>
+          {% endif %}
+        {% endif %}
         {% if can('tributario') %}
         <a href="/tributario" class="hidden md:inline-flex btn btn-outline btn-xs border-sky-300 text-sky-700 hover:bg-sky-50 hover:border-sky-400">
           🏛️ TXT SUNAT
