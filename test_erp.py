@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "3.0.0"
+    assert APP_VERSION == "3.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2746,6 +2746,134 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
         assert "AQN-FIL-" in client.get("/productos").text
         assert "Filtro Sedimentos PP" in client.get("/gestion-paralela").text
         assert "Dirección Personalizada para la Página Web" in client.get("/configuracion").text
+
+
+def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path):
+    """Valida v3.1.0: subida segura de fotos (magic bytes, extensión, tamaño, CSP sandbox),
+    token en endpoint público de imágenes, codigos_ocultos/slug/imagen_url_sync y UI compacta."""
+    import app as erp_app
+    import database
+    import routers.productos as prod_router
+    import security
+    import services
+    from models import APP_VERSION
+
+    assert APP_VERSION == "3.1.0"
+    img_dir = tmp_path / "productos_img"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
+    monkeypatch.setattr(services, "PRODUCTOS_IMG_DIR", img_dir)
+    monkeypatch.setattr(prod_router, "PRODUCTOS_IMG_DIR", img_dir)
+    security.reset_rate_limits()
+
+    # PNG 1x1 válido mínimo
+    valid_png = (
+        b"\x89PNG\r\n\x1a\n"
+        b"\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+        b"\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0"
+        b"\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        # 1) Crear producto con slug_web y descripcion_web (nace oculto: publicar_web=0)
+        r_new = client.post("/productos/guardar", data={
+            "codigo": "FILT_CARBON",
+            "sku": "AQN-FIL-CTO",
+            "nombre": "Filtro Carbón Activado CTO 10\"",
+            "categoria": "FILTROS",
+            "unidad": "und",
+            "descripcion_corta": "Cartucho CTO 10 pulgadas",
+            "slug_web": "filtro-carbon-cto-10",
+            "descripcion_web": "Mejora sabor y olor del agua.\nCompatible con portafiltros estándar de 10 pulgadas.",
+            "stock_actual": "5",
+            "stock_minimo": "1",
+            "disponible_web_present": "1", "disponible_web": "1",
+            "publicar_web_present": "1",
+            "en_modulo_paralelo_present": "1",
+            "control_stock_web_present": "1", "control_stock_web": "1",
+            "orden": "25",
+        }, follow_redirects=False)
+        assert r_new.status_code == 303
+
+        # 2) Rechazar .svg, falso .jpg y archivo > 5 MB
+        r_svg = client.post(
+            "/productos/FILT_CARBON/imagen",
+            files={"archivo": ("xss.svg", b"<svg onload=alert(1)></svg>", "image/svg+xml")},
+            follow_redirects=False,
+        )
+        assert r_svg.status_code == 303 and "err=" in r_svg.headers["location"]
+
+        r_fake_jpg = client.post(
+            "/productos/FILT_CARBON/imagen",
+            files={"archivo": ("fake.jpg", b"not-a-jpeg-file-at-all", "image/jpeg")},
+            follow_redirects=False,
+        )
+        assert r_fake_jpg.status_code == 303 and "err=" in r_fake_jpg.headers["location"]
+
+        r_big = client.post(
+            "/productos/FILT_CARBON/imagen",
+            files={"archivo": ("big.png", b"\x89PNG\r\n\x1a\n" + (b"0" * (5 * 1024 * 1024 + 64)), "image/png")},
+            follow_redirects=False,
+        )
+        assert r_big.status_code == 303 and "err=" in r_big.headers["location"]
+
+        assert list(img_dir.iterdir()) == []
+
+        # 3) Subida válida de PNG -> guarda archivo con hash y sirve con CSP sandbox + nosniff
+        r_ok = client.post(
+            "/productos/FILT_CARBON/imagen",
+            files={"archivo": ("cto.png", valid_png, "image/png")},
+            follow_redirects=False,
+        )
+        assert r_ok.status_code == 303 and "msg=" in r_ok.headers["location"]
+
+        r_img_erp = client.get("/productos/FILT_CARBON/imagen")
+        assert r_img_erp.status_code == 200
+        assert r_img_erp.headers.get("content-security-policy") == "default-src 'none'; sandbox"
+        assert r_img_erp.headers.get("x-content-type-options") == "nosniff"
+        assert len(list(img_dir.iterdir())) == 1
+
+        # 4) Mientras publicar_web=0: aparece en codigos_ocultos y /api/public/.../imagen da 404
+        monkeypatch.setenv("ERP_CATALOGO_TOKEN", "tok-secreto-v31")
+        cat_oculto = client.get("/api/public/catalogo.json", headers={"X-Catalog-Token": "tok-secreto-v31"}).json()
+        assert "FILT_CARBON" in cat_oculto["codigos_ocultos"]
+        assert client.get("/api/public/productos/FILT_CARBON/imagen", headers={"X-Catalog-Token": "tok-secreto-v31"}).status_code == 404
+
+        # Sin token -> 403
+        assert client.get("/api/public/productos/FILT_CARBON/imagen").status_code == 403
+
+        # 5) Publicar FILT_CARBON -> aparece en catalogo con slug, descripcion_web e imagen_url_sync
+        assert client.post("/productos/FILT_CARBON/toggle-publicar-web", follow_redirects=False).status_code == 303
+        cat_pub = client.get("/api/public/catalogo.json", headers={"X-Catalog-Token": "tok-secreto-v31"}).json()
+        assert "FILT_CARBON" not in cat_pub["codigos_ocultos"]
+        item = next(p for p in cat_pub["productos"] if p["codigo"] == "FILT_CARBON")
+        assert item["slug"] == "filtro-carbon-cto-10"
+        assert "Mejora sabor" in item["descripcion_web"]
+        assert item["imagen_hash"] != ""
+        assert item["imagen_url_sync"] == "/api/public/productos/FILT_CARBON/imagen"
+
+        r_pub_img = client.get("/api/public/productos/FILT_CARBON/imagen", headers={"X-Catalog-Token": "tok-secreto-v31"})
+        assert r_pub_img.status_code == 200
+        assert r_pub_img.headers.get("content-security-policy") == "default-src 'none'; sandbox"
+        assert r_pub_img.headers.get("x-content-type-options") == "nosniff"
+        assert r_pub_img.headers.get("cache-control") == "no-store"
+
+        # 6) Vista compacta /productos incluye botones y modales v3.1
+        html_prod = client.get("/productos").text
+        assert "💰 Tarifas" in html_prod
+        assert "📷" in html_prod
+        assert 'id="modal-foto-producto"' in html_prod
+        assert 'id="modal-tarifas-producto"' in html_prod
+        assert "+ Agregar producto" in html_prod
+
+        # 7) Eliminar foto limpia disco y base de datos
+        r_del = client.post("/productos/FILT_CARBON/imagen/eliminar", follow_redirects=False)
+        assert r_del.status_code == 303 and "msg=" in r_del.headers["location"]
+        assert list(img_dir.iterdir()) == []
+        with database.db_session(seeded_env) as conn:
+            row = conn.execute("SELECT imagen_web, imagen_hash FROM productos WHERE codigo='FILT_CARBON'").fetchone()
+            assert row["imagen_web"] == "" and row["imagen_hash"] == ""
+
 
 
 

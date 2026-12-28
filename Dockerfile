@@ -14,7 +14,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
-RUN mkdir -p /app/data /app/uploads/documentos /app/static/promos /app/backups \
+RUN mkdir -p /app/data /app/uploads/documentos /app/uploads/productos /app/static/promos /app/backups \
     && chown -R appuser:appuser /app
 
 USER appuser

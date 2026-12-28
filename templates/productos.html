@@ -19,13 +19,13 @@
         {% endif %}
       </div>
       <p class="text-xs text-slate-200/90 leading-relaxed">
-        Solo se exportan a la página web los productos marcados con <strong>Publicar Web = Sí</strong>.
-        Los productos nuevos (filtros, insumos de tratamiento, equipos, etc.) se crean en modo interno y tú decides uno por uno cuándo publicarlos.
+        Cada producto marcado con <strong>En Web</strong> publica de forma segura su ficha, tarjeta, tarifas, stock y foto hacia Cloudflare Pages CDN.
+        Tus visitantes nunca se conectan directo a tu servidor local.
       </p>
       <div class="flex flex-wrap gap-3 text-[11px] text-sky-200 pt-0.5">
         <span>API: <a href="/api/public/catalogo.json" target="_blank" rel="noopener noreferrer" class="underline font-mono text-white">/api/public/catalogo.json</a></span>
         {% if web_sync.ultimo_ok %}<span>· Última publicación: <strong class="text-white tabular-nums">{{ web_sync.ultimo_ok }}</strong></span>{% endif %}
-        {% if web_sync.motivo %}<span>· Motivo pendiente: <strong class="text-amber-200">{{ web_sync.motivo }}</strong></span>{% endif %}
+        {% if web_sync.motivo %}<span>· Pendiente: <strong class="text-amber-200">{{ web_sync.motivo }}</strong></span>{% endif %}
       </div>
     </div>
 
@@ -38,7 +38,7 @@
         </button>
       </form>
       <form method="post" action="/productos/publicar-web" class="inline">
-        <button type="submit" class="btn btn-success btn-sm text-white shadow-sm" title="Publica SKU, stock, precios, bonos, dirección web y reglas de entrega en {{ github_web_repo }}">
+        <button type="submit" class="btn btn-success btn-sm text-white shadow-sm" title="Publica productos, fotos, SKU, stock, precios, bonos, dirección web y reglas de entrega en {{ github_web_repo }}">
           🚀 Publicar ahora a la Web
         </button>
       </form>
@@ -74,14 +74,16 @@
   </div>
 </section>
 
-<!-- 1. CATÁLOGO MULTI-LÍNEA DE PRODUCTOS, SKU Y STOCK -->
+<!-- 1. GESTOR COMPACTO DE PRODUCTOS, FOTOS, TARIFAS Y WEB -->
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
-      <h2 class="text-sm font-bold text-slate-900">1. Catálogo Multi-Línea de Productos, SKU y Control de Stock</h2>
-      <p class="text-[11px] text-slate-500">Gestiona agua embotellada, hielo, filtros, insumos para tratamiento de agua, equipos y accesorios desde un solo lugar.</p>
+      <h2 class="text-sm font-bold text-slate-900">1. Gestor Compacto de Productos (Fotos, Tarifas y Publicación Web)</h2>
+      <p class="text-[11px] text-slate-500">Cambia la foto desde tu laptop o celular (📷), edita sus tarifas por fila (💰) y controla en un clic si aparece en la web y con stock.</p>
     </div>
-    <button type="button" onclick="abrirNuevoProducto()" class="btn btn-primary btn-sm text-white">+ Nuevo Producto</button>
+    {% if can('productos_admin') %}
+    <button type="button" onclick="abrirNuevoProducto()" class="btn btn-primary btn-sm text-white">+ Agregar producto</button>
+    {% endif %}
   </div>
 
   <!-- Filtros por línea de producto + buscador -->
@@ -95,13 +97,14 @@
     <input id="buscar-prods" type="search" oninput="aplicarFiltroProductos()" placeholder="Buscar SKU, código o nombre..." class="input input-bordered input-xs w-full sm:w-60 bg-white" />
   </div>
 
-  <table class="table table-xs w-full">
+  <table class="table table-xs w-full align-middle">
     <thead>
       <tr class="text-slate-500">
-        <th>SKU / Código</th>
-        <th>Producto / Línea</th>
+        <th class="w-20">Foto</th>
+        <th>Producto / SKU</th>
+        <th>Precios Web / Tarifas</th>
         <th class="text-right">Stock ERP</th>
-        <th>Publicar Web</th>
+        <th>En Web</th>
         <th>Stock Web</th>
         <th>Caja Paralela</th>
         <th class="text-right">Acciones</th>
@@ -111,19 +114,53 @@
       {% for p in productos_lista %}
       {% set disp_web = (p.disponible_web if p.disponible_web is not none else 1) %}
       {% set low_stk = p.stock_minimo > 0 and p.stock_efectivo <= p.stock_minimo %}
+      {% set ptars = tarifas_por_prod.get(p.codigo, []) %}
+      {% set p_first = ptars[0].precio if ptars else None %}
+      {% set p_min = (ptars|map(attribute='precio')|min) if ptars else None %}
       <tr class="hover prod-row" data-cat="{{ p.categoria }}">
         <td class="whitespace-nowrap">
-          <div class="font-mono font-bold text-slate-900">{{ p.sku }}</div>
-          <div class="text-[10px] font-mono text-sky-700">{{ p.codigo }}</div>
+          <div class="flex items-center gap-1.5">
+            {% if p.imagen_web %}
+            <img src="/productos/{{ p.codigo }}/imagen?v={{ p.imagen_hash }}" alt="{{ p.nombre }}" class="w-11 h-11 rounded-lg object-cover border border-slate-200 bg-slate-50 shrink-0" loading="lazy" />
+            {% else %}
+            <div class="w-11 h-11 rounded-lg border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-lg shrink-0" title="Sin foto personalizada en ERP">{{ p.categoria_icono }}</div>
+            {% endif %}
+            {% if can('productos_admin') %}
+            <button type="button" onclick='abrirFotoProducto({{ p|tojson }})' class="btn btn-xs btn-ghost border border-slate-200 px-1.5 h-7 min-h-0" title="Cambiar foto desde laptop o celular">📷</button>
+            {% endif %}
+          </div>
         </td>
-        <td>
-          <div class="font-semibold text-slate-900">{{ p.nombre }}</div>
+        <td class="min-w-[200px]">
+          <div class="font-semibold text-slate-900 leading-snug">{{ p.nombre }}</div>
           <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+            <span class="font-mono font-bold text-[10px] text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">{{ p.sku }}</span>
+            <span class="text-[10px] font-mono text-sky-700">{{ p.codigo }}</span>
             <span class="cat-chip cat-{{ p.categoria }}">{{ p.categoria_icono }} {{ p.categoria_nombre }}</span>
             <span class="text-[10px] text-slate-400">{{ p.unidad }}{% if p.litros > 0 %} · {{ p.litros }} L{% endif %}</span>
             {% if p.requiere_lote %}<span class="pill pill-sky">Lote QC</span>{% endif %}
           </div>
-          {% if p.descripcion_corta %}<div class="text-[10px] text-slate-500 mt-0.5">{{ p.descripcion_corta }}</div>{% endif %}
+          {% if p.slug_web %}<div class="text-[10px] font-mono text-slate-400 mt-0.5 truncate max-w-[260px]" title="/productos/{{ p.slug_web }}">/productos/{{ p.slug_web }}</div>{% endif %}
+        </td>
+        <td class="whitespace-nowrap">
+          <div class="flex items-center gap-2">
+            <div class="text-[11px] leading-tight">
+              {% if p_first is not none %}
+              <div class="font-bold text-slate-900 tabular-nums">S/ {{ "%.2f"|format(p_first) }} <span class="font-normal text-slate-400">c/u</span></div>
+              {% if p_min is not none and p_min < p_first %}
+              <div class="text-[10px] font-semibold text-emerald-700 tabular-nums">Desde S/ {{ "%.2f"|format(p_min) }}</div>
+              {% else %}
+              <div class="text-[10px] text-slate-400">{{ ptars|length }} tramo{{ '' if ptars|length == 1 else 's' }}</div>
+              {% endif %}
+              {% else %}
+              <span class="text-[10px] text-amber-700 font-semibold">Sin tarifas</span>
+              {% endif %}
+            </div>
+            {% if can('productos_admin') %}
+            <button type="button" onclick='abrirTarifasProducto({{ p|tojson }})' class="btn btn-xs btn-outline border-emerald-300 text-emerald-800 hover:bg-emerald-50 px-2 h-7 min-h-0" title="Editar tarifas y bonos de {{ p.nombre }}">
+              💰 Tarifas{% if ptars %} ({{ ptars|length }}){% endif %}
+            </button>
+            {% endif %}
+          </div>
         </td>
         <td class="text-right whitespace-nowrap tabular-nums">
           <div class="font-extrabold {{ 'text-red-600' if low_stk else 'text-slate-900' }}">
@@ -140,12 +177,12 @@
         <td class="whitespace-nowrap">
           {% if can('productos_admin') %}
           <form method="post" action="/productos/{{ p.codigo }}/toggle-publicar-web" class="inline">
-            <button type="submit" class="btn btn-xs {{ 'btn-primary text-white' if p.publicar_web else 'btn-outline border-slate-300 text-slate-600' }}" title="Activa o desactiva la exportación de este producto hacia la web">
-              {{ '🌐 Sí (Web)' if p.publicar_web else '🔒 Solo ERP' }}
+            <button type="submit" class="btn btn-xs {{ 'btn-primary text-white' if p.publicar_web else 'btn-outline border-slate-300 text-slate-600' }}" title="Activa o desactiva la aparición de este producto en la web">
+              {{ '🌐 Sí' if p.publicar_web else '🔒 No' }}
             </button>
           </form>
           {% else %}
-          <span class="pill {{ 'pill-sky' if p.publicar_web else 'pill-slate' }}">{{ 'Sí' if p.publicar_web else 'Solo ERP' }}</span>
+          <span class="pill {{ 'pill-sky' if p.publicar_web else 'pill-slate' }}">{{ 'Sí' if p.publicar_web else 'No' }}</span>
           {% endif %}
         </td>
         <td class="whitespace-nowrap">
@@ -158,15 +195,15 @@
           {% else %}
           <span class="pill {{ 'pill-green' if disp_web else 'pill-amber' }}">{{ 'En stock' if disp_web else 'Agotado' }}</span>
           {% endif %}
-          {% if p.control_stock_web %}<div class="text-[9px] text-emerald-700 font-bold mt-0.5">AUTO SEGÚN STOCK</div>{% endif %}
+          {% if p.control_stock_web %}<div class="text-[9px] text-emerald-700 font-bold mt-0.5">AUTO</div>{% endif %}
         </td>
         <td class="whitespace-nowrap">
           {% if p.codigo in ('ICE15KG', 'ICE3KG') %}
           <span class="pill pill-sky">Base</span>
           {% elif can('productos_admin') %}
           <form method="post" action="/productos/{{ p.codigo }}/toggle-paralelo" class="inline">
-            <button type="submit" class="btn btn-xs {{ 'bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white' if p.en_modulo_paralelo else 'btn-ghost border border-slate-200 text-slate-500' }}" title="Gestionar ventas y Kardex de este producto fuera de Finanzas Empresa">
-              {{ '🧊 Activo' if p.en_modulo_paralelo else 'No' }}
+            <button type="submit" class="btn btn-xs {{ 'bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white' if p.en_modulo_paralelo else 'btn-ghost border border-slate-200 text-slate-500' }}" title="Gestionar ventas y Kardex fuera de Finanzas Empresa">
+              {{ '🧊 Sí' if p.en_modulo_paralelo else 'No' }}
             </button>
           </form>
           {% else %}
@@ -174,11 +211,13 @@
           {% endif %}
         </td>
         <td class="text-right whitespace-nowrap space-x-1">
-          <button type="button" onclick='editarProducto({{ p|tojson }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar producto / SKU">✏️</button>
+          {% if can('productos_admin') %}
+          <button type="button" onclick='editarProducto({{ p|tojson }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar producto, SKU, slug y descripción web">✏️</button>
           {% if p.codigo not in ('AGUA10', 'BID20C', 'BID20R') %}
           <form method="post" action="/productos/{{ p.codigo }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar o desactivar producto?')">
-            <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Eliminar o desactivar">✕</button>
           </form>
+          {% endif %}
           {% endif %}
         </td>
       </tr>
@@ -209,37 +248,49 @@
 </section>
 {% endif %}
 
-<!-- 3. TARIFARIO ESCALONADO Y BONIFICACIONES -->
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-    <h2 class="text-sm font-bold text-slate-900">3. Lista de Precios Escalonada y Bonificaciones por Volumen</h2>
-    <button type="button" onclick="abrirNuevaTarifa()" class="btn btn-primary btn-xs text-white">+ Nueva Tarifa / Bono</button>
+<!-- 3. VISTA CONSOLIDADA DE TARIFARIO (COLAPSABLE) -->
+<details class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto group">
+  <summary class="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none list-none">
+    <div>
+      <h2 class="text-sm font-bold text-slate-900 inline">3. Vista Consolidada de Tarifario y Bonificaciones ({{ tarifas_lista|length }} tramos)</h2>
+      <p class="text-[11px] text-slate-500">Usa el botón <strong>💰 Tarifas</strong> en cada fila de arriba para editar rápidamente, o despliega aquí para ver todo junto.</p>
+    </div>
+    <span class="btn btn-xs btn-ghost border border-slate-200">Mostrar / Ocultar ▾</span>
+  </summary>
+  <div class="mt-3 space-y-2">
+    {% if can('productos_admin') %}
+    <div class="flex justify-end">
+      <button type="button" onclick="abrirNuevaTarifa()" class="btn btn-primary btn-xs text-white">+ Nueva Tarifa / Bono</button>
+    </div>
+    {% endif %}
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Producto</th><th>Rango Mínimo</th><th>Rango Máximo</th><th>Precio c/u (S/)</th><th>Bonificación</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for t in tarifas_lista %}
+        <tr class="hover">
+          <td class="font-semibold">{{ PRODUCTOS[t.producto].nombre if t.producto in PRODUCTOS else t.producto }}</td>
+          <td class="tabular-nums">{{ t.min_qty }}</td>
+          <td class="tabular-nums">{% if t.max_qty == t.min_qty %}{{ t.max_qty }} (exacto){% elif t.max_qty %}{{ t.max_qty }}{% else %}(sin límite){% endif %}</td>
+          <td class="font-bold text-emerald-700 tabular-nums">S/ {{ "%.2f"|format(t.precio) }}</td>
+          <td>
+            {% if t.bonificacion_unidades > 0 %}
+            <span class="pill pill-amber">🎁 +{{ t.bonificacion_unidades }} {{ (PRODUCTOS[t.bonificacion_producto].nombre or '')[:18] if t.bonificacion_producto in PRODUCTOS else t.bonificacion_producto }}</span>
+            {% else %}<span class="text-slate-400">—</span>{% endif %}
+          </td>
+          <td class="whitespace-nowrap space-x-1">
+            {% if can('productos_admin') %}
+            <button type="button" onclick='editarTarifa({{ t|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+            <form method="post" action="/productos/tarifa/{{ t.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar rango de tarifa?')">
+              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
-  <table class="table table-xs w-full">
-    <thead><tr class="text-slate-500"><th>Producto</th><th>Rango Mínimo</th><th>Rango Máximo</th><th>Precio c/u (S/)</th><th>Bonificación</th><th>Acciones</th></tr></thead>
-    <tbody>
-      {% for t in tarifas_lista %}
-      <tr class="hover">
-        <td class="font-semibold">{{ PRODUCTOS[t.producto].nombre if t.producto in PRODUCTOS else t.producto }}</td>
-        <td class="tabular-nums">{{ t.min_qty }}</td>
-        <td class="tabular-nums">{% if t.max_qty == t.min_qty %}{{ t.max_qty }} (exacto){% elif t.max_qty %}{{ t.max_qty }}{% else %}(sin límite){% endif %}</td>
-        <td class="font-bold text-emerald-700 tabular-nums">S/ {{ "%.2f"|format(t.precio) }}</td>
-        <td>
-          {% if t.bonificacion_unidades > 0 %}
-          <span class="pill pill-amber">🎁 +{{ t.bonificacion_unidades }} {{ (PRODUCTOS[t.bonificacion_producto].nombre or '')[:18] if t.bonificacion_producto in PRODUCTOS else t.bonificacion_producto }}</span>
-          {% else %}<span class="text-slate-400">—</span>{% endif %}
-        </td>
-        <td class="whitespace-nowrap space-x-1">
-          <button type="button" onclick='editarTarifa({{ t|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
-          <form method="post" action="/productos/tarifa/{{ t.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar rango de tarifa?')">
-            <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
+</details>
 
 <!-- 4. REGLAS DE ENTREGA Y PEDIDOS MÍNIMOS POR DISTRITO -->
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
@@ -248,7 +299,9 @@
       <h2 class="text-sm font-bold text-slate-900">4. Reglas de Entrega y Pedidos Mínimos por Distrito</h2>
       <p class="text-[11px] text-slate-500">Sincronizadas con cotizaciones y <code>/api/public/catalogo.json</code>. Recojo en planta no exige monto mínimo.</p>
     </div>
+    {% if can('productos_admin') %}
     <button type="button" onclick="abrirNuevaZona()" class="btn btn-primary btn-xs text-white">+ Nuevo Distrito</button>
+    {% endif %}
   </div>
   <table class="table table-xs w-full">
     <thead><tr class="text-slate-500"><th>Zona</th><th>Distrito / Sector</th><th>Mín. Envío Prog.</th><th>Envío Gratis Desde</th><th>Delivery Aparte</th><th>Estado</th><th>Acciones</th></tr></thead>
@@ -262,10 +315,12 @@
         <td class="tabular-nums">S/ {{ "%.2f"|format(z.recargo_movilidad) }}</td>
         <td><span class="pill {{ 'pill-green' if z.activo else 'pill-slate' }}">{{ 'Activo' if z.activo else 'Inactivo' }}</span></td>
         <td class="whitespace-nowrap space-x-1">
+          {% if can('productos_admin') %}
           <button type="button" onclick='editarZonaEntrega({{ z|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
           <form method="post" action="/productos/zona-entrega/{{ z.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar regla de distrito?')">
             <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
           </form>
+          {% endif %}
         </td>
       </tr>
       {% else %}
@@ -274,6 +329,100 @@
     </tbody>
   </table>
 </section>
+
+<!-- Modal Foto Web Segura (Laptop o Celular) -->
+<dialog id="modal-foto-producto" class="modal">
+  <div class="modal-box bg-white max-w-md space-y-3">
+    <div class="flex justify-between items-center">
+      <h3 class="text-sm font-bold text-slate-900">📷 Foto Web · <span id="fp-lbl" class="text-sky-700"></span></h3>
+      <button type="button" onclick="closeModal('modal-foto-producto')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <p class="text-[11px] text-slate-500">
+      Sube una foto desde tu laptop o cámara del celular (<strong>JPG, PNG o WEBP</strong>, máx. 5 MB). Se valida su contenido real y se publica hacia Cloudflare Pages CDN al sincronizar.
+    </p>
+
+    <div class="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-3 min-h-[160px]">
+      <img id="fp-preview" src="" alt="Vista previa" class="max-h-48 w-auto rounded-lg object-contain hidden" />
+      <div id="fp-empty" class="text-center text-xs text-slate-400">
+        <div class="text-3xl mb-1">🖼️</div>
+        Sin foto personalizada cargada en el ERP.<br/>La web usará su imagen actual (o logo).
+      </div>
+    </div>
+
+    <form id="fp-form" method="post" action="" enctype="multipart/form-data" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <div>
+        <label class="text-[11px] font-semibold text-slate-700 block mb-1">Seleccionar imagen (laptop o celular)</label>
+        <input id="fp-input" type="file" name="archivo" accept="image/jpeg,image/png,image/webp" required class="file-input file-input-bordered file-input-sm w-full bg-white" />
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button type="submit" class="btn btn-primary btn-sm text-white flex-1">📤 Subir foto</button>
+        <button type="button" onclick="closeModal('modal-foto-producto')" class="btn btn-ghost btn-sm">Cerrar</button>
+      </div>
+    </form>
+
+    <form id="fp-del-form" method="post" action="" class="hidden border-t border-slate-100 pt-2" onsubmit="return confirm('¿Quitar la foto personalizada de este producto?')">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <button type="submit" class="btn btn-xs btn-ghost text-red-600 w-full">🗑️ Quitar foto ERP</button>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal Tarifas Exclusivo por Producto -->
+<dialog id="modal-tarifas-producto" class="modal">
+  <div class="modal-box bg-white max-w-2xl space-y-4">
+    <div class="flex justify-between items-center">
+      <div>
+        <h3 class="text-sm font-bold text-slate-900">💰 Tarifas y Bonos · <span id="tp-lbl" class="text-emerald-700"></span></h3>
+        <p class="text-[11px] text-slate-500">Gestiona únicamente los tramos de precio de este producto (IGV 18% incluido).</p>
+      </div>
+      <button type="button" onclick="closeModal('modal-tarifas-producto')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+
+    <div class="overflow-x-auto rounded-xl border border-slate-200">
+      <table class="table table-xs w-full">
+        <thead>
+          <tr class="bg-slate-50 text-slate-600">
+            <th>Rango (unid.)</th>
+            <th>Precio c/u</th>
+            <th>Bonificación</th>
+            <th class="text-right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="tp-tbody"></tbody>
+      </table>
+    </div>
+
+    <form method="post" action="/productos/tarifa" class="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="tarifa_id" id="tp-id" value="" />
+      <input type="hidden" name="producto" id="tp-prod" value="" />
+      <div class="flex items-center justify-between">
+        <span class="font-bold text-emerald-900" id="tp-form-title">➕ Agregar nuevo tramo</span>
+        <button type="button" onclick="resetTarifaProdForm()" class="btn btn-xs btn-ghost text-slate-500">Limpiar</button>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div><label class="text-[11px] text-slate-600">Mínimo</label><input type="number" min="1" name="min_qty" id="tp-min" value="1" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-600">Máximo (vacío=∞)</label><input type="number" min="1" name="max_qty" id="tp-max" placeholder="∞" class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-600">Precio S/</label><input type="number" step="0.01" min="0.01" name="precio" id="tp-pre" required class="input input-bordered input-sm w-full bg-white" /></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-[11px] text-slate-600">Unid. Bono (0=sin)</label><input type="number" min="0" name="bonificacion_unidades" id="tp-bu" value="0" class="input input-bordered input-sm w-full bg-white" /></div>
+        <div>
+          <label class="text-[11px] text-slate-600">Producto Bonificado</label>
+          <select name="bonificacion_producto" id="tp-bp" class="select select-bordered select-sm w-full bg-white">
+            <option value="">Mismo producto</option>
+            {% for p in productos_lista %}<option value="{{ p.codigo }}">{{ p.nombre }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closeModal('modal-tarifas-producto')" class="btn btn-ghost btn-sm">Cerrar</button>
+        <button type="submit" class="btn btn-success btn-sm text-white">Guardar tramo</button>
+      </div>
+    </form>
+  </div>
+</dialog>
 
 <!-- Modal Producto Multi-Línea -->
 <dialog id="modal-producto" class="modal">
@@ -313,9 +462,19 @@
           </select>
         </div>
       </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Descripción corta (tarjeta web)</label>
+          <input type="text" name="descripcion_corta" id="pr-desc" maxlength="160" placeholder="Uso, compatibilidad o presentación..." class="input input-bordered input-sm w-full bg-white" />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">URL web / Slug (auto si vacío)</label>
+          <input type="text" name="slug_web" id="pr-slug" maxlength="60" placeholder="filtro-sedimentos-10" class="input input-bordered input-sm w-full bg-white font-mono lowercase" />
+        </div>
+      </div>
       <div>
-        <label class="text-[11px] font-semibold text-slate-600">Descripción corta (opcional)</label>
-        <input type="text" name="descripcion_corta" id="pr-desc" maxlength="160" placeholder="Uso, compatibilidad o presentación..." class="input input-bordered input-sm w-full bg-white" />
+        <label class="text-[11px] font-semibold text-slate-600">Descripción extendida para ficha web (texto plano, máx. 1200 car.)</label>
+        <textarea name="descripcion_web" id="pr-desc-web" maxlength="1200" rows="3" placeholder="Detalles, especificaciones técnicas, compatibilidad y recomendaciones..." class="textarea textarea-bordered textarea-sm w-full bg-white"></textarea>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div><label class="text-[11px] text-slate-500">Stock inicial</label><input type="number" step="0.01" min="0" name="stock_actual" id="pr-stk" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
@@ -394,7 +553,7 @@
   </div>
 </dialog>
 
-<!-- Modal Tarifa -->
+<!-- Modal Tarifa Global -->
 <dialog id="modal-tarifa" class="modal">
   <div class="modal-box bg-white max-w-md">
     <div class="flex justify-between items-center mb-3">
@@ -464,6 +623,11 @@
 {% block scripts %}
 <script>
 let CAT_ACTUAL = 'TODAS';
+const TARIFAS_POR_PROD = {{ tarifas_por_prod|tojson }};
+const CSRF_TOK = {{ csrf_token|tojson }};
+const PRODUCTOS_NOMBRES = {
+  {% for p in productos_lista %}{{ p.codigo|tojson }}: {{ p.nombre|tojson }},{% endfor %}
+};
 
 function filtrarProductosCategoria(cat) {
   CAT_ACTUAL = cat;
@@ -485,6 +649,153 @@ function aplicarFiltroProductos() {
   });
 }
 
+function abrirFotoProducto(p) {
+  document.getElementById('fp-lbl').textContent = (p.sku || p.codigo) + ' · ' + p.nombre;
+  const enc = encodeURIComponent(p.codigo);
+  document.getElementById('fp-form').action = '/productos/' + enc + '/imagen';
+  document.getElementById('fp-del-form').action = '/productos/' + enc + '/imagen/eliminar';
+  const input = document.getElementById('fp-input');
+  input.value = '';
+  const prev = document.getElementById('fp-preview');
+  const empty = document.getElementById('fp-empty');
+  const delForm = document.getElementById('fp-del-form');
+  if (p.imagen_web) {
+    prev.src = '/productos/' + enc + '/imagen?v=' + encodeURIComponent(p.imagen_hash || '1');
+    prev.classList.remove('hidden');
+    empty.classList.add('hidden');
+    delForm.classList.remove('hidden');
+  } else {
+    prev.removeAttribute('src');
+    prev.classList.add('hidden');
+    empty.classList.remove('hidden');
+    delForm.classList.add('hidden');
+  }
+  openModal('modal-foto-producto');
+}
+
+document.getElementById('fp-input')?.addEventListener('change', function () {
+  const file = this.files && this.files[0];
+  const prev = document.getElementById('fp-preview');
+  const empty = document.getElementById('fp-empty');
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) {
+    alert('La imagen supera el límite de 5 MB.');
+    this.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    if (typeof ev.target?.result === 'string') {
+      prev.src = ev.target.result;
+      prev.classList.remove('hidden');
+      empty.classList.add('hidden');
+    }
+  };
+  reader.readAsDataURL(file);
+});
+
+function abrirTarifasProducto(p) {
+  document.getElementById('tp-lbl').textContent = (p.sku || p.codigo) + ' · ' + p.nombre;
+  document.getElementById('tp-prod').value = p.codigo;
+  resetTarifaProdForm();
+  const tbody = document.getElementById('tp-tbody');
+  tbody.innerHTML = '';
+  const lista = TARIFAS_POR_PROD[p.codigo] || [];
+  if (!lista.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 4;
+    td.className = 'text-center text-slate-400 py-4';
+    td.textContent = 'Sin tarifas configuradas aún. Agrega el primer tramo abajo.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  } else {
+    lista.forEach((t) => {
+      const tr = document.createElement('tr');
+      tr.className = 'hover';
+
+      const tdRango = document.createElement('td');
+      tdRango.className = 'tabular-nums font-medium';
+      if (t.max_qty && Number(t.max_qty) === Number(t.min_qty)) {
+        tdRango.textContent = t.min_qty + ' unid.';
+      } else if (t.max_qty) {
+        tdRango.textContent = t.min_qty + ' – ' + t.max_qty + ' unid.';
+      } else {
+        tdRango.textContent = t.min_qty + '+ unid.';
+      }
+
+      const tdPre = document.createElement('td');
+      tdPre.className = 'tabular-nums font-bold text-emerald-700';
+      tdPre.textContent = 'S/ ' + Number(t.precio).toFixed(2);
+
+      const tdBono = document.createElement('td');
+      if (Number(t.bonificacion_unidades || 0) > 0) {
+        const sp = document.createElement('span');
+        sp.className = 'pill pill-amber';
+        const bp = t.bonificacion_producto || p.codigo;
+        sp.textContent = '🎁 +' + t.bonificacion_unidades + ' ' + (PRODUCTOS_NOMBRES[bp] || bp).slice(0, 20);
+        tdBono.appendChild(sp);
+      } else {
+        tdBono.className = 'text-slate-400';
+        tdBono.textContent = '—';
+      }
+
+      const tdAcc = document.createElement('td');
+      tdAcc.className = 'text-right whitespace-nowrap space-x-1';
+      const btnEd = document.createElement('button');
+      btnEd.type = 'button';
+      btnEd.className = 'btn btn-xs btn-ghost border border-slate-200';
+      btnEd.textContent = '✏️';
+      btnEd.onclick = () => cargarTramoEnModalProducto(t);
+      tdAcc.appendChild(btnEd);
+
+      const fDel = document.createElement('form');
+      fDel.method = 'post';
+      fDel.action = '/productos/tarifa/' + encodeURIComponent(String(t.id)) + '/eliminar';
+      fDel.className = 'inline';
+      fDel.onsubmit = () => confirm('¿Eliminar tramo de tarifa?');
+      const hCsrf = document.createElement('input');
+      hCsrf.type = 'hidden';
+      hCsrf.name = '_csrf_token';
+      hCsrf.value = CSRF_TOK;
+      fDel.appendChild(hCsrf);
+      const btnDel = document.createElement('button');
+      btnDel.type = 'submit';
+      btnDel.className = 'btn btn-xs btn-ghost text-red-600';
+      btnDel.textContent = '✕';
+      fDel.appendChild(btnDel);
+      tdAcc.appendChild(fDel);
+
+      tr.appendChild(tdRango);
+      tr.appendChild(tdPre);
+      tr.appendChild(tdBono);
+      tr.appendChild(tdAcc);
+      tbody.appendChild(tr);
+    });
+  }
+  openModal('modal-tarifas-producto');
+}
+
+function cargarTramoEnModalProducto(t) {
+  document.getElementById('tp-form-title').textContent = '✏️ Editando tramo #' + t.id;
+  document.getElementById('tp-id').value = t.id;
+  document.getElementById('tp-min').value = t.min_qty;
+  document.getElementById('tp-max').value = t.max_qty || '';
+  document.getElementById('tp-pre').value = t.precio;
+  document.getElementById('tp-bu').value = t.bonificacion_unidades || 0;
+  document.getElementById('tp-bp').value = t.bonificacion_producto || '';
+}
+
+function resetTarifaProdForm() {
+  document.getElementById('tp-form-title').textContent = '➕ Agregar nuevo tramo';
+  document.getElementById('tp-id').value = '';
+  document.getElementById('tp-min').value = 1;
+  document.getElementById('tp-max').value = '';
+  document.getElementById('tp-pre').value = '';
+  document.getElementById('tp-bu').value = 0;
+  document.getElementById('tp-bp').value = '';
+}
+
 function abrirNuevoProducto() { resetProdForm(); openModal('modal-producto'); }
 function editarProducto(p) {
   document.getElementById('prod-form-title').textContent = 'Editando Producto ' + p.codigo + ' (' + (p.sku || '') + ')';
@@ -494,6 +805,8 @@ function editarProducto(p) {
   document.getElementById('pr-uni').value = p.unidad || 'und';
   document.getElementById('pr-nom').value = p.nombre || '';
   document.getElementById('pr-desc').value = p.descripcion_corta || '';
+  document.getElementById('pr-slug').value = p.slug_web || '';
+  document.getElementById('pr-desc-web').value = p.descripcion_web || '';
   document.getElementById('pr-lit').value = p.litros || 0;
   document.getElementById('pr-stk').value = p.stock_actual || 0;
   document.getElementById('pr-smin').value = p.stock_minimo || 0;
@@ -509,7 +822,7 @@ function editarProducto(p) {
 }
 function resetProdForm() {
   document.getElementById('prod-form-title').textContent = 'Nuevo Producto (solo ERP por defecto)';
-  ['pr-cod','pr-sku','pr-nom','pr-desc'].forEach(id => document.getElementById(id).value = '');
+  ['pr-cod','pr-sku','pr-nom','pr-desc','pr-slug','pr-desc-web'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('pr-cat').value = 'FILTROS';
   document.getElementById('pr-uni').value = 'und';
   document.getElementById('pr-lit').value = 0;

@@ -9,26 +9,31 @@ import logging
 import os
 import urllib.error
 import urllib.request
+from collections import defaultdict
+from pathlib import Path
 from typing import Optional, Tuple
 
-from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 import security
-from database import db_session, rows
-from routers.deps import base_ctx, redir, require_module, templates
+from database import PRODUCTOS_IMG_DIR, db_session, rows
+from routers.deps import base_ctx, read_upload_limited, redir, require_module, safe_mime_for_filename, templates, validate_file_magic
 from services import (
+    ALLOWED_PRODUCT_IMG_EXT,
     BusinessError,
     agregar_catalogo,
     cambiar_disponibilidad_web,
     cambiar_modulo_paralelo,
     cambiar_publicar_web,
+    eliminar_imagen_producto,
     eliminar_producto,
     eliminar_tarifa,
     eliminar_zona_entrega,
     estado_sync_web,
     exportar_catalogo_web,
+    guardar_imagen_producto,
     guardar_producto,
     guardar_tarifa,
     guardar_zona_entrega,
@@ -45,6 +50,7 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 _CATALOGOS_PERMITIDOS = {"ZONA", "TURNO", "TIPO_INSUMO", "UNIDAD_INSUMO", "CAT_ACTIVO", "MEDIO_PAGO", "GRUPO_COMPRA"}
+_MAX_PRODUCT_IMG_BYTES = 5 * 1024 * 1024
 
 
 def _disparar_sync_web_github(repo: str, token: str) -> Tuple[bool, str]:
@@ -129,10 +135,15 @@ def productos_page(request: Request):
             "FROM producto_stock_mov m LEFT JOIN productos p ON p.codigo=m.producto_codigo "
             "ORDER BY m.id DESC LIMIT 40"
         ))
+        tars = tarifas(conn)
+        tarifas_por_prod = defaultdict(list)
+        for t in tars:
+            tarifas_por_prod[t["producto"]].append(t)
         ctx.update({
             "productos_lista": prods_lista,
             "movimientos_stock": movs_stock,
-            "tarifas_lista": tarifas(conn),
+            "tarifas_lista": tars,
+            "tarifas_por_prod": dict(tarifas_por_prod),
             "zonas_entrega_lista": zonas_entrega_listado(conn, solo_activos=False),
             "github_sync_configurado": bool((os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()),
             "github_web_repo": (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip(),
@@ -267,6 +278,114 @@ def post_toggle_stock_web(request: Request, codigo: str):
         return redir("/productos", err=str(e))
 
 
+@router.post("/productos/{codigo}/imagen")
+async def post_subir_imagen_producto(request: Request, codigo: str, archivo: UploadFile = File(...)):
+    with db_session() as conn:
+        user = require_module(request, conn, "productos_admin")
+    ext = Path(archivo.filename or "").suffix.lower()
+    if ext not in ALLOWED_PRODUCT_IMG_EXT:
+        return redir("/productos", err="Formato no permitido. Solo imágenes JPG, PNG o WEBP.")
+    try:
+        data = await read_upload_limited(archivo, _MAX_PRODUCT_IMG_BYTES)
+        validate_file_magic(data, ext)
+    except HTTPException as e:
+        return redir("/productos", err=str(e.detail))
+    except ValueError as e:
+        return redir("/productos", err=str(e))
+    try:
+        with db_session() as conn:
+            info = guardar_imagen_producto(conn, codigo, data, ext)
+            security.log_audit(
+                conn, user, "productos", "IMAGEN_WEB", "producto", info["codigo"],
+                f"Actualizó foto web de {info['codigo']} ({info['imagen_hash']})",
+            )
+            msg = f"Foto de {info['codigo']} actualizada correctamente."
+            ok, detalle = _ejecutar_sync_web(conn, user, f"Foto web {info['codigo']} actualizada", respetar_auto=True)
+            if ok:
+                msg += " Web sincronizándose (~1 min)."
+            else:
+                msg += f" ({detalle})"
+        return redir("/productos", msg=msg)
+    except BusinessError as e:
+        return redir("/productos", err=str(e))
+
+
+@router.post("/productos/{codigo}/imagen/eliminar")
+def post_eliminar_imagen_producto(request: Request, codigo: str):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "productos_admin")
+            cod = codigo.strip().upper()
+            eliminar_imagen_producto(conn, cod)
+            security.log_audit(
+                conn, user, "productos", "IMAGEN_WEB_DEL", "producto", cod,
+                f"Eliminó foto web personalizada de {cod}",
+            )
+            msg = f"Foto personalizada de {cod} eliminada."
+            ok, detalle = _ejecutar_sync_web(conn, user, f"Foto web {cod} eliminada", respetar_auto=True)
+            if ok:
+                msg += " Web sincronizándose (~1 min)."
+            else:
+                msg += f" ({detalle})"
+        return redir("/productos", msg=msg)
+    except BusinessError as e:
+        return redir("/productos", err=str(e))
+
+
+def _servir_imagen_producto_segura(filename: str, cache_control: str) -> FileResponse:
+    safe_name = Path(filename or "").name
+    if not safe_name or safe_name != (filename or ""):
+        raise HTTPException(404, "Imagen no encontrada.")
+    base_dir = PRODUCTOS_IMG_DIR.resolve()
+    target = (base_dir / safe_name).resolve()
+    if not target.is_relative_to(base_dir) or not target.exists() or not target.is_file():
+        raise HTTPException(404, "Imagen no encontrada.")
+    return FileResponse(
+        path=str(target),
+        media_type=safe_mime_for_filename(safe_name),
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": cache_control,
+        },
+    )
+
+
+@router.get("/productos/{codigo}/imagen")
+def get_imagen_producto(request: Request, codigo: str):
+    with db_session() as conn:
+        require_module(request, conn, "productos")
+        cod = codigo.strip().upper()
+        row = conn.execute("SELECT imagen_web FROM productos WHERE codigo=?", (cod,)).fetchone()
+        if not row or not (row["imagen_web"] or "").strip():
+            raise HTTPException(404, "El producto no tiene imagen personalizada.")
+        fname = row["imagen_web"].strip()
+    return _servir_imagen_producto_segura(fname, "private, max-age=300")
+
+
+@router.get("/api/public/productos/{codigo}/imagen")
+def api_public_imagen_producto(request: Request, codigo: str):
+    """Endpoint seguro para que GitHub Actions descargue la foto hacia el CDN de Cloudflare Pages."""
+    client_ip = (request.client.host if request.client else "unknown")[:64]
+    if not security.check_public_api_rate_limit(client_ip):
+        raise HTTPException(429, "Demasiadas solicitudes. Intenta nuevamente en un minuto.")
+    expected_token = (os.environ.get("ERP_CATALOGO_TOKEN") or "").strip()
+    if expected_token:
+        sent_token = (request.headers.get("x-catalog-token") or "").strip()
+        if not sent_token or not hmac.compare_digest(sent_token, expected_token):
+            raise HTTPException(403, "Token de acceso al catálogo inválido.")
+    cod = "".join(c for c in (codigo or "").upper().strip() if c.isalnum() or c in ("_", "-"))[:16]
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT imagen_web FROM productos WHERE codigo=? AND activo=1 AND COALESCE(publicar_web,0)=1",
+            (cod,),
+        ).fetchone()
+        if not row or not (row["imagen_web"] or "").strip():
+            raise HTTPException(404, "Imagen pública no disponible para este producto.")
+        fname = row["imagen_web"].strip()
+    return _servir_imagen_producto_segura(fname, "no-store")
+
+
 @router.post("/productos/guardar")
 def post_guardar_producto(
     request: Request,
@@ -276,6 +395,8 @@ def post_guardar_producto(
     categoria: str = Form("OTROS"),
     unidad: str = Form("und"),
     descripcion_corta: str = Form(""),
+    slug_web: str = Form(""),
+    descripcion_web: str = Form(""),
     litros: float = Form(0.0),
     stock_actual: Optional[str] = Form(None),
     stock_minimo: float = Form(0.0),
@@ -297,7 +418,9 @@ def post_guardar_producto(
             user = require_module(request, conn, "productos_admin")
             payload = {
                 "codigo": codigo, "sku": sku, "nombre": nombre, "categoria": categoria,
-                "unidad": unidad, "descripcion_corta": descripcion_corta, "litros": litros,
+                "unidad": unidad, "descripcion_corta": descripcion_corta,
+                "slug_web": slug_web, "descripcion_web": descripcion_web,
+                "litros": litros,
                 "stock_minimo": stock_minimo,
                 "producible": bool(producible), "cuenta_bidones": bool(cuenta_bidones),
                 "requiere_lote": bool(requiere_lote), "orden": orden,

@@ -19,6 +19,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("ERP_DB_PATH", BASE_DIR / "erp_acqua.db"))
 PROMOS_DIR = BASE_DIR / "static" / "promos"
 DOCS_DIR = BASE_DIR / "uploads" / "documentos"
+PRODUCTOS_IMG_DIR = BASE_DIR / "uploads" / "productos"
 BACKUPS_DIR = BASE_DIR / "backups"
 
 SCHEMA = """
@@ -55,6 +56,10 @@ CREATE TABLE IF NOT EXISTS productos (
     categoria TEXT DEFAULT 'AGUA',
     unidad TEXT DEFAULT 'und',
     descripcion_corta TEXT DEFAULT '',
+    descripcion_web TEXT DEFAULT '',
+    slug_web TEXT DEFAULT '',
+    imagen_web TEXT DEFAULT '',
+    imagen_hash TEXT DEFAULT '',
     litros REAL DEFAULT 0,
     producible INTEGER DEFAULT 0,
     cuenta_bidones INTEGER DEFAULT 0,
@@ -782,6 +787,10 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("productos", "categoria", "TEXT DEFAULT 'AGUA'")
     add_col("productos", "unidad", "TEXT DEFAULT 'und'")
     add_col("productos", "descripcion_corta", "TEXT DEFAULT ''")
+    add_col("productos", "descripcion_web", "TEXT DEFAULT ''")
+    add_col("productos", "slug_web", "TEXT DEFAULT ''")
+    add_col("productos", "imagen_web", "TEXT DEFAULT ''")
+    add_col("productos", "imagen_hash", "TEXT DEFAULT ''")
     add_col("productos", "publicar_web", "INTEGER DEFAULT 0")
     add_col("productos", "en_modulo_paralelo", "INTEGER DEFAULT 0")
     add_col("productos", "stock_actual", "REAL DEFAULT 0")
@@ -842,7 +851,7 @@ def init_db(db_path: Path | None = None) -> None:
     from models import BOM, ITEMS_DEFAULT, PRODUCTOS, TARIFAS_DEFAULT, ZONAS_ENTREGA_DEFAULT
     import security
 
-    for d in (PROMOS_DIR, DOCS_DIR, BACKUPS_DIR, Path(db_path or DB_PATH).parent):
+    for d in (PROMOS_DIR, DOCS_DIR, PRODUCTOS_IMG_DIR, BACKUPS_DIR, Path(db_path or DB_PATH).parent):
         d.mkdir(parents=True, exist_ok=True)
 
     with db_session(db_path) as conn:
@@ -890,6 +899,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_v214_empresa_y_hielo(conn)
         _migrar_v216_clientes_y_hielo(conn)
         _migrar_v30_multilinea_sku_sync(conn)
+        _asegurar_slugs_web(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1223,6 +1233,29 @@ def _migrar_v30_multilinea_sku_sync(conn: sqlite3.Connection) -> None:
         conn.execute("INSERT OR IGNORE INTO config(clave, valor) VALUES (?, ?)", (k, v))
 
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v30_multilinea', '1')")
+
+
+def _asegurar_slugs_web(conn: sqlite3.Connection) -> None:
+    """Asigna de forma idempotente un slug_web determinista a cada producto sin slug."""
+    from services import generar_slug_web
+
+    usados = {
+        (r["slug_web"] or "").strip().lower()
+        for r in conn.execute("SELECT slug_web FROM productos WHERE slug_web IS NOT NULL AND TRIM(slug_web)!=''")
+    }
+    sin_slug = conn.execute(
+        "SELECT codigo, nombre FROM productos WHERE slug_web IS NULL OR TRIM(slug_web)=''"
+    ).fetchall()
+    for row in sin_slug:
+        base = generar_slug_web(row["codigo"], row["nombre"])
+        slug = base
+        idx = 2
+        while slug in usados:
+            suf = f"-{idx}"
+            slug = f"{base[:60 - len(suf)]}{suf}"
+            idx += 1
+        usados.add(slug)
+        conn.execute("UPDATE productos SET slug_web=? WHERE codigo=?", (slug, row["codigo"]))
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

@@ -14,16 +14,20 @@ Reglas clave implementadas:
 """
 from __future__ import annotations
 
+import hashlib
+import io
 import math
 import re
 import sqlite3
+import unicodedata
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import prediction_engine
-from database import cfg_float, get_config, rows
+from database import PRODUCTOS_IMG_DIR, cfg_float, get_config, rows
 from models import (
     BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, ENCARGADOS_CALIDAD, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
     LIMITE_BOLETAS_RUS_UIT, LIMITES_MICRO, LIMITES_VMA, MEDIOS_BANCARIZADOS, MEDIOS_PAGO_VENTA,
@@ -144,6 +148,120 @@ def estado_sync_web(conn) -> Dict[str, Any]:
     }
 
 
+ALLOWED_PRODUCT_IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
+BASE_SLUGS_WEB: Dict[str, str] = {
+    "AGUA10": "agua-10l",
+    "BID20C": "bidon-20l-completo",
+    "BID20R": "bidon-20l-recarga",
+    "ICE15KG": "hielo-1-5kg",
+    "ICE3KG": "hielo-3kg",
+}
+
+
+def generar_slug_web(codigo: str, nombre: str = "", slug_custom: str = "") -> str:
+    cod = (codigo or "").strip().upper()
+    custom = (slug_custom or "").strip().lower()
+    if not custom and cod in BASE_SLUGS_WEB:
+        return BASE_SLUGS_WEB[cod]
+    raw = custom or (nombre or "").strip().lower() or cod.lower()
+    norm = unicodedata.normalize("NFKD", raw).encode("ascii", "ignore").decode("ascii").lower()
+    norm = re.sub(r"[^a-z0-9]+", "-", norm).strip("-")
+    norm = re.sub(r"-{2,}", "-", norm)[:60].strip("-")
+    if len(norm) < 2:
+        cod_norm = re.sub(r"[^a-z0-9]+", "-", cod.lower()).strip("-")[:50]
+        norm = cod_norm if len(cod_norm) >= 2 else f"prod-{cod_norm or 'item'}"
+    return norm
+
+
+def _resolver_ruta_imagen_producto(nombre_archivo: str) -> Optional[Path]:
+    safe = Path(nombre_archivo or "").name
+    if not safe or safe != (nombre_archivo or ""):
+        return None
+    base = PRODUCTOS_IMG_DIR.resolve()
+    target = (base / safe).resolve()
+    if not target.is_relative_to(base):
+        return None
+    return target
+
+
+def _borrar_archivo_imagen_producto(nombre_archivo: str) -> None:
+    if not nombre_archivo:
+        return
+    target = _resolver_ruta_imagen_producto(nombre_archivo)
+    if target and target.exists() and target.is_file():
+        try:
+            target.unlink()
+        except OSError:
+            pass
+
+
+def _optimizar_imagen_producto(data: bytes, ext: str) -> Tuple[bytes, str]:
+    """Re-codifica a WebP y elimina metadatos EXIF/GPS si Pillow está instalado."""
+    ext_low = (ext or "").lower()
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        return data, ext_low
+    with Image.open(io.BytesIO(data)) as img:
+        img = ImageOps.exif_transpose(img)
+        if img.mode in ("RGBA", "LA", "P"):
+            img = img.convert("RGBA")
+        else:
+            img = img.convert("RGB")
+        img.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        img.save(out, format="WEBP", quality=84, method=4)
+        return out.getvalue(), ".webp"
+
+
+def guardar_imagen_producto(conn, codigo: str, data: bytes, ext: str) -> Dict[str, str]:
+    """Valida, optimiza (si Pillow disponible), guarda con hash y registra en DB la foto web."""
+    cod = "".join(c for c in (codigo or "").upper().strip() if c.isalnum() or c in ("_", "-"))[:16]
+    row = conn.execute(
+        "SELECT codigo, imagen_web, publicar_web FROM productos WHERE codigo=?", (cod,)
+    ).fetchone()
+    if not row:
+        raise BusinessError(f"Producto no encontrado: {cod}")
+    ext_low = (ext or "").lower()
+    if ext_low not in ALLOWED_PRODUCT_IMG_EXT:
+        raise BusinessError("Formato no permitido. Usa JPG, PNG o WEBP.")
+    if not data:
+        raise BusinessError("El archivo de imagen está vacío.")
+    data_final, ext_final = _optimizar_imagen_producto(data, ext_low)
+    digest = hashlib.sha256(data_final).hexdigest()[:12]
+    PRODUCTOS_IMG_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{cod}_{digest}{ext_final}"
+    target = _resolver_ruta_imagen_producto(filename)
+    if not target:
+        raise BusinessError("Ruta de almacenamiento inválida.")
+    anterior = (row["imagen_web"] or "").strip()
+    target.write_bytes(data_final)
+    if anterior and anterior != filename:
+        _borrar_archivo_imagen_producto(anterior)
+    conn.execute(
+        "UPDATE productos SET imagen_web=?, imagen_hash=? WHERE codigo=?",
+        (filename, digest, cod),
+    )
+    if int(row["publicar_web"] or 0) == 1:
+        marcar_sync_web_pendiente(conn, f"Foto web de {cod} actualizada")
+    return {"codigo": cod, "imagen_web": filename, "imagen_hash": digest}
+
+
+def eliminar_imagen_producto(conn, codigo: str) -> None:
+    cod = (codigo or "").strip().upper()
+    row = conn.execute(
+        "SELECT codigo, imagen_web, publicar_web FROM productos WHERE codigo=?", (cod,)
+    ).fetchone()
+    if not row:
+        raise BusinessError(f"Producto no encontrado: {cod}")
+    anterior = (row["imagen_web"] or "").strip()
+    if anterior:
+        _borrar_archivo_imagen_producto(anterior)
+    conn.execute("UPDATE productos SET imagen_web='', imagen_hash='' WHERE codigo=?", (cod,))
+    if anterior and int(row["publicar_web"] or 0) == 1:
+        marcar_sync_web_pendiente(conn, f"Foto web de {cod} eliminada")
+
+
 def productos_map(conn, solo_activos: bool = False) -> Dict[str, Dict]:
     res: Dict[str, Dict] = {}
     q = "SELECT * FROM productos" + (" WHERE activo=1" if solo_activos else "") + " ORDER BY orden, codigo"
@@ -154,6 +272,8 @@ def productos_map(conn, solo_activos: bool = False) -> Dict[str, Dict]:
             cat = "OTROS"
         cod = r["codigo"]
         sku = ((r["sku"] if "sku" in keys else "") or "").strip().upper() or generar_sku_sugerido(cod, cat)
+        slug_raw = (r["slug_web"] if "slug_web" in keys else "") or ""
+        slug_web = generar_slug_web(cod, r["nombre"], slug_raw)
         res[cod] = {
             "codigo": cod,
             "sku": sku,
@@ -163,6 +283,10 @@ def productos_map(conn, solo_activos: bool = False) -> Dict[str, Dict]:
             "categoria_icono": CATEGORIAS_PRODUCTO_MAP[cat]["icono"],
             "unidad": ((r["unidad"] if "unidad" in keys else "") or "und").strip() or "und",
             "descripcion_corta": ((r["descripcion_corta"] if "descripcion_corta" in keys else "") or "").strip(),
+            "descripcion_web": ((r["descripcion_web"] if "descripcion_web" in keys else "") or "").strip(),
+            "slug_web": slug_web,
+            "imagen_web": ((r["imagen_web"] if "imagen_web" in keys else "") or "").strip(),
+            "imagen_hash": ((r["imagen_hash"] if "imagen_hash" in keys else "") or "").strip(),
             "litros": float(r["litros"] or 0),
             "producible": bool(r["producible"]),
             "cuenta_bidones": bool(r["cuenta_bidones"]),
@@ -208,14 +332,26 @@ def guardar_producto(conn, d: Dict[str, Any]) -> str:
         raise BusinessError(f"El SKU '{sku}' ya está asignado al producto '{dup_sku['codigo']}'.")
     unidad = (d.get("unidad") or "und").strip()[:20] or "und"
     desc_corta = (d.get("descripcion_corta") or "").strip()[:160]
+    desc_web = (d.get("descripcion_web") or "").strip()[:1200]
     litros = float(d.get("litros") or 0)
     producible = int(bool(d.get("producible")))
     cuenta_bidones = int(bool(d.get("cuenta_bidones")))
     requiere_lote = int(bool(d.get("requiere_lote")))
     orden = int(d.get("orden") or 50)
     stock_min = max(0.0, float(d.get("stock_minimo") or 0))
+    slug_base = generar_slug_web(cod, nombre, d.get("slug_web") or "")
+    slug_val = slug_base
+    usados_slug = {
+        (r["slug_web"] or "").strip().lower()
+        for r in conn.execute("SELECT slug_web FROM productos WHERE codigo!=? AND slug_web IS NOT NULL AND TRIM(slug_web)!=''", (cod,))
+    }
+    s_idx = 2
+    while slug_val in usados_slug:
+        suf = f"-{s_idx}"
+        slug_val = f"{slug_base[:60 - len(suf)]}{suf}"
+        s_idx += 1
     existe = conn.execute(
-        "SELECT codigo, disponible_web, publicar_web, en_modulo_paralelo, stock_actual, control_stock_web "
+        "SELECT codigo, disponible_web, publicar_web, en_modulo_paralelo, stock_actual, control_stock_web, slug_web, descripcion_web "
         "FROM productos WHERE codigo=?",
         (cod,),
     ).fetchone()
@@ -233,11 +369,15 @@ def guardar_producto(conn, d: Dict[str, Any]) -> str:
         stock_val = max(0.0, float(stock_in)) if stock_in not in (None, "") else float(existe["stock_actual"] or 0)
         if ctrl_val == 1 and not par_val and not requiere_lote:
             disp_val = 1 if stock_val > 0 else 0
+        if "descripcion_web" not in d:
+            desc_web = (existe["descripcion_web"] or "")
+        if not (d.get("slug_web") or "").strip() and (existe["slug_web"] or "").strip():
+            slug_val = (existe["slug_web"] or "").strip().lower()
         conn.execute(
-            "UPDATE productos SET sku=?, nombre=?, categoria=?, unidad=?, descripcion_corta=?, litros=?, "
+            "UPDATE productos SET sku=?, nombre=?, categoria=?, unidad=?, descripcion_corta=?, descripcion_web=?, slug_web=?, litros=?, "
             "producible=?, cuenta_bidones=?, requiere_lote=?, activo=1, disponible_web=?, publicar_web=?, "
             "en_modulo_paralelo=?, stock_actual=?, stock_minimo=?, control_stock_web=?, orden=? WHERE codigo=?",
-            (sku, nombre, cat, unidad, desc_corta, litros, producible, cuenta_bidones, requiere_lote,
+            (sku, nombre, cat, unidad, desc_corta, desc_web, slug_val, litros, producible, cuenta_bidones, requiere_lote,
              disp_val, pub_val, par_val, stock_val, stock_min, ctrl_val, orden, cod),
         )
         if pub_val == 1 or int(existe["publicar_web"] or 0) != pub_val:
@@ -252,10 +392,10 @@ def guardar_producto(conn, d: Dict[str, Any]) -> str:
         if ctrl_val == 1 and not par_val and not requiere_lote:
             disp_val = 1 if stock_val > 0 else 0
         conn.execute(
-            "INSERT INTO productos(codigo, sku, nombre, categoria, unidad, descripcion_corta, litros, producible, "
+            "INSERT INTO productos(codigo, sku, nombre, categoria, unidad, descripcion_corta, descripcion_web, slug_web, litros, producible, "
             "cuenta_bidones, requiere_lote, activo, disponible_web, publicar_web, en_modulo_paralelo, "
-            "stock_actual, stock_minimo, control_stock_web, orden) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)",
-            (cod, sku, nombre, cat, unidad, desc_corta, litros, producible, cuenta_bidones, requiere_lote,
+            "stock_actual, stock_minimo, control_stock_web, orden) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)",
+            (cod, sku, nombre, cat, unidad, desc_corta, desc_web, slug_val, litros, producible, cuenta_bidones, requiere_lote,
              disp_val, pub_val, par_val, stock_val, stock_min, ctrl_val, orden),
         )
         if pub_val == 1:
@@ -376,10 +516,15 @@ def eliminar_producto(conn, codigo: str) -> str:
         or conn.execute("SELECT COUNT(*) FROM lote_lineas WHERE producto=?", (codigo,)).fetchone()[0] > 0
     )
     if usado:
-        conn.execute("UPDATE productos SET activo=0 WHERE codigo=?", (codigo,))
+        conn.execute("UPDATE productos SET activo=0, publicar_web=0 WHERE codigo=?", (codigo,))
+        marcar_sync_web_pendiente(conn, f"Producto {codigo} desactivado")
         return "desactivado"
+    row_img = conn.execute("SELECT imagen_web FROM productos WHERE codigo=?", (codigo,)).fetchone()
+    if row_img and row_img["imagen_web"]:
+        _borrar_archivo_imagen_producto(row_img["imagen_web"])
     conn.execute("DELETE FROM tarifas WHERE producto=?", (codigo,))
     conn.execute("DELETE FROM productos WHERE codigo=?", (codigo,))
+    marcar_sync_web_pendiente(conn, f"Producto {codigo} eliminado")
     return "eliminado"
 
 
@@ -3420,8 +3565,10 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
         })
 
     productos_out = []
+    codigos_ocultos = []
     for cod, p in prods.items():
         if not p.get("publicar_web"):
+            codigos_ocultos.append(cod)
             continue
         tramos = sorted(tar_por_prod.get(cod, []), key=lambda x: x["min_cantidad"])
         precios = [x["precio_unitario"] for x in tramos]
@@ -3430,24 +3577,32 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
             disp_final = s_erp > 0
         else:
             disp_final = bool(p.get("disponible_web", True))
+        img_web = (p.get("imagen_web") or "").strip()
+        img_hash = (p.get("imagen_hash") or "").strip()
         productos_out.append({
             "codigo": cod,
+            "slug": p.get("slug_web") or generar_slug_web(cod, p["nombre"]),
+            "orden": int(p.get("orden") or 99),
             "sku": p.get("sku") or generar_sku_sugerido(cod, p.get("categoria", "OTROS")),
             "categoria": p.get("categoria") or "OTROS",
             "unidad": p.get("unidad") or "und",
             "descripcion_corta": p.get("descripcion_corta") or "",
+            "descripcion_web": p.get("descripcion_web") or "",
             "nombre": p["nombre"],
             "litros": float(p.get("litros") or 0),
             "producible": bool(p.get("producible")),
             "disponible": disp_final,
             "control_stock_web": bool(p.get("control_stock_web")),
             "stock_erp": s_erp,
+            "imagen_hash": img_hash if img_web else "",
+            "imagen_url_sync": f"/api/public/productos/{cod}/imagen" if img_web else "",
             "min_cantidad": tramos[0]["min_cantidad"] if tramos else 1,
             "max_cantidad": tramos[-1]["max_cantidad"] if tramos else None,
             "precio_base": precios[0] if precios else 0.0,
             "precio_desde": min(precios) if precios else 0.0,
             "tarifas": tramos,
         })
+    codigos_ocultos.sort()
 
     distritos_entrega = []
     eq_codes = ("AGUA10", "BID20R", "BID20C", "ICE15KG", "ICE3KG")
@@ -3534,6 +3689,7 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
             "distritos": distritos_entrega,
         },
         "productos": productos_out,
+        "codigos_ocultos": codigos_ocultos,
     }
 
 
