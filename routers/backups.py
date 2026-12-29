@@ -37,6 +37,14 @@ def backups_page(request: Request):
         user = require_module(request, conn, "backups")
         ctx = base_ctx(request, "backups", "Gestor de Base de Datos y Backups", conn, user)
         db_file = Path(database.DB_PATH)
+        gh_status = backup_cloud.github_backup_status()
+        gh_backups = []
+        gh_error = ""
+        if gh_status["configured"]:
+            try:
+                gh_backups = backup_cloud.listar_backups_github()
+            except Exception as exc:
+                gh_error = str(exc)[:220]
         cloud_status = backup_cloud.gdrive_status()
         cloud_backups = []
         cloud_error = ""
@@ -49,11 +57,84 @@ def backups_page(request: Request):
             "backups": listar_backups(),
             "db_size_kb": round(db_file.stat().st_size / 1024, 1) if db_file.exists() else 0.0,
             "db_name": db_file.name,
+            "gh_status": gh_status,
+            "gh_backups": gh_backups,
+            "gh_error": gh_error,
             "cloud_status": cloud_status,
             "cloud_backups": cloud_backups,
             "cloud_error": cloud_error,
         })
         return templates.TemplateResponse(request, "backups.html", ctx)
+
+
+@router.post("/backups/github/subir")
+def post_subir_backup_github(request: Request, etiqueta: str = Form("manual")):
+    with db_session() as conn:
+        user = require_module(request, conn, "backups")
+        cfg = database.get_config(conn)
+        max_dias = max(3, min(365, int(database.cfg_float(cfg, "backup_retencion_dias") or 30)))
+        max_copias = max(3, min(365, int(database.cfg_float(cfg, "backup_retencion_copias") or 30)))
+    try:
+        info = backup_cloud.subir_backup_github(label=etiqueta, max_dias=max_dias, max_copias=max_copias)
+        ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with db_session() as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_cloud_ultimo_ok', ?)", (ahora,))
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_cloud_ultimo_archivo', ?)", (info["name"],))
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_cloud_ultimo_proveedor', 'GitHub Privado')")
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_cloud_ultimo_error', '')")
+            security.log_audit(
+                conn, user, "backups", "BACKUP_GITHUB", "github", info["name"],
+                f"Subió backup cifrado {info['name']} ({info['size_kb']} KB, podados={info['pruned']})",
+            )
+        extra = f" · {info['pruned']} antiguo(s) eliminado(s)" if info.get("pruned") else ""
+        return redir("/backups", msg=f"Respaldo cifrado subido a GitHub Privado: {info['name']}{extra}.")
+    except Exception as exc:
+        err_txt = str(exc)[:220]
+        logger.warning("Error subiendo backup cifrado a GitHub: %s", err_txt)
+        with db_session() as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_cloud_ultimo_error', ?)", (err_txt,))
+        return redir("/backups", err=f"No se pudo subir a GitHub: {err_txt}")
+
+
+@router.post("/backups/github/restaurar")
+def post_restaurar_backup_github(request: Request, filename: str = Form(...)):
+    with db_session() as conn:
+        user = require_module(request, conn, "backups")
+    try:
+        raw_db = backup_cloud.descargar_backup_github(filename)
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".db") as tmp:
+            tmp.write(raw_db)
+            tmp_path = Path(tmp.name)
+        try:
+            pre = restaurar_backup(tmp_path)
+        finally:
+            _unlink_quiet(tmp_path)
+        safe_name = Path(filename).name
+        with db_session() as conn:
+            security.log_audit(
+                conn, user, "backups", "RESTAURAR_GITHUB", "github", safe_name,
+                f"Restauró BD desde GitHub Privado ({safe_name}, previo={pre.name})",
+            )
+        return redir("/backups", msg=f"Base de datos restaurada desde GitHub Privado ({safe_name}). Respaldo previo: {pre.name}.")
+    except ValueError as exc:
+        return redir("/backups", err=f"Respaldo inválido: {exc}")
+    except Exception as exc:
+        logger.exception("Error restaurando backup desde GitHub Privado")
+        return redir("/backups", err=f"No se pudo restaurar desde GitHub: {str(exc)[:180]}")
+
+
+@router.post("/backups/github/eliminar")
+def post_eliminar_backup_github(request: Request, filename: str = Form(...), sha: str = Form(...)):
+    with db_session() as conn:
+        user = require_module(request, conn, "backups")
+    try:
+        backup_cloud.eliminar_backup_github(filename, sha)
+        with db_session() as conn:
+            security.log_audit(conn, user, "backups", "ELIMINAR_GITHUB", "github", Path(filename).name,
+                               f"Eliminó backup remoto {Path(filename).name}")
+        return redir("/backups", msg=f"Respaldo remoto eliminado de GitHub: {Path(filename).name}.")
+    except Exception as exc:
+        return redir("/backups", err=f"No se pudo eliminar respaldo remoto: {str(exc)[:180]}")
 
 
 @router.post("/backups/cloud/config")
@@ -143,17 +224,31 @@ def post_crear_backup_mod(request: Request, etiqueta: str = Form("manual")):
 def post_config_auto_backup(
     request: Request,
     backup_auto_activo: Optional[str] = Form(None),
+    backup_cloud_auto: Optional[str] = Form(None),
     backup_auto_horas: int = Form(24),
+    backup_retencion_dias: int = Form(30),
+    backup_retencion_copias: int = Form(30),
 ):
     horas = max(1, min(720, int(backup_auto_horas or 24)))
+    dias = max(3, min(365, int(backup_retencion_dias or 30)))
+    copias = max(3, min(365, int(backup_retencion_copias or 30)))
     with db_session() as conn:
         user = require_module(request, conn, "backups")
         conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_auto_activo', ?)",
                      ("1" if backup_auto_activo else "0",))
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_cloud_auto', ?)",
+                     ("1" if backup_cloud_auto else "0",))
         conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_auto_horas', ?)", (str(horas),))
-        security.log_audit(conn, user, "backups", "EDITAR", "auto_backup", str(horas),
-                           f"Auto-backup {'ACTIVO' if backup_auto_activo else 'INACTIVO'} cada {horas}h")
-    return redir("/backups", msg="Programación de backup automático actualizada.")
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_retencion_dias', ?)", (str(dias),))
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_retencion_copias', ?)", (str(copias),))
+        podados = backup_cloud.limpiar_backups_locales_antiguos(keep=copias, max_dias=dias)
+        security.log_audit(
+            conn, user, "backups", "EDITAR", "auto_backup", str(horas),
+            f"Auto-backup {'ON' if backup_auto_activo else 'OFF'} / Cloud {'ON' if backup_cloud_auto else 'OFF'} "
+            f"cada {horas}h, retención {dias}d / máx {copias} copias (podados local={podados})",
+        )
+    extra = f" ({podados} backup(s) local(es) antiguo(s) eliminado(s).)" if podados else ""
+    return redir("/backups", msg=f"Programación y retención por antigüedad actualizadas.{extra}")
 
 
 @router.get("/backups/descargar-actual")

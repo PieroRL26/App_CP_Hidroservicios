@@ -26,117 +26,185 @@
     </form>
   </section>
 
-  <!-- 2. AUTO-BACKUP CONFIGURABLE -->
+  <!-- 2. AUTO-BACKUP PROGRAMADO Y RETENCIÓN POR ANTIGÜEDAD -->
   <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
-    <h2 class="text-sm font-bold text-slate-900">2. Guardado Automático Programado</h2>
-    <p class="text-xs text-slate-500">Al iniciar o operar el ERP se verifica el intervalo y se crea un respaldo automático en <code>backups/</code>.</p>
-    <form method="post" action="/backups/config-auto" class="space-y-3 text-xs">
-      <label class="flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
-        <input type="checkbox" name="backup_auto_activo" value="1" {{ 'checked' if cfg.backup_auto_activo == '1' else '' }} class="checkbox checkbox-xs checkbox-primary" />
-        Activar respaldo automático
-      </label>
-      <div>
-        <label class="block text-slate-500 mb-1">Frecuencia (cada cuántas horas)</label>
-        <input type="number" min="1" max="720" name="backup_auto_horas" value="{{ cfg.backup_auto_horas or 24 }}" class="input input-bordered input-sm w-full bg-white" />
+    <h2 class="text-sm font-bold text-slate-900">2. Programación y Eliminación por Antigüedad</h2>
+    <p class="text-xs text-slate-500">Crea respaldos automáticos cada X horas y elimina solos los más antiguos (siempre conserva mínimo 3 copias recientes).</p>
+    <form method="post" action="/backups/config-auto" class="space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <div class="flex flex-wrap gap-4">
+        <label class="flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+          <input type="checkbox" name="backup_auto_activo" value="1" {{ 'checked' if cfg.backup_auto_activo == '1' else '' }} class="checkbox checkbox-xs checkbox-primary" />
+          Auto-backup local
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer font-semibold text-sky-800">
+          <input type="checkbox" name="backup_cloud_auto" value="1" {{ 'checked' if cfg.backup_cloud_auto == '1' else '' }} class="checkbox checkbox-xs checkbox-primary" />
+          Subida auto a la nube
+        </label>
       </div>
-      <div class="text-[11px] text-slate-500">Último auto-backup: <strong>{{ cfg.backup_ultimo_auto or 'Aún no ejecutado' }}</strong></div>
-      <button type="submit" class="btn btn-primary btn-sm w-full">Guardar Programación</button>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="block text-[11px] text-slate-500 mb-0.5">Cada (horas)</label>
+          <input type="number" min="1" max="720" name="backup_auto_horas" value="{{ cfg.backup_auto_horas or 24 }}" class="input input-bordered input-xs w-full bg-white tabular-nums" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-slate-500 mb-0.5">Borrar &gt; (días)</label>
+          <input type="number" min="3" max="365" name="backup_retencion_dias" value="{{ cfg.backup_retencion_dias or 30 }}" class="input input-bordered input-xs w-full bg-white tabular-nums" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-slate-500 mb-0.5">Máx. copias</label>
+          <input type="number" min="3" max="365" name="backup_retencion_copias" value="{{ cfg.backup_retencion_copias or 30 }}" class="input input-bordered input-xs w-full bg-white tabular-nums" />
+        </div>
+      </div>
+      <div class="text-[11px] text-slate-500">
+        Último local: <strong>{{ cfg.backup_ultimo_auto or 'Pendiente' }}</strong>
+        {% if cfg.backup_cloud_ultimo_ok %} · Último nube ({{ cfg.backup_cloud_ultimo_proveedor or 'Cloud' }}): <strong>{{ cfg.backup_cloud_ultimo_ok }}</strong>{% endif %}
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm w-full">Guardar Programación y Retención</button>
     </form>
   </section>
 </div>
 
-<!-- 3. BACKUP AUTOMÁTICO FUERA DEL SERVIDOR (GOOGLE DRIVE) -->
-<section class="bg-white border border-sky-200 rounded-2xl p-5 shadow-sm space-y-4">
+<!-- 3. BACKUP AUTOMÁTICO CIFRADO EN GITHUB PRIVADO (RECOMENDADO) -->
+<section class="bg-white border border-emerald-200 rounded-2xl p-5 shadow-sm space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
-      <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
-        ☁️ Backup Automático en Google Drive (Fuera del Servidor)
-        {% if cloud_status.configured %}
-          <span class="pill pill-green">Conectado{% if cloud_status.encrypted %} · AES{% endif %}</span>
+      <h2 class="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-2">
+        🔐 Backup Automático Cifrado en GitHub Privado
+        {% if gh_status.configured %}
+          <span class="pill pill-green">✅ Conectado · 🔒 AES</span>
+          <span class="pill pill-slate font-mono text-[10px]">{{ gh_status.repo }}</span>
         {% else %}
-          <span class="pill pill-amber">Pendiente de vincular</span>
+          <span class="pill pill-amber">Pendiente de configurar</span>
         {% endif %}
       </h2>
       <p class="text-xs text-slate-500 mt-0.5">
-        Protege tu BD ante fallos de la laptop. Comprime (<code>.db.gz</code>), cifra con AES opcional (<code>.enc</code>) y conserva los últimos {{ cloud_status.retention }} respaldos.
+        Gratis, sin tarjeta y sin vencimiento de 7 días. Se comprime y <strong>cifra con AES</strong> antes de salir del servidor; elimina automáticamente backups antiguos (retención: {{ cfg.backup_retencion_dias or 30 }} días / máx. {{ cfg.backup_retencion_copias or 30 }} copias).
       </p>
     </div>
+    {% if gh_status.configured %}
+    <form method="post" action="/backups/github/subir" class="inline">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="etiqueta" value="manual" />
+      <button type="submit" class="btn btn-success btn-xs text-white">☁️ Subir Backup Cifrado ahora</button>
+    </form>
+    {% endif %}
+  </div>
+
+  {% if cfg.backup_cloud_ultimo_error %}
+  <div class="text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-1.5">
+    ⚠️ Último error nube: {{ cfg.backup_cloud_ultimo_error }}
+  </div>
+  {% endif %}
+  {% if gh_error %}
+  <div class="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+    ⚠️ No se pudo listar GitHub Privado: {{ gh_error }}
+  </div>
+  {% endif %}
+
+  {% if gh_status.configured %}
+  <div class="overflow-x-auto">
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Respaldo cifrado en GitHub</th><th>Tamaño</th><th>Fecha</th><th>Antigüedad</th><th>Seguridad</th><th class="text-right">Acciones</th></tr></thead>
+      <tbody>
+        {% for gb in gh_backups %}
+        <tr class="hover">
+          <td class="font-mono text-sky-700 font-semibold">{{ gb.name }}</td>
+          <td class="tabular-nums">{{ gb.size_kb }} KB</td>
+          <td class="tabular-nums text-slate-600">{{ gb.created }}</td>
+          <td class="tabular-nums text-slate-500">{{ gb.age_days }} d</td>
+          <td><span class="pill pill-green">🔒 AES</span></td>
+          <td class="text-right whitespace-nowrap space-x-1">
+            <form method="post" action="/backups/github/restaurar" class="inline" onsubmit="return confirm('¿Descargar, descifrar y restaurar toda la BD desde {{ gb.name }}? Se creará primero un respaldo local previo.')">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+              <input type="hidden" name="filename" value="{{ gb.name }}" />
+              <button type="submit" class="btn btn-xs btn-warning">♻️ Restaurar</button>
+            </form>
+            <form method="post" action="/backups/github/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este respaldo remoto de GitHub?')">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+              <input type="hidden" name="filename" value="{{ gb.name }}" />
+              <input type="hidden" name="sha" value="{{ gb.sha }}" />
+              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-slate-400 py-4">Aún no hay respaldos cifrados en GitHub. Pulsa "☁️ Subir Backup Cifrado ahora".</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <details class="erp-collapsible rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 text-xs">
+    <summary class="flex items-center justify-between cursor-pointer font-bold text-emerald-950">
+      <span>📋 Pasos para activar GitHub Privado (gratis, 2 minutos)</span>
+      <span class="erp-chevron">▾</span>
+    </summary>
+    <ol class="list-decimal list-inside space-y-1 mt-2 text-slate-700 leading-relaxed">
+      <li>En GitHub crea un repositorio <strong>Privado</strong> vacío (ej. <code>PieroRL26/acqua-erp-backups</code>).</li>
+      <li>En <strong>Settings → Developer settings → Fine-grained tokens</strong> crea un token con acceso <strong>solo a ese repo</strong> y permiso <strong>Contents: Read and write</strong>.</li>
+      <li>En <code>pieco-server</code> genera una clave AES (guárdala en un lugar seguro) y agrega al <code>.env</code>:<br/>
+        <code>ERP_GH_BACKUP_REPO=PieroRL26/acqua-erp-backups</code><br/>
+        <code>ERP_GH_BACKUP_TOKEN=github_pat_...</code><br/>
+        <code>ERP_BACKUP_ENCRYPTION_KEY=&lt;clave-fernet&gt;</code>
+      </li>
+      <li>Ejecuta <code>docker compose up -d --build</code> y activa <strong>Auto-backup local</strong> + <strong>Subida auto a la nube</strong> arriba.</li>
+    </ol>
+    <div class="text-[11px] text-slate-500 mt-1.5">Faltan actualmente: <code>{{ gh_status.missing_vars|join(', ') }}</code></div>
+  </details>
+  {% endif %}
+</section>
+
+<!-- 3b. OPCIÓN ALTERNATIVA: GOOGLE DRIVE (COLAPSABLE) -->
+<details {{ 'open' if cloud_status.configured else '' }} class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+  <summary class="flex flex-wrap items-center justify-between gap-2 cursor-pointer text-sm font-bold text-slate-800">
+    <span class="flex items-center gap-2">
+      ☁️ Opción alternativa: Google Drive
+      {% if cloud_status.configured %}<span class="pill pill-green">Conectado</span>{% else %}<span class="pill pill-slate">Opcional</span>{% endif %}
+    </span>
+    <span class="erp-chevron text-slate-500">▾</span>
+  </summary>
+  <div class="pt-3 mt-2 border-t border-slate-100 space-y-3">
     {% if cloud_status.configured %}
-    <div class="flex flex-wrap items-center gap-2">
-      <form method="post" action="/backups/cloud/config" class="flex items-center gap-2 text-xs">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-        <label class="flex items-center gap-1.5 cursor-pointer font-semibold text-slate-700">
-          <input type="checkbox" name="backup_cloud_auto" value="1" onchange="this.form.submit()" {{ 'checked' if cfg.backup_cloud_auto == '1' else '' }} class="checkbox checkbox-xs checkbox-primary" />
-          Subida auto
-        </label>
-      </form>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <span class="text-xs text-slate-500">Retención en Drive: {{ cloud_status.retention }} respaldos.</span>
       <form method="post" action="/backups/cloud/subir" class="inline">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
         <input type="hidden" name="etiqueta" value="manual" />
         <button type="submit" class="btn btn-primary btn-xs text-white">☁️ Subir a Drive ahora</button>
       </form>
     </div>
+    {% if cloud_error %}<div class="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">⚠️ {{ cloud_error }}</div>{% endif %}
+    <div class="overflow-x-auto">
+      <table class="table table-xs w-full">
+        <thead><tr class="text-slate-500"><th>Respaldo en Google Drive</th><th>Tamaño</th><th>Fecha (UTC)</th><th>Seguridad</th><th class="text-right">Restaurar</th></tr></thead>
+        <tbody>
+          {% for cb in cloud_backups %}
+          <tr class="hover">
+            <td class="font-mono text-sky-700 font-semibold">{{ cb.name }}</td>
+            <td class="tabular-nums">{{ cb.size_kb }} KB</td>
+            <td class="tabular-nums text-slate-600">{{ cb.created }}</td>
+            <td>{% if cb.encrypted %}<span class="pill pill-green">🔒 Cifrado AES</span>{% else %}<span class="pill pill-slate">gzip + SHA256</span>{% endif %}</td>
+            <td class="text-right whitespace-nowrap">
+              <form method="post" action="/backups/cloud/restaurar" class="inline" onsubmit="return confirm('¿Restaurar desde {{ cb.name }}?')">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                <input type="hidden" name="file_id" value="{{ cb.id }}" />
+                <input type="hidden" name="filename" value="{{ cb.name }}" />
+                <button type="submit" class="btn btn-xs btn-warning">♻️ Restaurar</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="text-center text-slate-400 py-4">Sin respaldos en Drive.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-xs text-slate-500">No necesario si usas GitHub Privado. Para cuentas personales Gmail, Google OAuth caduca cada 7 días si no se verifica dominio; por eso recomendamos GitHub Privado cifrado arriba.</p>
     {% endif %}
   </div>
-
-  {% if cfg.backup_cloud_ultimo_ok %}
-  <div class="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">
-    ✅ Último backup en Drive: <strong>{{ cfg.backup_cloud_ultimo_ok }}</strong> ({{ cfg.backup_cloud_ultimo_archivo or '' }})
-  </div>
-  {% endif %}
-  {% if cfg.backup_cloud_ultimo_error %}
-  <div class="text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-1.5">
-    ⚠️ Último error Drive: {{ cfg.backup_cloud_ultimo_error }}
-  </div>
-  {% endif %}
-  {% if cloud_error %}
-  <div class="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
-    ⚠️ No se pudo listar Drive: {{ cloud_error }}
-  </div>
-  {% endif %}
-
-  {% if cloud_status.configured %}
-  <div class="overflow-x-auto">
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Respaldo en Google Drive</th><th>Tamaño</th><th>Fecha (UTC)</th><th>Seguridad</th><th class="text-right">Restaurar</th></tr></thead>
-      <tbody>
-        {% for cb in cloud_backups %}
-        <tr class="hover">
-          <td class="font-mono text-sky-700 font-semibold">{{ cb.name }}</td>
-          <td class="tabular-nums">{{ cb.size_kb }} KB</td>
-          <td class="tabular-nums text-slate-600">{{ cb.created }}</td>
-          <td>{% if cb.encrypted %}<span class="pill pill-green">🔒 Cifrado AES</span>{% else %}<span class="pill pill-slate">gzip + SHA256</span>{% endif %}</td>
-          <td class="text-right whitespace-nowrap">
-            <form method="post" action="/backups/cloud/restaurar" class="inline" onsubmit="return confirm('¿Descargar y restaurar toda la BD desde {{ cb.name }}? Se creará primero un respaldo local previo.')">
-              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-              <input type="hidden" name="file_id" value="{{ cb.id }}" />
-              <input type="hidden" name="filename" value="{{ cb.name }}" />
-              <button type="submit" class="btn btn-xs btn-warning">♻️ Restaurar desde Drive</button>
-            </form>
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="5" class="text-center text-slate-400 py-4">Aún no hay respaldos en Google Drive. Pulsa "☁️ Subir a Drive ahora".</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <details class="erp-collapsible rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-    <summary class="flex items-center justify-between cursor-pointer font-bold text-slate-800">
-      <span>📋 Pasos para conectar Google Drive (una sola vez, 5 min)</span>
-      <span class="erp-chevron">▾</span>
-    </summary>
-    <ol class="list-decimal list-inside space-y-1 mt-2 text-slate-600 leading-relaxed">
-      <li>En <strong>Google Cloud Console</strong> crea un proyecto y habilita <strong>Google Drive API</strong>.</li>
-      <li>Crea una credencial OAuth tipo <strong>App de escritorio</strong> (scope mínimo <code>drive.file</code>).</li>
-      <li>Ejecuta <code>python3 scripts/gdrive_auth.py</code> en tu laptop para obtener <code>ERP_GDRIVE_REFRESH_TOKEN</code> y una clave de cifrado AES opcional.</li>
-      <li>Agrega las variables al <code>.env</code> de <code>pieco-server</code> (<code>{{ cloud_status.missing_vars|join(', ') }}</code>) y reinicia con <code>docker compose up -d --build</code>.</li>
-      <li>Activa <strong>"Subida auto"</strong> aquí arriba y tu servidor subirá respaldos automáticos cada ciclo.</li>
-    </ol>
-  </details>
-  {% endif %}
-</section>
+</details>
 
 <!-- 3b. SUBIR Y RESTAURAR ARCHIVO .DB (COLAPSABLE) -->
 <details class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">

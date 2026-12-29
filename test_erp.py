@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "4.6.0"
+    assert APP_VERSION == "4.7.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.6.0"
+    assert APP_VERSION == "4.7.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "4.6.0"
+    assert APP_VERSION == "4.7.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.6.0"
+    assert APP_VERSION == "4.7.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.6.0"
+    assert APP_VERSION == "4.7.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "4.6.0"
+    assert APP_VERSION == "4.7.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.6.0"
+    assert APP_VERSION == "4.7.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "4.6.0"
+    assert APP_VERSION == "4.7.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.6.0"
+    assert APP_VERSION == "4.7.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3842,7 +3842,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
             r_up = client.post("/backups/cloud/subir", data={"etiqueta": "prueba"}, follow_redirects=False)
             assert r_up.status_code == 303 and "subido a Google Drive" in unquote_plus(r_up.headers["location"])
             r_bk = client.get("/backups")
-            assert r_bk.status_code == 200 and "Restaurar desde Drive" in r_bk.text
+            assert r_bk.status_code == 200 and "/backups/cloud/restaurar" in r_bk.text
             assert "abc123456789" in r_bk.text
 
             # Borrar registro temporalmente y restaurar desde Drive
@@ -3857,6 +3857,160 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
             assert r_res.status_code == 303 and "restaurada desde Google Drive" in unquote_plus(r_res.headers["location"])
             with database.db_session(seeded_env) as conn:
                 assert conn.execute("SELECT COUNT(*) FROM hielo_ventas WHERE cliente_nombre='Deyvis'").fetchone()[0] == 1
+
+
+def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, monkeypatch):
+    """Valida v4.7.0:
+    1) Fail-closed si falta ERP_BACKUP_ENCRYPTION_KEY (no sube sin cifrar a GitHub).
+    2) Rechazo si el repositorio GitHub es público (private != True).
+    3) Subida cifrada, listado y restauración íntegra vía API REST GitHub mockeada.
+    4) Poda automática por antigüedad (días) y cantidad máxima, conservando siempre mín. 3 copias.
+    5) Retención local y configuración vía /backups/config-auto.
+    """
+    import base64
+    import json
+    from datetime import datetime, timedelta
+    from urllib.parse import unquote_plus
+    from unittest.mock import patch
+    import app as erp_app
+    import backup_cloud
+    from models import APP_VERSION
+
+    assert APP_VERSION == "4.7.0"
+
+    # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
+    class _FakeFernet:
+        def encrypt(self, data: bytes) -> bytes:
+            return b"ENC1:" + base64.b64encode(data)
+
+        def decrypt(self, token: bytes) -> bytes:
+            if not token.startswith(b"ENC1:"):
+                raise ValueError("Invalid token")
+            return base64.b64decode(token[5:])
+
+    # 1) Sin clave AES -> fail-closed
+    monkeypatch.delenv("ERP_BACKUP_ENCRYPTION_KEY", raising=False)
+    monkeypatch.setenv("ERP_GH_BACKUP_TOKEN", "github_pat_fake")
+    monkeypatch.setenv("ERP_GH_BACKUP_REPO", "PieroRL26/acqua-erp-backups")
+    assert backup_cloud.github_backup_status()["configured"] is False
+    with pytest.raises(ValueError, match="ERP_BACKUP_ENCRYPTION_KEY"):
+        backup_cloud.preparar_payload_backup(seeded_env, "test", require_encryption=True)
+
+    # Configurar clave AES
+    monkeypatch.setenv("ERP_BACKUP_ENCRYPTION_KEY", "fake-fernet-key-32-bytes-placeholder")
+    assert backup_cloud.github_backup_status()["configured"] is True
+
+    # 2) Repo público -> rechazado
+    def fake_public_gh(url, token, method="GET", body_dict=None, accept="", timeout=45):
+        return json.dumps({"private": False}).encode("utf-8")
+
+    with patch.object(backup_cloud, "_gh_request", side_effect=fake_public_gh):
+        with pytest.raises(ValueError, match="PRIVADO"):
+            backup_cloud.subir_backup_github(seeded_env, "test")
+
+    # 3) Repo privado mockeado + retención por antigüedad
+    now = datetime.now()
+    old_45 = (now - timedelta(days=45)).strftime("%Y%m%d_%H%M%S")
+    old_50 = (now - timedelta(days=50)).strftime("%Y%m%d_%H%M%S")
+    rec_1 = (now - timedelta(days=1)).strftime("%Y%m%d_%H%M%S")
+    rec_2 = (now - timedelta(days=2)).strftime("%Y%m%d_%H%M%S")
+
+    def _sha(n: int) -> str:
+        return f"{n:040x}"
+
+    gh_files = {
+        f"acqua_erp_backup_{rec_1}_auto.db.gz.enc": {"sha": _sha(1), "bytes": b"ENC1:dummy"},
+        f"acqua_erp_backup_{rec_2}_auto.db.gz.enc": {"sha": _sha(2), "bytes": b"ENC1:dummy"},
+        f"acqua_erp_backup_{old_45}_auto.db.gz.enc": {"sha": _sha(3), "bytes": b"ENC1:dummy"},
+        f"acqua_erp_backup_{old_50}_auto.db.gz.enc": {"sha": _sha(4), "bytes": b"ENC1:dummy"},
+    }
+    counter = {"n": 10}
+
+    def fake_private_gh(url, token, method="GET", body_dict=None, accept="", timeout=45):
+        if method == "GET" and url.endswith("/repos/PieroRL26/acqua-erp-backups"):
+            return json.dumps({"private": True}).encode("utf-8")
+        if method == "GET" and "/contents/backups?" in url:
+            arr = [
+                {"name": name, "sha": meta["sha"], "size": len(meta["bytes"])}
+                for name, meta in gh_files.items()
+            ]
+            return json.dumps(arr).encode("utf-8")
+        if method == "PUT" and "/contents/backups/" in url:
+            fname = url.split("/contents/backups/")[1].split("?")[0]
+            raw_b = base64.b64decode(body_dict["content"])
+            counter["n"] += 1
+            gh_files[fname] = {"sha": _sha(counter["n"]), "bytes": raw_b}
+            return json.dumps({"content": {"name": fname, "sha": gh_files[fname]["sha"]}}).encode("utf-8")
+        if method == "DELETE" and "/contents/backups/" in url:
+            fname = url.split("/contents/backups/")[1].split("?")[0]
+            gh_files.pop(fname, None)
+            return b"{}"
+        if method == "GET" and "/contents/backups/" in url and accept == "application/vnd.github.raw":
+            fname = url.split("/contents/backups/")[1].split("?")[0]
+            return gh_files[fname]["bytes"]
+        return b"{}"
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client, \
+         patch.object(backup_cloud, "_get_fernet", return_value=_FakeFernet()), \
+         patch.object(backup_cloud, "_gh_request", side_effect=fake_private_gh):
+        # Configurar retención 30 días / máx 30 copias + cloud auto ON
+        r_cfg = client.post("/backups/config-auto", data={
+            "backup_auto_activo": "1",
+            "backup_cloud_auto": "1",
+            "backup_auto_horas": "24",
+            "backup_retencion_dias": "30",
+            "backup_retencion_copias": "30",
+        }, follow_redirects=False)
+        assert r_cfg.status_code == 303
+
+        # Insertar venta testigo, subir backup cifrado (debe podar los 2 de >30 días)
+        with database.db_session(seeded_env) as conn:
+            conn.execute(
+                "INSERT INTO hielo_ventas(fecha, cliente_nombre, producto, cantidad, precio_unit, "
+                "subtotal, total, medio_pago, pagado, estado_pago) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (date.today().isoformat(), "Testigo GitHub", "ICE15KG", 5, 3.0, 15.0, 15.0, "EFECTIVO", 15.0, "PAGADO"),
+            )
+
+        r_up = client.post("/backups/github/subir", data={"etiqueta": "gh"}, follow_redirects=False)
+        assert r_up.status_code == 303
+        loc_up = unquote_plus(r_up.headers["location"])
+        assert "GitHub Privado" in loc_up and "2 antiguo(s) eliminado(s)" in loc_up
+        # Quedan solo los 3 recientes (nuevo + rec_1 + rec_2)
+        assert len(gh_files) == 3
+        assert not any(old_45 in k or old_50 in k for k in gh_files)
+
+        # Seguridad mínima: aunque pongamos max_dias=1 y todos superen 1 día, siempre conserva 3
+        assert backup_cloud.podar_backups_github(max_dias=1, max_copias=3) == 0
+        assert len(gh_files) == 3
+
+        # Listado visible en /backups
+        html_bk = client.get("/backups").text
+        assert "Backup Automático Cifrado en GitHub Privado" in html_bk
+        assert "PieroRL26/acqua-erp-backups" in html_bk
+
+        # Borrar registro local y restaurar desde GitHub Privado
+        newest_fname = sorted(gh_files.keys(), reverse=True)[0]
+        with database.db_session(seeded_env) as conn:
+            conn.execute("DELETE FROM hielo_ventas WHERE cliente_nombre='Testigo GitHub'")
+            assert conn.execute("SELECT COUNT(*) FROM hielo_ventas WHERE cliente_nombre='Testigo GitHub'").fetchone()[0] == 0
+
+        r_res = client.post("/backups/github/restaurar", data={"filename": newest_fname}, follow_redirects=False)
+        assert r_res.status_code == 303 and "restaurada desde GitHub Privado" in unquote_plus(r_res.headers["location"])
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM hielo_ventas WHERE cliente_nombre='Testigo GitHub'").fetchone()[0] == 1
+
+    # 4) Retención local por antigüedad (con mínimo 3 copias seguras)
+    import os
+    tmp_bdir = seeded_env.parent / "bk_prune_test"
+    tmp_bdir.mkdir(exist_ok=True)
+    for idx, days_ago in enumerate((0, 1, 2, 40, 60)):
+        fp = tmp_bdir / f"backup_{(now - timedelta(days=days_ago)).strftime('%Y%m%d_%H%M%S')}_auto{idx}.db"
+        fp.write_bytes(b"SQLite format 3\x00" + b"x" * 100)
+        ts = (now - timedelta(days=days_ago)).timestamp()
+        os.utime(fp, (ts, ts))
+    pruned_local = backup_cloud.limpiar_backups_locales_antiguos(tmp_bdir, keep=30, max_dias=30)
+    assert pruned_local == 2
+    assert len(list(tmp_bdir.glob("backup_*.db"))) == 3
 
 
 
