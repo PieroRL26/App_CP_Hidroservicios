@@ -197,15 +197,24 @@ def require_module(request: Request, conn, modulo: str) -> Dict[str, Any]:
     return user
 
 
-def base_ctx(request: Request, nav: str, title: str, conn, user: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def base_ctx(
+    request: Request,
+    nav: str,
+    title: str,
+    conn,
+    user: Optional[Dict[str, Any]] = None,
+    radar_data: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     cfg = get_config(conn)
-    alertas = alertas_sistema(conn)
+    alertas = alertas_sistema(conn, radar_data=radar_data)
     u = user or get_current_user(request, conn) or {"usuario": "invitado", "nombre": "Invitado", "rol": "VENTAS"}
     zonas_ent = zonas_entrega_listado(conn, solo_activos=True)
     zonas_cat: list[str] = []
     for z in [x["distrito"] for x in zonas_ent] + obtener_catalogo(conn, "ZONA", ZONAS):
         if z and z not in zonas_cat:
             zonas_cat.append(z)
+    prods_all = productos_map(conn)
+    prods_activos = {k: v for k, v in prods_all.items() if v.get("activo")}
     csrf_token = getattr(request.state, "csrf_token", "") or request.cookies.get(security.CSRF_COOKIE, "")
     return {
         "request": request,
@@ -220,8 +229,8 @@ def base_ctx(request: Request, nav: str, title: str, conn, user: Optional[Dict[s
         "can": lambda mod: security.can_access(u.get("rol", ""), mod),
         "msg": request.query_params.get("msg", ""),
         "err": request.query_params.get("err", ""),
-        "PRODUCTOS": productos_map(conn),
-        "PRODUCTOS_ACTIVOS": productos_map(conn, solo_activos=True),
+        "PRODUCTOS": prods_all,
+        "PRODUCTOS_ACTIVOS": prods_activos,
         "CATEGORIAS_PRODUCTO": CATEGORIAS_PRODUCTO,
         "CATEGORIAS_PRODUCTO_MAP": CATEGORIAS_PRODUCTO_MAP,
         "ORIGENES_PRODUCTO": ORIGENES_PRODUCTO,

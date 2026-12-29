@@ -101,7 +101,9 @@ async def security_headers_and_csrf_cookie(request: Request, call_next):
         response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
         if path.lower().endswith(".pdf"):
             response.headers["Content-Disposition"] = "attachment"
-    elif not path.startswith("/static/"):
+    elif path.startswith("/static/"):
+        response.headers.setdefault("Cache-Control", "public, max-age=604800")
+    else:
         response.headers.setdefault("Cache-Control", "no-store")
         response.headers.setdefault(
             "Content-Security-Policy",

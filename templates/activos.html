@@ -38,11 +38,14 @@
   </div>
 </div>
 
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-  <h2 class="text-sm font-bold text-slate-900 mb-3">Inventario de Activos Fijos (Planta 300 LPH Inversiones RYO + Auxiliares)</h2>
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="text-sm font-bold text-slate-900">Inventario de Activos Fijos (Planta 300 LPH Inversiones RYO + Auxiliares)</h2>
+    <input id="buscar-activos" type="search" oninput="filtrarTabla('buscar-activos', 'tbody-activos')" placeholder="Buscar código, equipo, categoría..." class="input input-bordered input-xs w-full sm:w-64 bg-white" />
+  </div>
   <table class="table table-xs w-full">
     <thead><tr class="text-slate-500"><th>Cód.</th><th>Equipo / Activo</th><th>Categoría</th><th>Adq.</th><th>Total</th><th>Base</th><th>IGV</th><th>Tasa</th><th>Depr. Mes</th><th>Horas</th><th>Acción</th></tr></thead>
-    <tbody>
+    <tbody id="tbody-activos">
       {% for a in activos %}
       <tr class="hover">
         <td class="font-mono text-sky-700">{{ a.codigo }}</td>

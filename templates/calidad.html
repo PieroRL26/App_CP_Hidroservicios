@@ -218,11 +218,14 @@ function abrirLiberarDirectoCal(id, codigo) {
 </script>
 
 <!-- Tabla Lecturas Fisicoquímicas con Editar / Eliminar -->
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-  <h3 class="text-sm font-bold text-slate-900 mb-3">Últimas Lecturas Fisicoquímicas</h3>
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h3 class="text-sm font-bold text-slate-900">Últimas Lecturas Fisicoquímicas</h3>
+    <input id="buscar-calidad" type="search" oninput="filtrarTabla('buscar-calidad', 'tbody-calidad-lecturas')" placeholder="Buscar lote, punto, resultado..." class="input input-bordered input-xs w-full sm:w-60 bg-white" />
+  </div>
   <table class="table table-xs w-full">
     <thead><tr class="text-slate-500"><th>Lote</th><th>Punto</th><th>Fecha</th><th>pH</th><th>TDS</th><th>Cond.</th><th>Dureza</th><th>Cloro</th><th>Ozono</th><th>Turb.</th><th>Resultado</th><th>Acciones</th></tr></thead>
-    <tbody>
+    <tbody id="tbody-calidad-lecturas">
       {% for q in lecturas[:25] %}
       <tr class="hover">
         <td class="font-semibold text-sky-700">{{ q.codigo }}</td>
@@ -245,11 +248,14 @@ function abrirLiberarDirectoCal(id, codigo) {
   </table>
 </section>
 
-<!-- Tablas Microbiológicos y Descargas con Editar / Eliminar -->
+<!-- Tablas Microbiológicos y Descargas (Colapsables) -->
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-    <h3 class="text-sm font-bold text-slate-900 mb-2">Ensayos Microbiológicos</h3>
-    <table class="table table-xs w-full">
+  <details class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+    <summary class="flex items-center justify-between cursor-pointer text-sm font-bold text-slate-900">
+      <span>Ensayos Microbiológicos ({{ micros|length }})</span>
+      <span class="erp-chevron text-slate-500">▾</span>
+    </summary>
+    <table class="table table-xs w-full mt-2.5">
       <thead><tr class="text-slate-500"><th>Fecha</th><th>Lote</th><th>Laboratorio / Inf.</th><th>Resultado</th><th>Acciones</th></tr></thead>
       <tbody>
         {% for m in micros %}
@@ -265,11 +271,14 @@ function abrirLiberarDirectoCal(id, codigo) {
         {% endfor %}
       </tbody>
     </table>
-  </section>
+  </details>
 
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-    <h3 class="text-sm font-bold text-slate-900 mb-2">Descargas y Rechazos OI (VMA)</h3>
-    <table class="table table-xs w-full">
+  <details class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+    <summary class="flex items-center justify-between cursor-pointer text-sm font-bold text-slate-900">
+      <span>Descargas y Rechazos OI (VMA) ({{ descargas|length }})</span>
+      <span class="erp-chevron text-slate-500">▾</span>
+    </summary>
+    <table class="table table-xs w-full mt-2.5">
       <thead><tr class="text-slate-500"><th>Fecha</th><th>Lote</th><th>Vol (m³) / pH</th><th>Resultado</th><th>Acciones</th></tr></thead>
       <tbody>
         {% for d in descargas %}
@@ -285,7 +294,7 @@ function abrirLiberarDirectoCal(id, codigo) {
         {% endfor %}
       </tbody>
     </table>
-  </section>
+  </details>
 </div>
 
 <!-- Modales Edición Calidad -->

@@ -179,6 +179,20 @@ table.table tbody tr:hover {
 .erp-nav-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 9999px; }
 .erp-nav-scroll::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
 
+/* Auto-ocultado suave de mensajes flash de éxito */
+.erp-flash-msg {
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.erp-flash-msg.is-hiding {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+/* Mejor lectura de tablas densas en pantallas pequeñas */
+table.table td {
+  vertical-align: middle;
+}
+
 @media print {
   aside, header, .no-print { display: none !important; }
   #main-wrap { margin: 0 !important; }

@@ -21,10 +21,11 @@
         <h2 class="text-sm font-bold text-slate-900">Insumos y Envases de Consumo / Venta (BOM)</h2>
         <span class="text-[11px] text-slate-500">Se consumen al producir o vender</span>
       </div>
+      <input id="buscar-inventario" type="search" oninput="filtrarTabla('buscar-inventario', 'tbody-inventario')" placeholder="Buscar código, insumo, tipo..." class="input input-bordered input-xs w-full sm:w-56 bg-white" />
     </div>
     <table class="table table-xs w-full">
       <thead><tr class="text-slate-500"><th>Cód.</th><th>Descripción</th><th>Tipo</th><th>Stock Actual</th><th>Mínimo</th><th>Costo Prom.</th><th>Estado</th><th>Acciones</th></tr></thead>
-      <tbody>
+      <tbody id="tbody-inventario">
         {% for it in items %}
         <tr class="hover">
           <td class="font-mono text-sky-700 font-semibold">{{ it.codigo }}</td>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block head_extra %}<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>{% endblock %}
 {% block content %}
 
 {% set LABELS_MOV = {
@@ -469,6 +470,11 @@
               {% endif %}
             </td>
             <td class="text-right whitespace-nowrap no-print">
+              {% if p.telefono %}
+              {% set tel_d = p.telefono|replace(' ','')|replace('-','')|replace('+','') %}
+              {% if tel_d.startswith('51') and tel_d|length >= 11 %}{% set wa_num = tel_d %}{% else %}{% set wa_num = '51' ~ tel_d %}{% endif %}
+              <a href="https://wa.me/{{ wa_num }}?text={{ ('Hola ' ~ p.cliente_nombre ~ ', confirmamos tu pedido de ' ~ p.cantidad ~ ' bolsa(s) de hielo (' ~ ('1.5 kg' if p.producto == 'ICE15KG' else ('3 kg' if p.producto == 'ICE3KG' else p.producto)) ~ ') programado para el ' ~ p.fecha_ent_eff ~ (', ' ~ p.hora_entrega_programada if p.hora_entrega_programada else '') ~ '.')|urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700" title="Confirmar entrega por WhatsApp">💬 WA</a>
+              {% endif %}
               <button type="button" onclick="abrirModalEntregarHielo({{ p.id }})" class="btn btn-xs btn-success text-white">✅ Entregar</button>
               <button type="button" onclick="abrirEditarVentaHielo({{ p.id }})" class="btn btn-xs btn-ghost text-sky-700" title="Editar pedido">✏️</button>
               <button type="button" onclick="abrirAnularVentaHielo({{ p.id }})" class="btn btn-xs btn-ghost text-amber-700" title="Cancelar pedido">🚫</button>
@@ -878,7 +884,10 @@
       <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <input type="hidden" name="periodo" value="{{ periodo }}" />
       <input type="hidden" name="fase" value="{{ fase }}" />
-      <div class="space-y-2">
+      <div id="av-no-entregado-info" class="hidden rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-900">
+        <strong>ℹ️ Pedido aún no entregado:</strong> el hielo no salió físicamente de cámara; al cancelar solo se libera la reserva (no crea merma ni devolución en Kardex).
+      </div>
+      <div id="av-destino-wrap" class="space-y-2">
         <span class="block text-[11px] font-semibold text-slate-700">¿Qué pasó con las bolsas de hielo?</span>
         <label class="flex items-start gap-2 rounded-xl border border-slate-200 p-2.5 cursor-pointer hover:bg-slate-50">
           <input type="radio" name="destino_devolucion" value="DEVOLVER_STOCK" checked class="radio radio-xs radio-primary mt-0.5" />
@@ -1993,8 +2002,13 @@
     document.getElementById('av-resumen').textContent =
       `${v.cliente_nombre} · ${v.cantidad}x ${prodTxt} · S/ ${Number(v.total || 0).toFixed(2)}`;
     document.getElementById('av-motivo').value = '';
+    const esProg = (v.estado_entrega || 'ENTREGADO') === 'PROGRAMADO';
+    const wrapDest = document.getElementById('av-destino-wrap');
+    const infoNE = document.getElementById('av-no-entregado-info');
+    if (wrapDest) wrapDest.classList.toggle('hidden', esProg);
+    if (infoNE) infoNE.classList.toggle('hidden', !esProg);
     const rInp = document.getElementById('av-reembolso');
-    if (rInp) rInp.value = '0.00';
+    if (rInp) rInp.value = esProg ? Number(v.pagado || 0).toFixed(2) : '0.00';
     openModal('modal-anular-venta-hielo');
   }
 

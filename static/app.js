@@ -51,6 +51,58 @@ document.addEventListener('submit', (e) => {
   inp.value = tok;
 }, true);
 
+// Anti-doble-envío seguro en formularios POST (evita duplicados por doble tap en celular)
+document.addEventListener('submit', (e) => {
+  if (e.defaultPrevented) return;
+  const form = e.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  if ((form.method || 'GET').toUpperCase() !== 'POST') return;
+  if (form.dataset.noLock === '1') return;
+  const btns = form.querySelectorAll('button[type="submit"]:not([disabled])');
+  setTimeout(() => {
+    btns.forEach((b) => {
+      b.dataset.origDisabled = '0';
+      b.disabled = true;
+      b.classList.add('opacity-70');
+    });
+  }, 0);
+  setTimeout(() => {
+    btns.forEach((b) => {
+      if (b.dataset.origDisabled === '0') {
+        b.disabled = false;
+        b.classList.remove('opacity-70');
+      }
+    });
+  }, 5000);
+});
+
+// Cerrar cualquier <dialog class="modal"> al hacer clic fuera del cuadro .modal-box
+document.addEventListener('click', (e) => {
+  const dlg = e.target;
+  if (!(dlg instanceof HTMLDialogElement) || !dlg.open) return;
+  const box = dlg.querySelector('.modal-box');
+  if (!box) return;
+  const r = box.getBoundingClientRect();
+  const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  if (!inside) {
+    if (dlg.id === 'modal-catalogo-nuevo' && typeof cancelarCatalogoNuevo === 'function') {
+      cancelarCatalogoNuevo();
+    } else {
+      dlg.close();
+    }
+  }
+});
+
+// Auto-ocultar mensajes flash de éxito después de 5 segundos
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.erp-flash-msg').forEach((el) => {
+    setTimeout(() => {
+      el.classList.add('is-hiding');
+      setTimeout(() => el.remove(), 320);
+    }, 5000);
+  });
+});
+
 function fmtSoles(n) {
   return 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }

@@ -154,7 +154,14 @@ def radar_reposicion_page(
             template_id=tpl_id,
         )
         plantillas = rows(conn.execute("SELECT * FROM whatsapp_templates WHERE activo=1 ORDER BY categoria, id DESC"))
-        ctx = base_ctx(request, "radar", "Radar Multi-Producto (Hielo, Agua y Otros)", conn, user)
+        sin_filtros_radar = (
+            zona == "TODAS" and semaforo == "TODOS" and not solo_descuento
+            and (linea or "TODAS").upper() == "TODAS" and (producto or "TODOS").upper() == "TODOS"
+        )
+        ctx = base_ctx(
+            request, "radar", "Radar Multi-Producto (Hielo, Agua y Otros)", conn, user,
+            radar_data=radar if sin_filtros_radar else None,
+        )
         ctx.update({
             "radar": radar,
             "plantillas": plantillas,

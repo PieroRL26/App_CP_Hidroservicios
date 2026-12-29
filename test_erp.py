@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "4.4.0"
+    assert APP_VERSION == "4.5.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.4.0"
+    assert APP_VERSION == "4.5.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "4.4.0"
+    assert APP_VERSION == "4.5.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.4.0"
+    assert APP_VERSION == "4.5.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.4.0"
+    assert APP_VERSION == "4.5.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "4.4.0"
+    assert APP_VERSION == "4.5.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.4.0"
+    assert APP_VERSION == "4.5.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3618,6 +3618,84 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
 
         csv_v = client.get(f"/hielo/export/csv?tipo=ventas&periodo={per}").text
         assert "EstadoEntrega" in csv_v and "FechaEntregaProgramada" in csv_v and "FechaEntregaReal" in csv_v
+
+
+def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
+    """Valida v4.5.0:
+    1) Chart.js solo se carga en /, /hielo y /rentabilidad.
+    2) Assets propios con cache-busting (?v=4.5.0) y Cache-Control en /static/*.
+    3) Buscadores instantáneos en Compras, Comprobantes, Radar, Inventario, Activos y Calidad.
+    4) Dashboard muestra bol. hielo en widget Radar y franja de entregas programadas.
+    5) Sin target="_blank" sin rel="noopener" en produccion, finanzas y crm_whatsapp.
+    6) cierre_caja_diario_hielo (sin N+1) suma tanto hielo_cobros como ventas legacy.
+    """
+    from pathlib import Path
+    import re
+    import app as erp_app
+    from hielo_ops import cierre_caja_diario_hielo
+    from models import APP_VERSION
+    from services import crear_venta_hielo
+
+    assert APP_VERSION == "4.5.0"
+    hoy = date.today().isoformat()
+
+    with database.db_session(seeded_env) as conn:
+        # 1 venta con hielo_cobros (programada para hoy) + 1 venta legacy sin hielo_cobros
+        crear_venta_hielo(
+            conn, fecha=hoy, cliente_nombre="Cliente Programado v45", telefono="981111222",
+            distrito="Ancón", producto="ICE15KG", cantidad=6, precio_unit=2.5,
+            medio_pago="EFECTIVO", pagado=10.0, estado_entrega="PROGRAMADO",
+            fecha_entrega_programada=hoy,
+        )
+        conn.execute(
+            "INSERT INTO hielo_ventas(fecha, cliente_nombre, producto, cantidad, precio_unit, "
+            "subtotal, total, medio_pago, pagado, estado_pago) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (hoy, "Venta Legacy SQL", "ICE15KG", 4, 3.0, 12.0, 12.0, "YAPE_PLIN", 12.0, "PAGADO"),
+        )
+        cd = cierre_caja_diario_hielo(conn, hoy)
+        assert cd["cobrado_total"] == pytest.approx(22.00)
+        assert cd["ingresos_por_medio"]["EFECTIVO"] == pytest.approx(10.00)
+        assert cd["ingresos_por_medio"]["YAPE_PLIN"] == pytest.approx(12.00)
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        # Chart.js condicional
+        for ruta_con in ("/", "/hielo", "/rentabilidad"):
+            html = client.get(ruta_con).text
+            assert "chart.js" in html, f"Falta chart.js en {ruta_con}"
+        for ruta_sin in ("/clientes", "/ventas", "/compras", "/productos", "/tributario"):
+            html = client.get(ruta_sin).text
+            assert "chart.js" not in html, f"chart.js innecesario en {ruta_sin}"
+
+        # Cache headers y cache-busting
+        r_js = client.get("/static/app.js")
+        assert r_js.status_code == 200
+        assert "max-age=604800" in r_js.headers.get("cache-control", "")
+        r_css = client.get("/static/styles.css")
+        assert r_css.status_code == 200
+        assert "max-age=604800" in r_css.headers.get("cache-control", "")
+
+        home_html = client.get("/").text
+        assert f"/static/app.js?v={APP_VERSION}" in home_html
+        assert f"/static/styles.css?v={APP_VERSION}" in home_html
+        assert "bol. hielo" in home_html
+        assert "Entregas Programadas Pendientes" in home_html
+
+        # Buscadores instantáneos
+        for ruta, bid in [
+            ("/compras", "buscar-compras"),
+            ("/comprobantes", "buscar-comprobantes"),
+            ("/radar-reposicion", "buscar-radar"),
+            ("/inventario", "buscar-inventario"),
+            ("/activos", "buscar-activos"),
+            ("/calidad", "buscar-calidad"),
+        ]:
+            assert f'id="{bid}"' in client.get(ruta).text, f"Falta {bid} en {ruta}"
+
+    # Hardening noopener en templates auditados
+    for rel_p in ("templates/produccion.html", "templates/finanzas.html", "templates/crm_whatsapp.html"):
+        txt = Path(rel_p).read_text(encoding="utf-8")
+        for m in re.finditer(r'<a\b[^>]*target="_blank"[^>]*>', txt):
+            assert "noopener" in m.group(0), f"Enlace sin noopener en {rel_p}: {m.group(0)}"
 
 
 

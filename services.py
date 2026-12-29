@@ -3013,7 +3013,7 @@ def compute_kpis(conn, d1: str, d2: str) -> Dict[str, Any]:
             "mantenimiento": mantenimiento, "equilibrio": eq_calc}
 
 
-def alertas_sistema(conn) -> List[Dict[str, str]]:
+def alertas_sistema(conn, radar_data: Optional[Dict[str, Any]] = None) -> List[Dict[str, str]]:
     """Alertas transversales con módulo, nivel de urgencia y botón de acción directa."""
     al: List[Dict[str, str]] = []
     for l in conn.execute("SELECT codigo, motivo_bloqueo FROM lotes WHERE estado='CUARENTENA' ORDER BY fecha DESC LIMIT 5"):
@@ -3069,7 +3069,7 @@ def alertas_sistema(conn) -> List[Dict[str, str]]:
     except Exception:
         pass
     try:
-        radar = prediction_engine.calcular_radar(conn)
+        radar = radar_data if radar_data is not None else prediction_engine.calcular_radar(conn)
         rojos = radar["kpis"]["clientes_rojo"]
         if rojos > 0:
             al.append({

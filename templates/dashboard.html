@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block head_extra %}<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>{% endblock %}
 {% block content %}
 
 <!-- Banner Estado Operativo & Líneas Activas (v4.0 Fase 1) -->
@@ -72,6 +73,18 @@
       <div class="text-[11px] text-emerald-700 mt-0.5">Mg min: {{ costo_hielo.bolsa_15kg.margen_minorista.pct }}% · may: {{ costo_hielo.bolsa_15kg.margen_mayorista.pct }}%</div>
     </div>
   </div>
+  {% if res_hielo.programados_resumen and res_hielo.programados_resumen.total > 0 %}
+  {% set pr = res_hielo.programados_resumen %}
+  <div class="rounded-xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div class="flex flex-wrap items-center gap-2 text-indigo-950">
+      <span class="font-bold">📅 Entregas Programadas Pendientes: {{ pr.total }}</span>
+      {% if pr.atrasados %}<span class="pill pill-red">🔴 {{ pr.atrasados }} atrasado(s)</span>{% endif %}
+      {% if pr.hoy %}<span class="pill pill-amber">🟠 {{ pr.hoy }} hoy</span>{% endif %}
+      <span class="text-slate-600 tabular-nums">Reserv.: <strong>{{ pr.bolsas_15 }}</strong> (1.5kg) · <strong>{{ pr.bolsas_30 }}</strong> (3kg) · Saldo al entregar: <strong>S/ {{ '%.2f'|format(pr.por_cobrar) }}</strong></span>
+    </div>
+    <a href="/hielo" class="btn btn-xs btn-primary text-white">Atender Entregas →</a>
+  </div>
+  {% endif %}
 </section>
 
 <!-- Barra de filtros Clean UI -->
@@ -109,11 +122,12 @@
       <span class="font-bold text-sky-900 text-sm">📡 Radar de Reposición Hoy:</span>
       <span class="pill pill-red">🔴 {{ radar_resumen.clientes_rojo }} Críticos</span>
       <span class="pill pill-amber">🟡 {{ radar_resumen.clientes_ambar }} Próximos</span>
+      <span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200">🧊 {{ radar_resumen.hielo_bolsas_proyectadas_semana or 0 }} bol. hielo</span>
       <span class="pill pill-amber">🎁 {{ radar_resumen.clientes_con_descuento }} Desc. Mes</span>
-      <span class="text-slate-600">Semana: <strong>{{ radar_resumen.bidones_proyectados_semana }} bid.</strong></span>
+      <span class="text-slate-600">Agua 7d: <strong>{{ radar_resumen.bidones_proyectados_semana }} bid.</strong></span>
     </div>
     <div class="flex gap-2">
-      <a href="/radar-reposicion" class="btn btn-success btn-sm text-white">Radar 2.0 →</a>
+      <a href="/radar-reposicion" class="btn btn-success btn-sm text-white">Radar Multi-Producto →</a>
       <a href="/logistica" class="btn btn-outline btn-sm border-sky-300 text-sky-700">🚚 Hojas de Ruta</a>
     </div>
   </div>
@@ -197,10 +211,10 @@
 </details>
 
 <!-- 3. PLANTA EMBOTELLADORA OI 300 LPH (COLAPSABLE SI ESTÁ EN PAUSA) -->
-<details {{ 'open' if lineas_activas.planta_agua else '' }} class="bg-slate-50/70 border border-slate-200 rounded-2xl p-4 space-y-4">
+<details {{ 'open' if lineas_activas.planta_agua else '' }} class="erp-collapsible bg-slate-50/70 border border-slate-200 rounded-2xl p-4 space-y-4">
   <summary class="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
     <span>🏭 3. Histórico / Planta Embotelladora OI {{ cfg.capacidad_lph }} LPH {% if not lineas_activas.planta_agua %}<span class="pill pill-amber ml-1">En pausa — clic para expandir</span>{% endif %}</span>
-    <span class="text-[11px] font-normal text-slate-500">Producción, Calidad, Mantenimiento y Gráficos</span>
+    <span class="text-[11px] font-normal text-slate-500 flex items-center gap-1.5"><span>Producción, Calidad, Mantenimiento y Gráficos</span><span class="erp-chevron">▾</span></span>
   </summary>
 
 <div class="space-y-4 pt-2">

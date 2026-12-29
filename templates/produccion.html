@@ -87,7 +87,7 @@
           {% if l.estado in ('EN_ANALISIS', 'CUARENTENA') %}
           <button type="button" onclick="abrirLiberarDirecto({{ l.id }}, '{{ l.codigo }}')" class="btn btn-xs btn-success text-white" title="Liberar sin bloqueo QC indicando encargado">🔓 Liberar</button>
           {% endif %}
-          <a href="/lote/{{ l.id }}/rotulo" target="_blank" class="btn btn-xs btn-outline">🏷️ Rótulo</a>
+          <a href="/lote/{{ l.id }}/rotulo" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline">🏷️ Rótulo</a>
           <button type="button" onclick='abrirEditarLote({{ l|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
           <form method="post" action="/produccion/lotes/{{ l.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar lote y revertir inventario?')">
             <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>

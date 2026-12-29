@@ -389,11 +389,18 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
             cobrado_por_cobros = _r2(cobrado_por_cobros + float(c.get("monto") or 0.0))
     except Exception:
         pass
-    # 2) Ventas históricas sin registros en hielo_cobros (compatibilidad con datos previos / tests SQL directos)
-    ventas_sin_cobros = [
-        v for v in activas
-        if conn.execute("SELECT COUNT(*) FROM hielo_cobros WHERE venta_id=?", (v["id"],)).fetchone()[0] == 0
-    ]
+    # 2) Ventas históricas sin registros en hielo_cobros (1 sola consulta, sin N+1)
+    ids_activas = [int(v["id"]) for v in activas]
+    ids_con_cobros: set[int] = set()
+    if ids_activas:
+        ph = ",".join("?" for _ in ids_activas)
+        ids_con_cobros = {
+            int(r[0]) for r in conn.execute(
+                f"SELECT DISTINCT venta_id FROM hielo_cobros WHERE venta_id IN ({ph})",
+                ids_activas,
+            )
+        }
+    ventas_sin_cobros = [v for v in activas if int(v["id"]) not in ids_con_cobros]
     cobrado_legacy = 0.0
     for v in ventas_sin_cobros:
         mp = (v.get("medio_pago") or "EFECTIVO").strip().upper()

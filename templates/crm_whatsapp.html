@@ -33,7 +33,7 @@
     <button type="button" onclick="generarPreviewWB()" class="btn btn-primary btn-sm text-white">Generar Mensaje Personalizado</button>
     <span id="wb-meta" class="text-xs text-slate-600"></span>
     <span id="wb-bonos" class="hidden pill pill-amber"></span>
-    <a id="wb-link" href="#" target="_blank" class="hidden btn btn-success btn-sm text-white ml-auto">Enviar por WhatsApp →</a>
+    <a id="wb-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden btn btn-success btn-sm text-white ml-auto">Enviar por WhatsApp →</a>
   </div>
   <textarea id="wb-out" rows="3" class="textarea textarea-bordered w-full bg-slate-50 text-xs" placeholder="Aquí aparecerá el mensaje listo para enviar..."></textarea>
 </section>
@@ -99,7 +99,7 @@
         <div class="font-semibold truncate" title="{{ p.titulo }}">{{ p.titulo }}</div>
         <div class="text-[10px] text-slate-400">{{ "%.1f"|format((p.tamano_bytes or 0) / 1024) }} KB · Servidor</div>
         <div class="flex justify-between items-center gap-1">
-          <a href="/static/promos/{{ p.filename }}" target="_blank" class="text-[11px] text-sky-700 hover:underline">Abrir</a>
+          <a href="/static/promos/{{ p.filename }}" target="_blank" rel="noopener noreferrer" class="text-[11px] text-sky-700 hover:underline">Abrir</a>
           <button type="button" onclick="copiarUrlPromo(this, '/static/promos/{{ p.filename }}')" class="btn btn-ghost btn-xs px-1 text-[10px] text-slate-600">📋 URL</button>
           <form method="post" action="/crm-whatsapp/promo/{{ p.id }}/eliminar">
             <button type="submit" class="btn btn-ghost btn-xs text-red-600">✕</button>

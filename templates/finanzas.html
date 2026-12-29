@@ -136,7 +136,7 @@
             <td class="font-medium">{{ d.titulo }}</td>
             <td class="text-[10px] text-slate-500">{{ d.lote_codigo or d.prov_nombre or 'General' }}</td>
             <td class="whitespace-nowrap space-x-1">
-              <a href="/finanzas/documentos/{{ d.id }}/ver" target="_blank" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver</a>
+              <a href="/finanzas/documentos/{{ d.id }}/ver" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver</a>
               <form method="post" action="/finanzas/documentos/{{ d.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este documento digital?')"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form>
             </td>
           </tr>

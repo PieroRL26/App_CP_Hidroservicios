@@ -7,8 +7,8 @@
   <title>{{ title }} · {{ cfg.nombre_comercial }} ERP</title>
   <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <link rel="stylesheet" href="/static/styles.css" />
+  {% block head_extra %}{% endblock %}
+  <link rel="stylesheet" href="/static/styles.css?v={{ APP_VERSION }}" />
 </head>
 <body class="bg-[#F4F7FB] text-slate-800 min-h-screen flex antialiased">
 
@@ -228,13 +228,13 @@
 
     <main class="flex-1 p-3 sm:p-5 pb-20 lg:pb-5 space-y-4 max-w-[1600px] w-full mx-auto">
       {% if msg %}
-      <div class="alert alert-success text-xs sm:text-sm py-2.5 shadow-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl">
+      <div class="erp-flash-msg alert alert-success text-xs sm:text-sm py-2.5 shadow-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl">
         <span>✅ {{ msg }}</span>
         <a href="{{ request.url.path }}" class="btn btn-ghost btn-xs ml-auto">✕</a>
       </div>
       {% endif %}
       {% if err %}
-      <div class="alert alert-error text-xs sm:text-sm py-2.5 shadow-sm bg-red-50 border border-red-200 text-red-900 rounded-xl">
+      <div class="erp-flash-err alert alert-error text-xs sm:text-sm py-2.5 shadow-sm bg-red-50 border border-red-200 text-red-900 rounded-xl">
         <span>⚠️ {{ err }}</span>
         <a href="{{ request.url.path }}" class="btn btn-ghost btn-xs ml-auto">✕</a>
       </div>
@@ -306,7 +306,7 @@
       {% if can('backups') %}{ icon: "💾", label: "Gestor de Backups BD", hint: "Sistema", url: "/backups" },{% endif %}
     ];
   </script>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v={{ APP_VERSION }}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

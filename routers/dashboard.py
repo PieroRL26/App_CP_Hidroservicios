@@ -45,13 +45,14 @@ def dashboard_page(
             f1, f2 = rango_periodo(sel_periodo)
 
         kpis = compute_kpis(conn, f1, f2)
-        radar_resumen = prediction_engine.calcular_radar(conn)["kpis"]
+        radar_full = prediction_engine.calcular_radar(conn)
+        radar_resumen = radar_full["kpis"]
         mes_ref = f"{hoy.year:04d}-{hoy.month:02d}"
         res_hielo_dash = resumen_hielo(conn, mes_ref)
         costo_hielo_dash = calcular_costo_real_bolsa(conn, mes_ref)
         maquinas_hielo = listar_maquinas_hielo(conn)
         stock_ub = stock_hielo_por_ubicacion(conn)
-        ctx = base_ctx(request, "dashboard", "Dashboard Ejecutivo", conn, user)
+        ctx = base_ctx(request, "dashboard", "Dashboard Ejecutivo", conn, user, radar_data=radar_full)
         ctx.update({
             "kpis": kpis,
             "radar_resumen": radar_resumen,

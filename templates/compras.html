@@ -127,11 +127,14 @@
   </div>
 </dialog>
 
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-  <h3 class="text-sm font-bold text-slate-900 mb-3">Registro de Compras, Gastos y Validación Tributaria</h3>
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h3 class="text-sm font-bold text-slate-900">Registro de Compras, Gastos y Validación Tributaria</h3>
+    <input id="buscar-compras" type="search" oninput="filtrarTabla('buscar-compras', 'tbody-compras')" placeholder="Buscar proveedor, doc., categoría..." class="input input-bordered input-xs w-full sm:w-64 bg-white" />
+  </div>
   <table class="table table-xs w-full">
     <thead><tr class="text-slate-500"><th>Fecha</th><th>Doc.</th><th>Proveedor</th><th>Categoría</th><th>Base</th><th>Crédito IGV</th><th>Total</th><th>Ret./1683</th><th>Renta / Observación</th><th></th></tr></thead>
-    <tbody>
+    <tbody id="tbody-compras">
       {% for c in compras %}
       <tr class="{{ 'bg-red-50' if c.tratamiento_renta == 'NO_DEDUCIBLE' else 'hover' }}">
         <td>{{ c.fecha }}</td>

@@ -19,7 +19,8 @@
           <h2 class="text-sm font-bold text-slate-900">Boletas y Facturas Emitidas</h2>
           <p class="text-xs text-slate-500">Imprime tus comprobantes en A4 o Ticket 80mm, o descarga el archivo JSON UBL 2.1.</p>
         </div>
-        <div class="flex flex-wrap gap-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <input id="buscar-comprobantes" type="search" oninput="filtrarTabla('buscar-comprobantes', 'tbody-comprobantes')" placeholder="Buscar serie, cliente..." class="input input-bordered input-xs w-44 bg-white" />
           <a href="/ventas" class="btn btn-xs btn-success text-white">+ Nueva Venta</a>
           <a href="/cotizaciones" class="btn btn-xs btn-outline border-sky-300 text-sky-700">+ Nueva Cotización</a>
         </div>
@@ -36,7 +37,7 @@
             <th class="text-right">Acciones</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="tbody-comprobantes">
           {% for v in ventas %}
           <tr class="hover">
             <td class="font-mono font-bold text-emerald-700 whitespace-nowrap">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
