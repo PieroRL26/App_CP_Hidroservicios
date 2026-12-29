@@ -1,13 +1,22 @@
 {% extends "base.html" %}
 {% block content %}
 
-<div class="flex flex-wrap items-center justify-between gap-2">
-  <span class="text-xs text-slate-500">Gestión de equipos, planes preventivos y registros de mantenimiento.</span>
-  <div class="flex flex-wrap gap-2 no-print">
+<nav aria-label="Hub Planta Embotelladora OI" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('produccion') %}<a href="/produccion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🏭 Producción y Lotes</a>{% endif %}
+    {% if can('inventario') %}<a href="/inventario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📦 Insumos y BOM</a>{% endif %}
+    {% if can('calidad') %}<a href="/calidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🧪 Calidad e Inocuidad</a>{% endif %}
+    {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-primary text-white">4. ⚙️ Equipos OI</a>{% endif %}
+  </div>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
     <button type="button" onclick="openModal('modal-nuevo-activo')" class="btn btn-primary btn-xs text-white">+ Nuevo Activo</button>
     <button type="button" onclick="openModal('modal-nuevo-plan')" class="btn btn-warning btn-xs">+ Nuevo Plan Preventivo</button>
     <button type="button" onclick="openModal('modal-nuevo-mant')" class="btn btn-success btn-xs text-white">+ Registrar Mantenimiento</button>
   </div>
+</nav>
+
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <span class="text-xs text-slate-500">Gestión de equipos, planes preventivos y registros de mantenimiento.</span>
 </div>
 
 <div class="grid grid-cols-2 md:grid-cols-4 gap-3">

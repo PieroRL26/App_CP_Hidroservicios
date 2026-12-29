@@ -1,129 +1,289 @@
 {% extends "base.html" %}
 {% block content %}
 
-<!-- KPIs Superiores Radar 2.0 -->
+<nav aria-label="Hub Clientes y Reparto" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 👥 Clientes CRM</a>{% endif %}
+    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-primary text-white">2. 📡 Radar Multi-Producto</a>{% endif %}
+    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Hojas de Ruta</a>{% endif %}
+  </div>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
+    <button type="button" onclick="abrirModalPlantillas()" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 hover:bg-emerald-50">
+      💬 Plantillas WhatsApp ({{ plantillas|length }})
+    </button>
+    <a href="/hielo" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🧊 Ir a Hielo</a>
+  </div>
+</nav>
+
+<!-- KPIs Superiores Radar Multi-Producto -->
 <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-  <div class="bg-red-50 border border-red-200 rounded-2xl p-4 shadow-2xs">
-    <div class="text-xs text-red-700 font-semibold">🔴 Clientes en Rojo (Urgentes)</div>
-    <div class="text-3xl font-black text-red-600 tabular-nums mt-1">{{ radar.kpis.clientes_rojo }}</div>
-    <div class="text-[11px] text-slate-500 mt-0.5">Días restantes &le; 1</div>
+  <div class="bg-red-50 border border-red-200 rounded-2xl p-3.5 shadow-2xs">
+    <div class="text-[11px] text-red-700 font-semibold">🔴 Urgentes (Rojo)</div>
+    <div class="text-2xl font-black text-red-600 tabular-nums mt-0.5">{{ radar.kpis.clientes_rojo }}</div>
+    <div class="text-[10px] text-slate-500">Días restantes &le; 1</div>
   </div>
-  <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 shadow-2xs">
-    <div class="text-xs text-amber-800 font-semibold">🟡 Clientes en Ámbar (Próximos)</div>
-    <div class="text-3xl font-black text-amber-600 tabular-nums mt-1">{{ radar.kpis.clientes_ambar }}</div>
-    <div class="text-[11px] text-slate-500 mt-0.5">Entre 2 y 3 días restantes</div>
+  <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 shadow-2xs">
+    <div class="text-[11px] text-amber-800 font-semibold">🟡 Próximos (Ámbar)</div>
+    <div class="text-2xl font-black text-amber-600 tabular-nums mt-0.5">{{ radar.kpis.clientes_ambar }}</div>
+    <div class="text-[10px] text-slate-500">Entre 2 y 3 días restantes</div>
   </div>
-  <div class="bg-sky-50 border border-sky-200 rounded-2xl p-4 shadow-2xs">
-    <div class="text-xs text-sky-800 font-semibold">💧 Bidones Proyectados (7 días)</div>
-    <div class="text-3xl font-black text-sky-600 tabular-nums mt-1">{{ radar.kpis.bidones_proyectados_semana }}</div>
-    <div class="text-[11px] text-slate-500 mt-0.5">Demanda estimada a reponer</div>
+  <div class="bg-cyan-50 border border-cyan-200 rounded-2xl p-3.5 shadow-2xs">
+    <div class="text-[11px] text-cyan-800 font-semibold">🧊 Hielo Proyectado (7d)</div>
+    <div class="text-2xl font-black text-cyan-700 tabular-nums mt-0.5">{{ radar.kpis.hielo_bolsas_proyectadas_semana }} <span class="text-xs font-bold">bol.</span></div>
+    <div class="text-[10px] text-slate-500">{{ radar.kpis.hielo_urgentes }} urgente(s) · {{ radar.kpis.hielo_clientes_activos }} recurrente(s)</div>
   </div>
-  <div class="bg-yellow-50 border border-yellow-300 rounded-2xl p-4 shadow-2xs">
-    <div class="text-xs text-amber-800 font-semibold">🎁 Aptos Descuento Fin de Mes</div>
-    <div class="text-3xl font-black text-amber-600 tabular-nums mt-1">{{ radar.kpis.clientes_con_descuento }}</div>
-    <div class="text-[11px] text-slate-500 mt-0.5">Acumulan &ge; 3 bidones este mes</div>
+  <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 shadow-2xs">
+    <div class="text-[11px] text-sky-800 font-semibold">💧 Agua Proyectada (7d)</div>
+    <div class="text-2xl font-black text-sky-700 tabular-nums mt-0.5">{{ radar.kpis.bidones_proyectados_semana }} <span class="text-xs font-bold">bid.</span></div>
+    <div class="text-[10px] text-slate-500">{{ radar.kpis.clientes_con_descuento }} apto(s) desc. mensual</div>
   </div>
 </div>
 
-<!-- Barra de Filtros -->
-<form method="get" action="/radar-reposicion" class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-end justify-between gap-4 text-xs">
-  <div class="flex flex-wrap items-end gap-3">
+<!-- Barra de Filtros Multi-Producto + Plantilla WhatsApp -->
+<form method="get" action="/radar-reposicion" class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm flex flex-wrap items-end justify-between gap-3 text-xs">
+  <div class="flex flex-wrap items-end gap-2.5">
     <div>
-      <label class="block text-[11px] text-slate-500 mb-1">Zona / Ruta de Reparto</label>
-      <select name="zona" onchange="this.form.submit()" class="select select-bordered select-sm bg-white">
-        <option value="TODAS" {{ 'selected' if filtro_zona == 'TODAS' }}>Todas las Zonas</option>
+      <label class="block text-[10px] text-slate-500 font-semibold mb-0.5">Línea</label>
+      <select name="linea" onchange="this.form.submit()" class="select select-bordered select-xs bg-white font-semibold">
+        <option value="TODAS" {{ 'selected' if filtro_linea == 'TODAS' }}>Todas las líneas</option>
+        <option value="HIELO" {{ 'selected' if filtro_linea == 'HIELO' }}>🧊 Hielo</option>
+        <option value="AGUA" {{ 'selected' if filtro_linea == 'AGUA' }}>💧 Agua</option>
+        <option value="OTROS" {{ 'selected' if filtro_linea == 'OTROS' }}>🧪 Otros</option>
+      </select>
+    </div>
+    <div>
+      <label class="block text-[10px] text-slate-500 font-semibold mb-0.5">Producto</label>
+      <select name="producto" onchange="this.form.submit()" class="select select-bordered select-xs bg-white">
+        <option value="TODOS" {{ 'selected' if filtro_producto == 'TODOS' }}>Todos</option>
+        {% for pd in radar.productos_disponibles %}
+        <option value="{{ pd.codigo }}" {{ 'selected' if filtro_producto == pd.codigo.upper() }}>{{ pd.nombre }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="block text-[10px] text-slate-500 font-semibold mb-0.5">Zona / Ruta</label>
+      <select name="zona" onchange="this.form.submit()" class="select select-bordered select-xs bg-white">
+        <option value="TODAS" {{ 'selected' if filtro_zona == 'TODAS' }}>Todas</option>
         {% for z in radar.zonas %}<option value="{{ z }}" {{ 'selected' if filtro_zona == z }}>{{ z }}</option>{% endfor %}
       </select>
     </div>
     <div>
-      <label class="block text-[11px] text-slate-500 mb-1">Estado de Semáforo</label>
-      <select name="semaforo" onchange="this.form.submit()" class="select select-bordered select-sm bg-white">
-        <option value="TODOS" {{ 'selected' if filtro_semaforo == 'TODOS' }}>Todos (Rojo / Ámbar / Verde)</option>
-        <option value="ROJO" {{ 'selected' if filtro_semaforo == 'ROJO' }}>🔴 Rojo (Crítico)</option>
-        <option value="AMBAR" {{ 'selected' if filtro_semaforo == 'AMBAR' }}>🟡 Ámbar (Próximo)</option>
-        <option value="VERDE" {{ 'selected' if filtro_semaforo == 'VERDE' }}>🟢 Verde (Abastecido)</option>
+      <label class="block text-[10px] text-slate-500 font-semibold mb-0.5">Semáforo</label>
+      <select name="semaforo" onchange="this.form.submit()" class="select select-bordered select-xs bg-white">
+        <option value="TODOS" {{ 'selected' if filtro_semaforo == 'TODOS' }}>Todos</option>
+        <option value="ROJO" {{ 'selected' if filtro_semaforo == 'ROJO' }}>🔴 Rojo</option>
+        <option value="AMBAR" {{ 'selected' if filtro_semaforo == 'AMBAR' }}>🟡 Ámbar</option>
+        <option value="VERDE" {{ 'selected' if filtro_semaforo == 'VERDE' }}>🟢 Verde</option>
       </select>
     </div>
-    <label class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 cursor-pointer text-amber-800 font-semibold">
+    <div>
+      <label class="block text-[10px] text-slate-500 font-semibold mb-0.5">Plantilla WhatsApp</label>
+      <select name="template_id" onchange="this.form.submit()" class="select select-bordered select-xs bg-white max-w-[200px]">
+        <option value="">Auto (según producto)</option>
+        {% for t in plantillas %}
+        <option value="{{ t.id }}" {{ 'selected' if filtro_template_id == t.id }}>[{{ t.categoria }}] {{ t.nombre }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 cursor-pointer text-amber-800 font-semibold">
       <input type="checkbox" name="solo_descuento" value="true" onchange="this.form.submit()" {{ 'checked' if filtro_descuento else '' }} class="checkbox checkbox-xs checkbox-warning" />
-      Solo con descuento mensual disponible
+      Solo desc. agua
     </label>
-    <a href="/radar-reposicion" class="btn btn-ghost btn-sm border border-slate-200">Limpiar filtros</a>
+    <a href="/radar-reposicion" class="btn btn-ghost btn-xs border border-slate-200">Limpiar</a>
   </div>
-  <div class="text-slate-500">Mostrando <strong class="text-slate-900">{{ radar.clientes|length }}</strong> clientes · Corte: {{ radar.fecha_referencia }}</div>
+  <div class="text-[11px] text-slate-500"><strong class="text-slate-900">{{ radar.clientes|length }}</strong> alertas · Corte: {{ radar.fecha_referencia }}</div>
 </form>
 
-<!-- Tabla Radar 2.0 + Generador Directo de Hoja de Ruta -->
+<!-- Tabla Radar Multi-Producto + Generador Colapsable de Hoja de Ruta -->
 <form method="post" action="/logistica/hoja-ruta" class="space-y-3">
-  <div class="bg-white border border-sky-200 rounded-2xl p-3 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="font-bold text-sky-900">🚚 Armar Hoja de Ruta desde Radar:</span>
-      <input type="date" name="fecha" value="{{ hoy }}" class="input input-bordered input-xs bg-white" />
-      <input type="text" name="chofer" value="Luis Paredes" placeholder="Chofer" class="input input-bordered input-xs w-32 bg-white" />
-      <input type="text" name="vehiculo" value="Furgoneta Reparto" placeholder="Vehículo" class="input input-bordered input-xs w-36 bg-white" />
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+  <details class="erp-collapsible bg-white border border-sky-200 rounded-2xl p-3 shadow-sm text-xs">
+    <summary class="flex items-center justify-between cursor-pointer font-bold text-sky-900">
+      <span>🚚 Armar Hoja de Ruta desde los clientes seleccionados</span>
+      <span class="pill pill-sky">Desplegar</span>
+    </summary>
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-3 mt-2 border-t border-sky-100">
+      <div class="flex flex-wrap items-center gap-2">
+        <input type="date" name="fecha" value="{{ hoy }}" class="input input-bordered input-xs bg-white" />
+        <input type="text" name="chofer" value="Luis Paredes" placeholder="Chofer" class="input input-bordered input-xs w-36 bg-white" />
+        <input type="text" name="vehiculo" value="Furgoneta Reparto" placeholder="Vehículo" class="input input-bordered input-xs w-40 bg-white" />
+      </div>
+      <button type="submit" class="btn btn-primary btn-xs text-white">📋 Generar Hoja de Reparto</button>
     </div>
-    <button type="submit" class="btn btn-primary btn-sm text-white">📋 Generar Hoja de Reparto con Seleccionados</button>
-  </div>
+  </details>
 
   <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
     <table class="table table-xs w-full">
       <thead>
         <tr class="text-slate-500">
-          <th><input type="checkbox" onclick="document.querySelectorAll('.radar-chk').forEach(c=>c.checked=this.checked)" class="checkbox checkbox-xs" /></th>
-          <th>Cliente y Teléfono</th><th>Zona / Ruta</th><th>Último Pedido</th>
-          <th>Consumo Prom.</th><th>Contador Mensual</th><th>Agotamiento</th>
-          <th>Días Restantes</th><th>Carga Ruta (20R / 20C / 10L)</th><th>WhatsApp</th>
+          <th><input type="checkbox" onclick="document.querySelectorAll('.radar-chk:not(:disabled)').forEach(c=>c.checked=this.checked)" class="checkbox checkbox-xs" /></th>
+          <th>Cliente y Teléfono</th>
+          <th>Línea / Producto</th>
+          <th>Zona</th>
+          <th>Último Pedido</th>
+          <th>Ritmo / Cálculo</th>
+          <th>Mes Actual</th>
+          <th>Agotamiento</th>
+          <th>Semáforo</th>
+          <th>WhatsApp</th>
         </tr>
       </thead>
       <tbody>
         {% for c in radar.clientes %}
         <tr class="{{ 'bg-red-50/50' if c.semaforo == 'ROJO' else 'hover' }}">
-          <td><input type="checkbox" name="cliente_ids" value="{{ c.cliente_id }}" class="radar-chk checkbox checkbox-xs checkbox-primary" {{ 'checked' if c.semaforo in ('ROJO', 'AMBAR') else '' }} /></td>
           <td>
+            {% if c.cliente_id %}
+            <input type="checkbox" name="cliente_ids" value="{{ c.cliente_id }}" class="radar-chk checkbox checkbox-xs checkbox-primary" {{ 'checked' if c.semaforo in ('ROJO', 'AMBAR') else '' }} />
+            <input type="hidden" name="bid20r_{{ c.cliente_id }}" value="{{ c.ultimo_pedido_cantidad if c.linea == 'AGUA' else 0 }}" />
+            <input type="hidden" name="bid20c_{{ c.cliente_id }}" value="0" />
+            <input type="hidden" name="agua10_{{ c.cliente_id }}" value="0" />
+            {% else %}
+            <input type="checkbox" disabled title="Guárdalo en Clientes CRM para incluirlo en Hoja de Ruta" class="checkbox checkbox-xs opacity-40" />
+            {% endif %}
+          </td>
+          <td>
+            {% if c.cliente_id %}
             <a href="/clientes/{{ c.cliente_id }}" class="font-bold text-slate-900 hover:text-sky-700">{{ c.nombre }}</a>
-            <div class="text-[11px] text-slate-500">📱 {{ c.telefono or 'Sin teléfono' }}</div>
+            {% else %}
+            <span class="font-bold text-slate-800">{{ c.nombre }}</span>
+            <span class="text-[9px] text-amber-700 font-semibold">(solo Hielo)</span>
+            {% endif %}
+            <div class="text-[10px] text-slate-500">📱 {{ c.telefono or 'Sin teléfono' }}</div>
+          </td>
+          <td>
+            {% if c.linea == 'HIELO' %}
+            <span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200">🧊 {{ c.producto_nombre }}</span>
+            {% elif c.linea == 'AGUA' %}
+            <span class="pill pill-sky">💧 {{ c.producto_nombre }}</span>
+            {% else %}
+            <span class="pill pill-slate">🧪 {{ c.producto_nombre }}</span>
+            {% endif %}
           </td>
           <td><span class="pill pill-slate">{{ c.zona }}</span></td>
           <td class="tabular-nums">
             <div>{{ c.ultimo_pedido_fecha }}</div>
-            <div class="text-[11px] text-slate-500">{{ c.ultimo_pedido_cantidad }} bidón(es)</div>
+            <div class="text-[10px] text-slate-500 font-semibold">{{ c.ultimo_pedido_cantidad }} {{ c.unidad_etiqueta }}</div>
           </td>
           <td class="tabular-nums">
-            <div><strong>{{ c.dias_por_bidon }}</strong> días/bidón</div>
+            <div class="font-semibold">{{ c.dias_duracion_estimada }} d/pedido</div>
             <div class="text-[10px] text-slate-400">{{ c.metodo_calculo }}</div>
           </td>
-          <td>
-            <div class="font-semibold tabular-nums">{{ c.bidones_mes }} / {{ c.meta_mensual }} bid.</div>
+          <td class="tabular-nums">
+            {% if c.linea == 'AGUA' %}
+            <div class="font-semibold">{{ c.bidones_mes }} / {{ c.meta_mensual }} bid.</div>
             {% if c.aplica_descuento_fin_mes %}
-            <span class="pill pill-amber mt-0.5">🎁 Toca descuento</span>
+            <span class="pill pill-amber mt-0.5">🎁 Descuento</span>
             {% elif c.ya_uso_descuento %}
             <span class="pill pill-slate mt-0.5">Usado</span>
             {% endif %}
+            {% else %}
+            <div class="font-semibold">{{ c.compras_mes }} {{ c.unidad_etiqueta }}</div>
+            <div class="text-[10px] text-slate-400">{{ c.origen_datos }}</div>
+            {% endif %}
           </td>
           <td class="font-mono tabular-nums">{{ c.fecha_estimada_agotamiento }}</td>
-          <td>
+          <td class="whitespace-nowrap">
             {% if c.semaforo == 'ROJO' %}<span class="pill pill-red">🔴 {{ c.dias_restantes }} d</span>
             {% elif c.semaforo == 'AMBAR' %}<span class="pill pill-amber">🟡 {{ c.dias_restantes }} d</span>
             {% else %}<span class="pill pill-green">🟢 {{ c.dias_restantes }} d</span>{% endif %}
           </td>
           <td class="whitespace-nowrap">
-            <div class="flex gap-1">
-              <input type="number" min="0" name="bid20r_{{ c.cliente_id }}" value="{{ c.ultimo_pedido_cantidad }}" title="Bidón 20L Recarga" class="input input-bordered input-xs w-12 bg-white" />
-              <input type="number" min="0" name="bid20c_{{ c.cliente_id }}" value="0" title="Bidón 20L Completo" class="input input-bordered input-xs w-12 bg-white" />
-              <input type="number" min="0" name="agua10_{{ c.cliente_id }}" value="0" title="Botella 10L" class="input input-bordered input-xs w-12 bg-white" />
-            </div>
-          </td>
-          <td class="whitespace-nowrap">
             {% if c.whatsapp_url %}
-            <a href="{{ c.whatsapp_url }}" target="_blank" rel="noopener" class="btn btn-success btn-xs text-white">💬 Avisar</a>
+            <a href="{{ c.whatsapp_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-xs text-white">💬 Avisar</a>
             {% else %}<span class="text-slate-400">—</span>{% endif %}
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="10" class="py-8 text-center text-slate-400">No hay clientes que coincidan con los filtros.</td></tr>
+        <tr><td colspan="10" class="py-8 text-center text-slate-400">No hay alertas de reposición que coincidan con los filtros.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </section>
 </form>
+
+<!-- Modal: Gestión Editable de Plantillas WhatsApp (integrado en Radar) -->
+<dialog id="modal-radar-plantillas" class="modal">
+  <div class="modal-box bg-white max-w-3xl space-y-4">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <div>
+        <h3 class="text-sm font-bold text-slate-900">💬 Plantillas WhatsApp de Reposición</h3>
+        <p class="text-[11px] text-slate-500">Crea, edita o elimina los mensajes que usa el Radar para Hielo, Agua y Otros productos.</p>
+      </div>
+      <button type="button" onclick="closeModal('modal-radar-plantillas')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <!-- Formulario crear / editar -->
+      <form method="post" action="/radar-reposicion/plantilla" class="space-y-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl p-3">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="template_id" id="rtpl-id" value="" />
+        <div class="flex items-center justify-between">
+          <span id="rtpl-form-title" class="font-bold text-slate-800">Nueva Plantilla</span>
+          <button type="button" onclick="limpiarFormPlantilla()" class="btn btn-ghost btn-xs text-sky-700">Limpiar</button>
+        </div>
+        <input type="text" name="nombre" id="rtpl-nombre" required placeholder="Ej. Recordatorio Hielo Licorerías" class="input input-bordered input-xs w-full bg-white" />
+        <select name="categoria" id="rtpl-cat" class="select select-bordered select-xs w-full bg-white">
+          <option value="OFRECER">OFRECER</option>
+          <option value="NEGOCIAR">NEGOCIAR</option>
+          <option value="CONCRETAR">CONCRETAR</option>
+        </select>
+        <textarea name="cuerpo" id="rtpl-cuerpo" rows="5" required placeholder="Hola {cliente}, soy de {marca}..." class="textarea textarea-bordered textarea-xs w-full bg-white"></textarea>
+        <div class="text-[10px] text-slate-500 leading-relaxed">
+          Variables: <code>{cliente}</code>, <code>{marca}</code>, <code>{producto}</code>, <code>{cantidad}</code>, <code>{unidad}</code>, <code>{zona}</code>, <code>{dias}</code>
+        </div>
+        <button type="submit" id="rtpl-submit" class="btn btn-primary btn-xs w-full text-white">Guardar Plantilla</button>
+      </form>
+
+      <!-- Lista de plantillas -->
+      <div class="space-y-2 max-h-80 overflow-y-auto pr-1 text-xs">
+        {% for t in plantillas %}
+        <div class="border border-slate-200 rounded-xl p-2.5 bg-white space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <span class="pill {{ 'pill-sky' if t.categoria=='OFRECER' else ('pill-amber' if t.categoria=='NEGOCIAR' else 'pill-green') }}">{{ t.categoria }}</span>
+              <span class="font-bold text-slate-800 ml-1">{{ t.nombre }}</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" onclick='editarPlantillaRadar({{ t|tojson }})' class="btn btn-ghost btn-xs border border-slate-200" title="Editar">✏️</button>
+              <form method="post" action="/radar-reposicion/plantilla/{{ t.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar esta plantilla WhatsApp?')">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                <button type="submit" class="btn btn-ghost btn-xs text-red-600" title="Eliminar">✕</button>
+              </form>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-600 whitespace-pre-line line-clamp-3">{{ t.cuerpo }}</p>
+        </div>
+        {% else %}
+        <div class="text-center text-slate-400 py-8">Sin plantillas aún. Crea la primera en el formulario.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function abrirModalPlantillas() {
+  limpiarFormPlantilla();
+  openModal('modal-radar-plantillas');
+}
+function limpiarFormPlantilla() {
+  document.getElementById('rtpl-id').value = '';
+  document.getElementById('rtpl-nombre').value = '';
+  document.getElementById('rtpl-cat').value = 'OFRECER';
+  document.getElementById('rtpl-cuerpo').value = '';
+  document.getElementById('rtpl-form-title').textContent = 'Nueva Plantilla';
+  document.getElementById('rtpl-submit').textContent = 'Guardar Plantilla';
+}
+function editarPlantillaRadar(t) {
+  document.getElementById('rtpl-id').value = String(t.id || '');
+  document.getElementById('rtpl-nombre').value = t.nombre || '';
+  document.getElementById('rtpl-cat').value = t.categoria || 'OFRECER';
+  document.getElementById('rtpl-cuerpo').value = t.cuerpo || '';
+  document.getElementById('rtpl-form-title').textContent = 'Editando plantilla #' + (t.id || '');
+  document.getElementById('rtpl-submit').textContent = 'Actualizar Plantilla';
+}
+</script>
 {% endblock %}

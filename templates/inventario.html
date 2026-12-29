@@ -1,16 +1,25 @@
 {% extends "base.html" %}
 {% block content %}
 
+<nav aria-label="Hub Planta Embotelladora OI" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('produccion') %}<a href="/produccion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🏭 Producción y Lotes</a>{% endif %}
+    {% if can('inventario') %}<a href="/inventario" class="btn btn-xs btn-primary text-white">2. 📦 Insumos y BOM</a>{% endif %}
+    {% if can('calidad') %}<a href="/calidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🧪 Calidad e Inocuidad</a>{% endif %}
+    {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. ⚙️ Equipos OI</a>{% endif %}
+  </div>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
+    <button type="button" onclick="openModal('modal-ajuste-inv')" class="btn btn-warning btn-xs">+ Ajuste / Merma</button>
+    <button type="button" onclick="abrirNuevoItem()" class="btn btn-primary btn-xs text-white">+ Nuevo Insumo</button>
+  </div>
+</nav>
+
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
   <div class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
     <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
       <div>
         <h2 class="text-sm font-bold text-slate-900">Insumos y Envases de Consumo / Venta (BOM)</h2>
         <span class="text-[11px] text-slate-500">Se consumen al producir o vender</span>
-      </div>
-      <div class="flex flex-wrap gap-1.5 no-print">
-        <button type="button" onclick="openModal('modal-ajuste-inv')" class="btn btn-warning btn-xs">+ Ajuste / Merma</button>
-        <button type="button" onclick="abrirNuevoItem()" class="btn btn-primary btn-xs text-white">+ Nuevo Insumo</button>
       </div>
     </div>
     <table class="table table-xs w-full">
@@ -261,66 +270,4 @@ function abrirEditarItem(it) {
   openModal('modal-item');
 }
 </script>
-<!-- Modal Ajuste / Merma Insumo -->
-<dialog id="modal-ajuste-inv" class="modal">
-  <div class="modal-box bg-white max-w-md">
-    <div class="flex items-center justify-between mb-3">
-      <h3 class="text-sm font-bold text-slate-900">Registrar Ajuste o Merma de Insumo</h3>
-      <button type="button" onclick="closeModal('modal-ajuste-inv')" class="btn btn-ghost btn-xs">✕</button>
-    </div>
-    <form method="post" action="/inventario/ajustar" class="space-y-2.5 text-xs">
-      <select name="item_id" required class="select select-bordered input-sm w-full bg-white">
-        {% for it in items %}<option value="{{ it.id }}">{{ it.codigo }} - {{ it.nombre }} ({{ it.stock|round(1) }})</option>{% endfor %}
-      </select>
-      <div class="grid grid-cols-2 gap-2">
-        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm bg-white" />
-        <select name="tipo" class="select select-bordered input-sm bg-white">
-          <option value="MERMA">Merma / Dañado (-)</option>
-          <option value="AJUSTE_SALIDA">Ajuste salida (-)</option>
-          <option value="AJUSTE_INGRESO">Ajuste ingreso (+)</option>
-        </select>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <input type="number" step="0.1" min="0.1" name="cantidad" placeholder="Cantidad" required class="input input-bordered input-sm bg-white" />
-        <input type="text" name="motivo" placeholder="Motivo" required class="input input-bordered input-sm bg-white" />
-      </div>
-      <div class="modal-action">
-        <button type="button" onclick="closeModal('modal-ajuste-inv')" class="btn btn-ghost btn-sm">Cancelar</button>
-        <button type="submit" class="btn btn-warning btn-sm">Aplicar Movimiento</button>
-      </div>
-    </form>
-  </div>
-</dialog>
-
-<!-- Modal Línea BOM -->
-<dialog id="modal-nuevo-bom" class="modal">
-  <div class="modal-box bg-white max-w-md">
-    <div class="flex items-center justify-between mb-3">
-      <h3 class="text-sm font-bold text-slate-900">Agregar / Actualizar Línea BOM</h3>
-      <button type="button" onclick="closeModal('modal-nuevo-bom')" class="btn btn-ghost btn-xs">✕</button>
-    </div>
-    <form method="post" action="/inventario/bom/guardar" class="space-y-2.5 text-xs">
-      <div>
-        <label class="text-[11px] text-slate-500">Presentación</label>
-        <select name="producto_codigo" class="select select-bordered input-sm w-full bg-white">
-          {% for cod, pr in PRODUCTOS.items() if pr.producible %}<option value="{{ cod }}">{{ cod }} · {{ pr.nombre }}</option>{% endfor %}
-        </select>
-      </div>
-      <div>
-        <label class="text-[11px] text-slate-500">Insumo consumido</label>
-        <select name="item_codigo" class="select select-bordered input-sm w-full bg-white">
-          {% for it in items %}<option value="{{ it.codigo }}">{{ it.codigo }} · {{ it.nombre }}</option>{% endfor %}
-        </select>
-      </div>
-      <div>
-        <label class="text-[11px] text-slate-500">Cantidad por unidad</label>
-        <input type="number" step="0.1" min="0.1" name="cantidad" value="1" required class="input input-bordered input-sm w-full bg-white" />
-      </div>
-      <div class="modal-action">
-        <button type="button" onclick="closeModal('modal-nuevo-bom')" class="btn btn-ghost btn-sm">Cancelar</button>
-        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar BOM</button>
-      </div>
-    </form>
-  </div>
-</dialog>
 {% endblock %}

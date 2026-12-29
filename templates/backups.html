@@ -1,7 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+<nav aria-label="Hub Sistema" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('configuracion') %}<a href="/configuracion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🛡️ Config, Líneas y Auditoría</a>{% endif %}
+    {% if can('backups') %}<a href="/backups" class="btn btn-xs btn-primary text-white">2. 💾 Backups BD</a>{% endif %}
+  </div>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
+    <a href="/backups/descargar-actual" class="btn btn-success btn-xs text-white">📥 Descargar .db actual</a>
+  </div>
+</nav>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
   <!-- 1. BACKUP MANUAL Y DESCARGA -->
   <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
     <div class="flex justify-between items-center">
@@ -33,17 +43,22 @@
       <button type="submit" class="btn btn-primary btn-sm w-full">Guardar Programación</button>
     </form>
   </section>
-
-  <!-- 3. SUBIR Y RESTAURAR ARCHIVO .DB -->
-  <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
-    <h2 class="text-sm font-bold text-slate-900">3. Restaurar desde Archivo (.db)</h2>
-    <p class="text-xs text-slate-500">Sube un respaldo <code>.db</code> validado. Antes de sobrescribir, el sistema guarda automáticamente un respaldo previo de seguridad.</p>
-    <form method="post" action="/backups/restaurar" enctype="multipart/form-data" class="space-y-3 text-xs" onsubmit="return confirm('¿Restaurar toda la base de datos desde el archivo seleccionado?')">
-      <input type="file" name="archivo" accept=".db" required class="file-input file-input-bordered file-input-sm w-full bg-white" />
-      <button type="submit" class="btn btn-warning btn-sm w-full">♻️ Subir y Restaurar BD</button>
-    </form>
-  </section>
 </div>
+
+<!-- 3. SUBIR Y RESTAURAR ARCHIVO .DB (COLAPSABLE) -->
+<details class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+  <summary class="flex items-center justify-between cursor-pointer text-sm font-bold text-slate-900">
+    <span>3. Restaurar Base de Datos desde Archivo (.db)</span>
+    <span class="pill pill-amber">Avanzado</span>
+  </summary>
+  <div class="pt-3 mt-3 border-t border-slate-100">
+    <p class="text-xs text-slate-500 mb-3">Sube un respaldo <code>.db</code> validado. Antes de sobrescribir, el sistema guarda automáticamente un respaldo previo de seguridad.</p>
+    <form method="post" action="/backups/restaurar" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2 text-xs" onsubmit="return confirm('¿Restaurar toda la base de datos desde el archivo seleccionado?')">
+      <input type="file" name="archivo" accept=".db" required class="file-input file-input-bordered file-input-sm flex-1 min-w-[220px] bg-white" />
+      <button type="submit" class="btn btn-warning btn-sm">♻️ Subir y Restaurar BD</button>
+    </form>
+  </div>
+</details>
 
 <!-- 4. HISTORIAL DE RESPALDOS LOCALES -->
 <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm overflow-x-auto">
@@ -74,12 +89,14 @@
   </table>
 </section>
 
-<!-- 5. CICLO DE VIDA: DEMO / SOLO PLANTA / DATOS REALES -->
-<section class="bg-white border border-amber-300 rounded-2xl p-5 shadow-sm space-y-4">
-  <div>
-    <h3 class="text-sm font-bold text-slate-900">5. Reinicio Controlado e Inicio de Datos Reales</h3>
-    <p class="text-xs text-slate-600">Cada acción genera primero un respaldo de seguridad automático antes de limpiar registros.</p>
-  </div>
+<!-- 5. CICLO DE VIDA: DEMO / SOLO PLANTA / DATOS REALES (COLAPSABLE) -->
+<details class="erp-collapsible bg-white border border-amber-300 rounded-2xl p-4 shadow-sm">
+  <summary class="flex items-center justify-between cursor-pointer text-sm font-bold text-slate-900">
+    <span>5. Reinicio Controlado e Inicio de Datos Reales</span>
+    <span class="pill pill-red">Zona protegida</span>
+  </summary>
+  <div class="pt-3 mt-3 border-t border-amber-100 space-y-4">
+  <p class="text-xs text-slate-600">Cada acción genera primero un respaldo de seguridad automático antes de limpiar registros.</p>
 
   <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
     <form method="post" action="/backups/reiniciar" class="border border-slate-200 rounded-xl p-4 space-y-2 bg-slate-50" onsubmit="return confirm('¿Reiniciar a los datos demo de ejemplo?')">
@@ -106,5 +123,6 @@
       <button type="submit" class="btn btn-success btn-xs w-full text-white">Iniciar Datos Reales</button>
     </form>
   </div>
-</section>
+  </div>
+</details>
 {% endblock %}

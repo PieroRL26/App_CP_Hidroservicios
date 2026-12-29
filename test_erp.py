@@ -325,9 +325,9 @@ def test_prediction_engine_radar_and_whatsapp(seeded_env):
         dias = [c["dias_restantes"] for c in radar["clientes"]]
         assert dias == sorted(dias)
 
-        # Verificar mensajes WhatsApp estándar vs descuento
-        con_desc = next(c for c in radar["clientes"] if c["aplica_descuento_fin_mes"])
-        sin_desc = next(c for c in radar["clientes"] if not c["aplica_descuento_fin_mes"] and c["whatsapp_url"])
+        # Verificar mensajes WhatsApp estándar vs descuento (línea Agua)
+        con_desc = next(c for c in radar["clientes"] if c["linea"] == "AGUA" and c["aplica_descuento_fin_mes"])
+        sin_desc = next(c for c in radar["clientes"] if c["linea"] == "AGUA" and not c["aplica_descuento_fin_mes"] and c["whatsapp_url"])
         assert "https://wa.me/51" in con_desc["whatsapp_url"]
         assert "precio%20especial%20de%20descuento" in con_desc["whatsapp_url"]
         assert "sin%20costo%20de%20env%C3%ADo" in sin_desc["whatsapp_url"]
@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "4.2.0"
+    assert APP_VERSION == "4.3.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.2.0"
+    assert APP_VERSION == "4.3.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "4.2.0"
+    assert APP_VERSION == "4.3.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.2.0"
+    assert APP_VERSION == "4.3.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.2.0"
+    assert APP_VERSION == "4.3.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3296,6 +3296,156 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
         assert 'data-fin-tab="docs"' in client.get("/finanzas").text
         assert 'id="modal-sds-producto"' in client.get("/productos").text
         assert 'id="cli-pager"' in client.get("/clientes").text
+
+
+def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
+    """Valida v4.3.0:
+    1) WhatsApp Booster eliminado del sidebar y de Ctrl+K (legacy routes intactas).
+    2) Radar Multi-Producto incluye clientes recurrentes de Hielo (ej. licorerías),
+       ignora ventas anuladas y 'Clientes varios', filtra por línea/producto y
+       genera enlaces WhatsApp con plantillas editables desde el propio Radar.
+    3) Barras hub unificadas en Clientes, Planta OI y Sistema, sin modales duplicados.
+    4) Ficha 360° muestra historial de compras de hielo y alertas radar.
+    5) alertas_sistema(conn) calcula alertas de Radar sin error silencioso.
+    """
+    import app as erp_app
+    from models import APP_VERSION
+    from services import alertas_sistema
+
+    assert APP_VERSION == "4.3.0"
+
+    # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
+    with database.db_session(seeded_env) as conn:
+        cid_lic = guardar_cliente(conn, {
+            "nombre": "Licorería El Norte", "doc_tipo": "6", "doc_num": "20555666777",
+            "telefono": "987654321", "zona": "Ancón",
+        })
+        # 2 compras activas de ICE15KG: 20 bolsas el 2026-12-06 y 20 bolsas el 2026-12-10
+        # => dias_span = 4, consumo_diario = 5/día, duración = 4 días, agota = 2026-12-14
+        # => con fecha_ref = 2026-12-13, dias_restantes = 1 => ROJO
+        for f_iso, q, anulada in [
+            ("2026-12-06", 20, 0),
+            ("2026-12-10", 20, 0),
+            ("2026-12-12", 50, 1),  # anulada -> debe ignorarse
+        ]:
+            conn.execute(
+                "INSERT INTO hielo_ventas(fecha, cliente_id, cliente_nombre, telefono, distrito, "
+                "producto, cantidad, precio_unit, subtotal, total, pagado, estado_pago, anulada) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (f_iso, cid_lic, "Licorería El Norte", "987654321", "Ancón",
+                 "ICE15KG", q, 2.5, q * 2.5, q * 2.5, q * 2.5, "PAGADO", anulada),
+            )
+        # Venta genérica 'Clientes varios' -> debe ignorarse
+        conn.execute(
+            "INSERT INTO hielo_ventas(fecha, cliente_id, cliente_nombre, telefono, distrito, "
+            "producto, cantidad, precio_unit, subtotal, total, pagado, estado_pago, anulada) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("2026-12-10", None, "Clientes varios", "999888777", "Ancón",
+             "ICE15KG", 10, 3.0, 30.0, 30.0, 30.0, "PAGADO", 0),
+        )
+        # Venta de hielo a cliente no registrado en CRM -> sí debe aparecer
+        conn.execute(
+            "INSERT INTO hielo_ventas(fecha, cliente_id, cliente_nombre, telefono, distrito, "
+            "producto, cantidad, precio_unit, subtotal, total, pagado, estado_pago, anulada) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("2026-12-08", None, "Bodega La Esquina", "912345678", "Santa Rosa",
+             "ICE3KG", 12, 4.5, 54.0, 54.0, 54.0, "PAGADO", 0),
+        )
+
+        radar_hielo = prediction_engine.calcular_radar(
+            conn, fecha_ref="2026-12-13", linea="HIELO", producto="ICE15KG"
+        )
+        nombres = [r["nombre"] for r in radar_hielo["clientes"]]
+        assert "Licorería El Norte" in nombres
+        assert "Clientes varios" not in nombres
+        row_lic = next(r for r in radar_hielo["clientes"] if r["nombre"] == "Licorería El Norte")
+        assert row_lic["linea"] == "HIELO"
+        assert row_lic["producto_codigo"] == "ICE15KG"
+        assert row_lic["dias_restantes"] == 1
+        assert row_lic["semaforo"] == "ROJO"
+        assert row_lic["ultimo_pedido_cantidad"] == 20
+        assert "https://wa.me/51987654321?text=" in row_lic["whatsapp_url"]
+        assert "Hielo" in row_lic["whatsapp_url"] or "ICE15KG" in row_lic["whatsapp_url"]
+
+        radar_hielo_all = prediction_engine.calcular_radar(conn, fecha_ref="2026-12-13", linea="HIELO")
+        assert any(r["nombre"] == "Bodega La Esquina" and r["cliente_id"] is None for r in radar_hielo_all["clientes"])
+
+        # alertas_sistema debe funcionar sin error y detectar alertas de Radar ROJO
+        als = alertas_sistema(conn)
+        assert any("Radar" in a["modulo"] for a in als)
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        # 1) Sidebar y Ctrl+K no deben mostrar WhatsApp Booster ni /crm-whatsapp
+        home_html = client.get("/").text
+        assert "WhatsApp Booster" not in home_html
+        assert "/crm-whatsapp" not in home_html
+
+        # 2) CRUD de plantillas WhatsApp directamente desde Radar
+        r_new = client.post(
+            "/radar-reposicion/plantilla",
+            data={
+                "nombre": "Hielo Licorerías Test",
+                "categoria": "OFRECER",
+                "cuerpo": "Hola {cliente}, toca reposición de {cantidad} {unidad} de {producto} en {zona}!",
+            },
+            follow_redirects=False,
+        )
+        assert r_new.status_code == 303 and "msg=" in r_new.headers["location"]
+        with database.db_session(seeded_env) as conn:
+            tpl = conn.execute(
+                "SELECT id FROM whatsapp_templates WHERE nombre='Hielo Licorerías Test'"
+            ).fetchone()
+            assert tpl is not None
+            tpl_id = tpl["id"]
+
+        r_edit = client.post(
+            "/radar-reposicion/plantilla",
+            data={
+                "template_id": str(tpl_id),
+                "nombre": "Hielo Licorerías Editado",
+                "categoria": "CONCRETAR",
+                "cuerpo": "PROMO {cliente}: lleva {cantidad} {unidad} de {producto} hoy!",
+            },
+            follow_redirects=False,
+        )
+        assert r_edit.status_code == 303 and "msg=" in r_edit.headers["location"]
+
+        r_rad = client.get(f"/radar-reposicion?linea=HIELO&producto=ICE15KG&template_id={tpl_id}")
+        assert r_rad.status_code == 200
+        assert "Licorería El Norte" in r_rad.text
+        assert "PROMO%20Licorer" in r_rad.text
+        assert 'id="modal-radar-plantillas"' in r_rad.text
+
+        r_del = client.post(f"/radar-reposicion/plantilla/{tpl_id}/eliminar", follow_redirects=False)
+        assert r_del.status_code == 303 and "msg=" in r_del.headers["location"]
+
+        # 3) Barras hub unificadas y limpieza de modales duplicados
+        for ruta, marker in [
+            ("/clientes", "Hub Clientes y Reparto"),
+            ("/radar-reposicion", "Hub Clientes y Reparto"),
+            ("/logistica", "Hub Clientes y Reparto"),
+            ("/produccion", "Hub Planta Embotelladora OI"),
+            ("/inventario", "Hub Planta Embotelladora OI"),
+            ("/calidad", "Hub Planta Embotelladora OI"),
+            ("/activos", "Hub Planta Embotelladora OI"),
+            ("/configuracion", "Hub Sistema"),
+            ("/backups", "Hub Sistema"),
+        ]:
+            resp = client.get(ruta)
+            assert resp.status_code == 200, f"Error en {ruta}"
+            assert marker in resp.text, f"Falta barra hub '{marker}' en {ruta}"
+
+        inv_html = client.get("/inventario").text
+        assert inv_html.count('id="modal-ajuste-inv"') == 1
+        assert inv_html.count('id="modal-nuevo-bom"') == 1
+        assert 'id="modal-nueva-hoja-manual"' in client.get("/logistica").text
+
+        # 4) Ficha 360° muestra historial de compras de hielo y barra hub
+        ficha_html = client.get(f"/clientes/{cid_lic}").text
+        assert "Hub Clientes y Reparto" in ficha_html
+        assert "Historial de Compras de Hielo" in ficha_html
+        assert "ICE15KG" in ficha_html
+        assert "ANULADA" in ficha_html
 
 
 

@@ -1,6 +1,19 @@
 {% extends "base.html" %}
 {% block content %}
 
+<nav aria-label="Hub Clientes y Reparto" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-primary text-white">1. 👥 Clientes CRM</a>{% endif %}
+    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar Multi-Producto</a>{% endif %}
+    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Hojas de Ruta</a>{% endif %}
+  </div>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
+    <span class="hidden sm:inline-flex pill pill-green">Auto-guardado desde Ventas y Hielo</span>
+    <span id="clientes-count-badge" class="text-xs text-slate-500">{{ clientes|length }} clientes</span>
+    <button type="button" onclick="abrirNuevoCliente()" class="btn btn-xs btn-primary text-white">+ Nuevo Cliente</button>
+  </div>
+</nav>
+
 <!-- Buscador + Directorio CRM (Ancho completo) -->
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
   <div class="flex flex-wrap gap-2 items-center justify-between">
@@ -12,11 +25,6 @@
       </select>
       <button type="submit" class="btn btn-outline btn-sm border-slate-300">Buscar</button>
     </form>
-  <div class="flex items-center gap-2">
-    <span class="hidden sm:inline-flex pill pill-green">Auto-guardado desde Ventas y Hielo</span>
-    <span id="clientes-count-badge" class="text-xs text-slate-500">{{ clientes|length }} clientes</span>
-    <button type="button" onclick="abrirNuevoCliente()" class="btn btn-primary btn-sm text-white">+ Nuevo Cliente</button>
-  </div>
   </div>
 
   <div class="flex flex-wrap items-center justify-between gap-2">

@@ -1,6 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
 
+<nav aria-label="Hub Sistema" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('configuracion') %}<a href="/configuracion" class="btn btn-xs btn-primary text-white">1. 🛡️ Config, Líneas y Auditoría</a>{% endif %}
+    {% if can('backups') %}<a href="/backups" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💾 Backups BD</a>{% endif %}
+  </div>
+</nav>
+
 <!-- 0. MODO DE OPERACIÓN Y LÍNEAS DE NEGOCIO (FASE 1 v4.0) -->
 <section id="lineas" class="bg-gradient-to-r from-slate-900 via-[#0F2942] to-cyan-900 text-white rounded-2xl p-5 shadow-md space-y-4">
   <div class="flex flex-wrap items-start justify-between gap-3">

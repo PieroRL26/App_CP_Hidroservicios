@@ -1,7 +1,19 @@
 {% extends "base.html" %}
 {% block content %}
 
-<!-- Stock Producto Terminado + Botón Nuevo Lote -->
+<nav aria-label="Hub Planta Embotelladora OI" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('produccion') %}<a href="/produccion" class="btn btn-xs btn-primary text-white">1. 🏭 Producción y Lotes</a>{% endif %}
+    {% if can('inventario') %}<a href="/inventario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📦 Insumos y BOM</a>{% endif %}
+    {% if can('calidad') %}<a href="/calidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🧪 Calidad e Inocuidad</a>{% endif %}
+    {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. ⚙️ Equipos OI</a>{% endif %}
+  </div>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
+    <button type="button" onclick="openModal('modal-nuevo-lote')" class="btn btn-xs btn-primary text-white">+ Nuevo Lote Producción</button>
+  </div>
+</nav>
+
+<!-- Stock Producto Terminado + Estado Planta -->
 <div class="flex flex-wrap items-center justify-between gap-3">
   <div class="text-xs text-slate-500">
     Capacidad nominal: <strong class="text-slate-700">{{ cfg.capacidad_lph }} LPH</strong> ·
@@ -10,10 +22,6 @@
     <span class="pill {{ 'pill-green' if cfg.bloqueo_calidad_activo != '0' else 'pill-amber' }}">
       {{ 'Activo' if cfg.bloqueo_calidad_activo != '0' else 'Opcional (con encargado)' }}
     </span>
-  </div>
-  <div class="flex flex-wrap items-center gap-2 no-print">
-    <a href="/inventario" class="btn btn-ghost btn-sm border border-slate-200 bg-white text-sky-700">Ver stock insumos BOM →</a>
-    <button type="button" onclick="openModal('modal-nuevo-lote')" class="btn btn-primary btn-sm text-white">+ Nuevo Lote Producción</button>
   </div>
 </div>
 

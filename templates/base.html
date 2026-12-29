@@ -26,76 +26,68 @@
       <button onclick="toggleSidebar()" class="btn btn-ghost btn-xs text-slate-400 hover:text-white hover:bg-slate-800 shrink-0" title="Ocultar menú">✕</button>
     </div>
 
-    <!-- Navegación organizada por dominios SIN fusionar módulos -->
-    <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-2.5 text-xs font-medium erp-nav-scroll">
+    <!-- Navegación consolidada en 9 módulos limpios con barras hub internas -->
+    <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-3 text-xs font-medium erp-nav-scroll">
       {% set badge_hielo = 'Operativo' if modo_operacion == 'OPERATIVO' else 'Preop.' %}
+      {% set badge_planta = 'En pausa' if not lineas_activas.planta_agua else '' %}
       {% set grupos = [
-        ("Resumen", [
-          ("dashboard", "/", "📊", "Dashboard KPIs", "dashboard", ""),
+        ("Operación Diaria", [
+          ("dashboard", [("dashboard", "/")], "📊", "Dashboard", ""),
+          ("hielo", [("hielo", "/hielo")], "🧊", "Hielo, Máquinas y Caja", badge_hielo),
+          ("productos", [("productos", "/productos")], "🏷️", "Productos, SKU y Web", ""),
+          ("clientes", [("clientes", "/clientes"), ("radar", "/radar-reposicion"), ("logistica", "/logistica")], "👥", "Clientes, Radar y Rutas", ""),
         ]),
-        ("Negocio Principal · Hielo", [
-          ("hielo", "/hielo", "🧊", "Hielo, Máquinas y Caja", "hielo", badge_hielo),
+        ("Comercial y Finanzas", [
+          ("ventas", [("ventas", "/ventas"), ("cotizaciones", "/cotizaciones"), ("comprobantes", "/comprobantes")], "🧾", "Ventas, Cotiz. y Boletas", ""),
+          ("flujo_caja", [("finanzas", "/flujo-caja"), ("compras", "/compras"), ("finanzas", "/rentabilidad"), ("finanzas", "/finanzas")], "🏦", "Finanzas, Compras y Caja", ""),
+          ("tributario", [("tributario", "/tributario")], "🏛️", "Tributación SUNAT RMT", ""),
         ]),
-        ("Catálogo, SKU y Sync Web", [
-          ("productos", "/productos", "🏷️", "Productos, SKU y Stock", "productos", ""),
-        ]),
-        ("Ventas y Facturación", [
-          ("ventas", "/ventas", "🧾", "Ventas y Envases", "ventas", ""),
-          ("cotizaciones", "/cotizaciones", "📋", "Cotizaciones", "cotizaciones", ""),
-          ("comprobantes", "/comprobantes", "🖨️", "Boletas y Portal SUNAT", "comprobantes", ""),
-        ]),
-        ("Clientes y Reparto", [
-          ("clientes", "/clientes", "👥", "Clientes CRM", "clientes", ""),
-          ("radar", "/radar-reposicion", "📡", "Radar 2.0", "radar", ""),
-          ("logistica", "/logistica", "🚚", "Hoja de Ruta", "logistica", ""),
-          ("whatsapp", "/crm-whatsapp", "💬", "WhatsApp Booster", "whatsapp", ""),
-        ]),
-        ("Finanzas y SUNAT", [
-          ("compras", "/compras", "💳", "Compras y Capital", "compras", ""),
-          ("flujo_caja", "/flujo-caja", "💵", "Flujo de Caja y P&L", "finanzas", ""),
-          ("rentabilidad", "/rentabilidad", "📈", "Rentabilidad y Costos", "finanzas", ""),
-          ("finanzas", "/finanzas", "🏦", "Préstamos, Personal y Docs", "finanzas", ""),
-          ("tributario", "/tributario", "🏛️", "Tributación SUNAT", "tributario", ""),
-        ]),
-        ("Planta Embotelladora OI", [
-          ("produccion", "/produccion", "🏭", "Producción y Lotes", "produccion", ""),
-          ("inventario", "/inventario", "📦", "Inventario Insumos", "inventario", ""),
-          ("calidad", "/calidad", "🧪", "Calidad e Inocuidad", "calidad", ""),
-          ("activos", "/activos", "⚙️", "Equipos y Mant.", "activos", ""),
-        ]),
-        ("Sistema", [
-          ("configuracion", "/configuracion", "🛡️", "Config, Líneas y Auditoría", "configuracion", ""),
-          ("backups", "/backups", "💾", "Gestor Backups BD", "backups", ""),
+        ("Planta y Sistema", [
+          ("produccion", [("produccion", "/produccion"), ("inventario", "/inventario"), ("calidad", "/calidad"), ("activos", "/activos")], "🏭", "Planta Embotelladora OI", badge_planta),
+          ("configuracion", [("configuracion", "/configuracion"), ("backups", "/backups")], "⚙️", "Configuración y Backups", ""),
         ]),
       ] %}
+      {% set hub_keys = {
+        "dashboard": ["dashboard"],
+        "hielo": ["hielo"],
+        "productos": ["productos"],
+        "clientes": ["clientes", "radar", "logistica"],
+        "ventas": ["ventas", "cotizaciones", "comprobantes"],
+        "flujo_caja": ["compras", "flujo_caja", "rentabilidad", "finanzas"],
+        "tributario": ["tributario"],
+        "produccion": ["produccion", "inventario", "calidad", "activos"],
+        "configuracion": ["configuracion", "backups"],
+      } %}
       {% for grupo_nom, links in grupos %}
         {% set visible_links = [] %}
-        {% for key, url, icon, label, mod, badge in links %}
-          {% if can(mod) %}
-            {% set _ = visible_links.append((key, url, icon, label, badge)) %}
+        {% for key, targets, icon, label, badge in links %}
+          {% set allowed_url = [] %}
+          {% for mod, u in targets %}
+            {% if can(mod) and not allowed_url %}
+              {% set _ = allowed_url.append(u) %}
+            {% endif %}
+          {% endfor %}
+          {% if allowed_url %}
+            {% set _ = visible_links.append((key, allowed_url[0], icon, label, badge, nav in hub_keys.get(key, [key]))) %}
           {% endif %}
         {% endfor %}
         {% if visible_links %}
-        {% set es_planta_pausa = (grupo_nom == 'Planta Embotelladora OI' and not lineas_activas.planta_agua) %}
-        <details {{ '' if es_planta_pausa else 'open' }} data-sidebar-group="{{ grupo_nom }}" class="group">
-          <summary class="cursor-pointer list-none flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-slate-400/80 hover:text-slate-200 transition-colors">
-            <span>{{ grupo_nom }}{% if es_planta_pausa %} <span class="text-amber-300/80 normal-case font-semibold">(En pausa)</span>{% endif %}</span>
-            <span class="text-[9px] transition-transform group-open:rotate-180 opacity-70">▾</span>
-          </summary>
-          <div class="space-y-0.5 mt-1">
-            {% for key, url, icon, label, badge in visible_links %}
-            <a href="{{ url }}" class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg transition-all {{ 'bg-sky-500/15 text-sky-300 border-l-2 border-sky-400 font-semibold pl-2' if nav == key else 'text-slate-300/90 hover:bg-white/5 hover:text-white border-l-2 border-transparent pl-2' }}">
+        <div class="space-y-1" data-sidebar-group="{{ grupo_nom }}">
+          <div class="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-slate-400/80">{{ grupo_nom }}</div>
+          <div class="space-y-0.5">
+            {% for key, url, icon, label, badge, is_active in visible_links %}
+            <a href="{{ url }}" class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition-all {{ 'bg-sky-500/15 text-sky-300 border-l-2 border-sky-400 font-semibold pl-2' if is_active else 'text-slate-300/90 hover:bg-white/5 hover:text-white border-l-2 border-transparent pl-2' }}">
               <span class="flex items-center gap-2 min-w-0">
                 <span class="text-sm shrink-0 opacity-90">{{ icon }}</span>
                 <span class="truncate">{{ label }}</span>
               </span>
               {% if badge %}
-              <span class="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 shrink-0">{{ badge }}</span>
+              <span class="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-md {{ 'bg-amber-500/20 text-amber-200 border border-amber-400/30' if badge == 'En pausa' else 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/30' }} shrink-0">{{ badge }}</span>
               {% endif %}
             </a>
             {% endfor %}
           </div>
-        </details>
+        </div>
         {% endif %}
       {% endfor %}
     </nav>
@@ -299,9 +291,8 @@
       {% if can('cotizaciones') %}{ icon: "📋", label: "Cotizaciones", hint: "Comercial", url: "/cotizaciones" },{% endif %}
       {% if can('comprobantes') %}{ icon: "🖨️", label: "Boletas, Facturas y Plantilla", hint: "Impresión", url: "/comprobantes" },{% endif %}
       {% if can('clientes') %}{ icon: "👥", label: "Clientes CRM", hint: "Directorio", url: "/clientes" },{% endif %}
-      {% if can('radar') %}{ icon: "📡", label: "Radar de Reposición 2.0", hint: "CRM", url: "/radar-reposicion" },{% endif %}
+      {% if can('radar') %}{ icon: "📡", label: "Radar Multi-Producto (Hielo/Agua)", hint: "CRM", url: "/radar-reposicion" },{% endif %}
       {% if can('logistica') %}{ icon: "🚚", label: "Hoja de Ruta / Reparto", hint: "Logística", url: "/logistica" },{% endif %}
-      {% if can('whatsapp') %}{ icon: "💬", label: "WhatsApp Booster", hint: "Mensajes", url: "/crm-whatsapp" },{% endif %}
       {% if can('compras') %}{ icon: "💳", label: "Compras y Capital", hint: "Finanzas", url: "/compras" },{% endif %}
       {% if can('finanzas') %}{ icon: "💵", label: "Flujo de Caja y P&L", hint: "Finanzas", url: "/flujo-caja" },{% endif %}
       {% if can('finanzas') %}{ icon: "📈", label: "Rentabilidad y Costos", hint: "Finanzas", url: "/rentabilidad" },{% endif %}

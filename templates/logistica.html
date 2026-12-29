@@ -1,55 +1,79 @@
 {% extends "base.html" %}
 {% block content %}
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-    <div class="flex items-center justify-between mb-3">
-      <h2 class="text-sm font-bold text-slate-900">Hojas de Ruta y Manifiestos de Reparto</h2>
-      <a href="/radar-reposicion" class="btn btn-primary btn-xs text-white">📡 Crear desde Radar 2.0</a>
-    </div>
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Código</th><th>Fecha</th><th>Chofer / Vehículo</th><th>Zonas</th><th>Paradas</th><th>Carga Total</th><th>Monto Est.</th><th>Estado</th><th></th></tr></thead>
-      <tbody>
-        {% for h in hojas %}
-        <tr class="hover">
-          <td class="font-mono font-bold text-sky-700">{{ h.codigo }}</td>
-          <td>{{ h.fecha }}</td>
-          <td><div>{{ h.chofer }}</div><div class="text-[10px] text-slate-400">{{ h.vehiculo }}</div></td>
-          <td>{{ h.zonas }}</td>
-          <td class="font-bold">{{ h.paradas }}</td>
-          <td>{{ h.total_bid20 }} bid. 20L · {{ h.total_a10 }} bot. 10L</td>
-          <td class="tabular-nums font-semibold">S/ {{ "%.2f"|format(h.monto_estimado) }}</td>
-          <td><span class="pill {{ 'pill-green' if h.estado=='COMPLETADA' else ('pill-amber' if h.estado=='EN_RUTA' else 'pill-sky') }}">{{ h.estado }}</span></td>
-          <td><a href="/logistica/hoja-ruta/{{ h.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver / Imprimir</a></td>
-        </tr>
-        {% else %}
-        <tr><td colspan="9" class="text-center text-slate-400 py-6">Aún no hay hojas de ruta generadas.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </section>
+<nav aria-label="Hub Clientes y Reparto" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 👥 Clientes CRM</a>{% endif %}
+    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar Multi-Producto</a>{% endif %}
+    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-primary text-white">3. 🚚 Hojas de Ruta</a>{% endif %}
+  </div>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
+    <a href="/radar-reposicion" class="btn btn-xs btn-outline border-sky-300 text-sky-700">📡 Crear desde Radar</a>
+    <button type="button" onclick="openModal('modal-nueva-hoja-manual')" class="btn btn-xs btn-primary text-white">+ Nueva Hoja Manual</button>
+  </div>
+</nav>
 
-  <!-- Generador rápido manual -->
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <h3 class="text-sm font-bold text-slate-900">Nueva Hoja de Ruta Manual</h3>
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+    <h2 class="text-sm font-bold text-slate-900">Hojas de Ruta y Manifiestos de Reparto</h2>
+    <span class="text-xs text-slate-500">{{ hojas|length }} hoja(s)</span>
+  </div>
+  <table class="table table-xs w-full">
+    <thead><tr class="text-slate-500"><th>Código</th><th>Fecha</th><th>Chofer / Vehículo</th><th>Zonas</th><th>Paradas</th><th>Carga Total</th><th>Monto Est.</th><th>Estado</th><th></th></tr></thead>
+    <tbody>
+      {% for h in hojas %}
+      <tr class="hover">
+        <td class="font-mono font-bold text-sky-700">{{ h.codigo }}</td>
+        <td>{{ h.fecha }}</td>
+        <td><div>{{ h.chofer }}</div><div class="text-[10px] text-slate-400">{{ h.vehiculo }}</div></td>
+        <td>{{ h.zonas }}</td>
+        <td class="font-bold">{{ h.paradas }}</td>
+        <td>{{ h.total_bid20 }} bid. 20L · {{ h.total_a10 }} bot. 10L</td>
+        <td class="tabular-nums font-semibold">S/ {{ "%.2f"|format(h.monto_estimado) }}</td>
+        <td><span class="pill {{ 'pill-green' if h.estado=='COMPLETADA' else ('pill-amber' if h.estado=='EN_RUTA' else 'pill-sky') }}">{{ h.estado }}</span></td>
+        <td><a href="/logistica/hoja-ruta/{{ h.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver / Imprimir</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" class="text-center text-slate-400 py-8">Aún no hay hojas de ruta generadas. Crea una desde Radar o usando "+ Nueva Hoja Manual".</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<!-- Modal: Nueva Hoja de Ruta Manual -->
+<dialog id="modal-nueva-hoja-manual" class="modal">
+  <div class="modal-box bg-white max-w-lg space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <h3 class="text-sm font-bold text-slate-900">Nueva Hoja de Ruta Manual</h3>
+      <button type="button" onclick="closeModal('modal-nueva-hoja-manual')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
     <form method="post" action="/logistica/hoja-ruta" class="space-y-2.5 text-xs">
-      <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs w-full bg-white" />
-      <input type="text" name="chofer" value="Luis Paredes" placeholder="Chofer" required class="input input-bordered input-xs w-full bg-white" />
-      <input type="text" name="vehiculo" value="Furgoneta Reparto" placeholder="Vehículo / Placa" required class="input input-bordered input-xs w-full bg-white" />
-      <div class="max-h-64 overflow-y-auto border border-slate-200 rounded-lg p-2 space-y-1.5">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <div class="grid grid-cols-3 gap-2">
+        <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs w-full bg-white" />
+        <input type="text" name="chofer" value="Luis Paredes" placeholder="Chofer" required class="input input-bordered input-xs w-full bg-white" />
+        <input type="text" name="vehiculo" value="Furgoneta Reparto" placeholder="Vehículo / Placa" required class="input input-bordered input-xs w-full bg-white" />
+      </div>
+      <div class="max-h-64 overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1.5">
         {% for c in clientes %}
-        <div class="flex items-center justify-between gap-1 border-b border-slate-100 pb-1">
+        <div class="flex items-center justify-between gap-1 border-b border-slate-100 pb-1 last:border-b-0">
           <label class="flex items-center gap-1.5 truncate flex-1">
             <input type="checkbox" name="cliente_ids" value="{{ c.id }}" class="checkbox checkbox-xs" />
             <span class="truncate">{{ c.nombre }} <span class="text-slate-400">[{{ c.zona }}]</span></span>
           </label>
-          <input type="number" min="0" name="bid20r_{{ c.id }}" value="2" class="input input-bordered input-xs w-12 bg-white" title="Bidones 20L Recarga" />
+          <input type="number" min="0" name="bid20r_{{ c.id }}" value="2" class="input input-bordered input-xs w-14 bg-white" title="Bidones 20L Recarga" />
         </div>
+        {% else %}
+        <div class="text-center text-slate-400 py-4">Sin clientes registrados aún.</div>
         {% endfor %}
       </div>
       <input type="text" name="observaciones" placeholder="Indicaciones de ruta..." class="input input-bordered input-xs w-full bg-white" />
-      <button type="submit" class="btn btn-primary btn-sm w-full text-white">Generar Hoja de Reparto</button>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-nueva-hoja-manual')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Generar Hoja de Reparto</button>
+      </div>
     </form>
-  </section>
-</div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
 {% endblock %}

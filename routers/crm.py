@@ -67,9 +67,8 @@ def cliente_ficha_page(request: Request, cliente_id: int):
         except BusinessError as e:
             return redir("/clientes", err=str(e))
         plantillas = rows(conn.execute("SELECT * FROM whatsapp_templates WHERE activo=1 ORDER BY categoria, id"))
-        promos = rows(conn.execute("SELECT * FROM media_promos ORDER BY id DESC"))
         ctx = base_ctx(request, "clientes", f"Ficha CRM · {ficha['cliente']['nombre']}", conn, user)
-        ctx.update({"ficha": ficha, "plantillas": plantillas, "promos": promos})
+        ctx.update({"ficha": ficha, "plantillas": plantillas})
         return templates.TemplateResponse(request, "cliente_ficha.html", ctx)
 
 
@@ -134,33 +133,107 @@ def post_eliminar_cliente(request: Request, cliente_id: int):
 # =============================================================================
 @router.get("/radar-reposicion", response_class=HTMLResponse)
 def radar_reposicion_page(
-    request: Request, zona: str = "TODAS", semaforo: str = "TODOS", solo_descuento: bool = False,
+    request: Request,
+    zona: str = "TODAS",
+    semaforo: str = "TODOS",
+    solo_descuento: bool = False,
+    linea: str = "TODAS",
+    producto: str = "TODOS",
+    template_id: Optional[str] = None,
 ):
+    tpl_id = int(template_id) if template_id and str(template_id).strip().isdigit() else None
     with db_session() as conn:
         user = require_module(request, conn, "radar")
         radar = prediction_engine.calcular_radar(
-            conn, zona=zona, semaforo=semaforo, solo_descuento=solo_descuento
+            conn,
+            zona=zona,
+            semaforo=semaforo,
+            solo_descuento=solo_descuento,
+            linea=linea,
+            producto=producto,
+            template_id=tpl_id,
         )
-        ctx = base_ctx(request, "radar", "Radar de Reposición 2.0 y Rutas", conn, user)
+        plantillas = rows(conn.execute("SELECT * FROM whatsapp_templates WHERE activo=1 ORDER BY categoria, id DESC"))
+        ctx = base_ctx(request, "radar", "Radar Multi-Producto (Hielo, Agua y Otros)", conn, user)
         ctx.update({
             "radar": radar,
+            "plantillas": plantillas,
             "filtro_zona": zona,
             "filtro_semaforo": semaforo,
             "filtro_descuento": solo_descuento,
+            "filtro_linea": (linea or "TODAS").upper(),
+            "filtro_producto": (producto or "TODOS").upper(),
+            "filtro_template_id": tpl_id,
         })
         return templates.TemplateResponse(request, "radar_reposicion.html", ctx)
 
 
 @router.get("/api/radar-reposicion")
 def api_radar_reposicion(
-    request: Request, zona: str = "TODAS", semaforo: str = "TODOS",
-    solo_descuento: bool = False, fecha_ref: Optional[str] = None,
+    request: Request,
+    zona: str = "TODAS",
+    semaforo: str = "TODOS",
+    solo_descuento: bool = False,
+    linea: str = "TODAS",
+    producto: str = "TODOS",
+    template_id: Optional[int] = None,
+    fecha_ref: Optional[str] = None,
 ):
     with db_session() as conn:
         require_module(request, conn, "radar")
         return prediction_engine.calcular_radar(
-            conn, fecha_ref=fecha_ref, zona=zona, semaforo=semaforo, solo_descuento=solo_descuento
+            conn,
+            fecha_ref=fecha_ref,
+            zona=zona,
+            semaforo=semaforo,
+            solo_descuento=solo_descuento,
+            linea=linea,
+            producto=producto,
+            template_id=template_id,
         )
+
+
+@router.post("/radar-reposicion/plantilla")
+def post_radar_guardar_plantilla(
+    request: Request,
+    template_id: Optional[str] = Form(None),
+    nombre: str = Form(...),
+    categoria: str = Form("OFRECER"),
+    cuerpo: str = Form(...),
+):
+    cat = (categoria or "OFRECER").strip().upper()
+    if cat not in ("OFRECER", "NEGOCIAR", "CONCRETAR"):
+        return redir("/radar-reposicion", err="Categoría inválida (OFRECER, NEGOCIAR o CONCRETAR).")
+    nom = nombre.strip()
+    body = cuerpo.strip()
+    if not nom or not body:
+        return redir("/radar-reposicion", err="Nombre y mensaje de plantilla son obligatorios.")
+    tid_raw = (template_id or "").strip()
+    with db_session() as conn:
+        user = require_module(request, conn, "radar")
+        if tid_raw.isdigit():
+            tid = int(tid_raw)
+            conn.execute(
+                "UPDATE whatsapp_templates SET nombre=?, categoria=?, cuerpo=?, activo=1 WHERE id=?",
+                (nom, cat, body, tid),
+            )
+            security.log_audit(conn, user, "radar", "EDITAR", "whatsapp_template", tid, f"Editó plantilla [{cat}] {nom}")
+            return redir("/radar-reposicion", msg="Plantilla WhatsApp actualizada.")
+        tid = conn.execute(
+            "INSERT INTO whatsapp_templates(nombre, categoria, cuerpo) VALUES (?,?,?)",
+            (nom, cat, body),
+        ).lastrowid
+        security.log_audit(conn, user, "radar", "CREAR", "whatsapp_template", tid, f"Creó plantilla [{cat}] {nom}")
+    return redir("/radar-reposicion", msg="Plantilla WhatsApp guardada.")
+
+
+@router.post("/radar-reposicion/plantilla/{tpl_id}/eliminar")
+def post_radar_eliminar_plantilla(request: Request, tpl_id: int):
+    with db_session() as conn:
+        user = require_module(request, conn, "radar")
+        conn.execute("DELETE FROM whatsapp_templates WHERE id=?", (tpl_id,))
+        security.log_audit(conn, user, "radar", "ELIMINAR", "whatsapp_template", tpl_id, f"Eliminó plantilla #{tpl_id}")
+    return redir("/radar-reposicion", msg="Plantilla WhatsApp eliminada.")
 
 
 # =============================================================================

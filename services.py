@@ -2369,12 +2369,26 @@ def ficha_cliente(conn, cliente_id: int) -> Dict[str, Any]:
     ))
     cxc = r2(sum((x["total"] - x["pagado"]) for x in ventas_cli))
     total_comprado = r2(sum(x["total"] for x in ventas_cli))
+    try:
+        ventas_hielo = rows(conn.execute(
+            "SELECT * FROM hielo_ventas "
+            "WHERE cliente_id=? OR LOWER(TRIM(cliente_nombre))=LOWER(TRIM(?)) "
+            "ORDER BY fecha DESC, id DESC LIMIT 100",
+            (cliente_id, c["nombre"] or ""),
+        ))
+    except sqlite3.OperationalError:
+        ventas_hielo = []
+    total_hielo = r2(sum(float(x.get("total") or 0) for x in ventas_hielo if not x.get("anulada")))
+    bolsas_hielo = sum(int(x.get("cantidad") or 0) for x in ventas_hielo if not x.get("anulada"))
     fidelizacion = prediction_engine.estado_fidelizacion(conn, cliente_id)
     radar = prediction_engine.calcular_radar(conn)
-    pred = next((x for x in radar["clientes"] if x["cliente_id"] == cliente_id), None)
+    radar_items = [x for x in radar["clientes"] if x.get("cliente_id") == cliente_id]
+    pred = radar_items[0] if radar_items else None
     return {
-        "cliente": c, "ventas": ventas_cli, "envases": envases, "cxc": cxc,
-        "total_comprado": total_comprado, "fidelizacion": fidelizacion, "radar": pred,
+        "cliente": c, "ventas": ventas_cli, "ventas_hielo": ventas_hielo,
+        "total_hielo": total_hielo, "bolsas_hielo": bolsas_hielo,
+        "envases": envases, "cxc": cxc, "total_comprado": total_comprado,
+        "fidelizacion": fidelizacion, "radar": pred, "radar_items": radar_items,
     }
 
 
@@ -3036,12 +3050,12 @@ def alertas_sistema(conn) -> List[Dict[str, str]]:
             "url": f"/inventario?item_id={it['id']}", "accion": "Reponer Stock",
         })
     try:
-        radar = prediction_engine.radar_reposicion(conn)
-        rojos = radar["resumen"]["clientes_rojo"]
+        radar = prediction_engine.calcular_radar(conn)
+        rojos = radar["kpis"]["clientes_rojo"]
         if rojos > 0:
             al.append({
-                "nivel": "rojo", "modulo": "Radar 2.0", "icono": "📡",
-                "texto": f"{rojos} cliente(s) en semáforo ROJO por quedarse sin agua hoy/mañana.",
+                "nivel": "rojo", "modulo": "Radar Multi-Producto", "icono": "📡",
+                "texto": f"{rojos} cliente(s) en semáforo ROJO por reposición (Hielo/Agua) hoy/mañana.",
                 "url": "/radar-reposicion?semaforo=ROJO", "accion": "Atender Radar",
             })
     except Exception:

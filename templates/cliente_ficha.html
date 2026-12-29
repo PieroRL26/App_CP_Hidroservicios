@@ -2,20 +2,31 @@
 {% block content %}
 {% set cli = ficha.cliente %}
 
-<div class="flex flex-wrap items-center justify-between gap-2">
-  <a href="/clientes" class="btn btn-ghost btn-sm text-sky-700">← Volver al Directorio CRM</a>
-  <div class="flex gap-2">
-    {% if ficha.radar and ficha.radar.whatsapp_url %}
-    <a href="{{ ficha.radar.whatsapp_url }}" target="_blank" class="btn btn-success btn-sm text-white">💬 WhatsApp Directo</a>
-    {% endif %}
-    <a href="/ventas" class="btn btn-primary btn-sm text-white">+ Nueva Venta</a>
+<nav aria-label="Hub Clientes y Reparto" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-primary text-white">1. 👥 Clientes CRM</a>{% endif %}
+    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar Multi-Producto</a>{% endif %}
+    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Hojas de Ruta</a>{% endif %}
   </div>
-</div>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
+    {% if ficha.radar and ficha.radar.whatsapp_url %}
+    <a href="{{ ficha.radar.whatsapp_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-xs text-white">💬 WhatsApp</a>
+    {% endif %}
+    <button type="button" onclick="openModal('modal-ficha-editar')" class="btn btn-xs btn-outline border-sky-300 text-sky-700">✏️ Editar Datos / Frec.</button>
+    <a href="/hielo" class="btn btn-xs btn-ghost border border-slate-200 bg-white">+ Venta Hielo</a>
+    <a href="/ventas" class="btn btn-xs btn-primary text-white">+ Venta Oficial</a>
+  </div>
+</nav>
 
 <!-- Tarjetas Resumen Ficha 360 -->
 <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+  <div class="bg-cyan-50 border border-cyan-200 rounded-xl p-3.5 shadow-2xs">
+    <div class="text-[11px] text-cyan-800 font-semibold">🧊 Total Compras Hielo</div>
+    <div class="text-xl font-bold text-cyan-700 tabular-nums">S/ {{ "{:,.2f}".format(ficha.total_hielo or 0) }}</div>
+    <div class="text-[10px] text-slate-500">{{ ficha.bolsas_hielo or 0 }} bolsa(s) activa(s)</div>
+  </div>
   <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-    <div class="text-[11px] text-slate-500">Total Comprado</div>
+    <div class="text-[11px] text-slate-500">Total Ventas Oficiales</div>
     <div class="text-xl font-bold text-slate-900 tabular-nums">S/ {{ "{:,.2f}".format(ficha.total_comprado) }}</div>
   </div>
   <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
@@ -28,37 +39,146 @@
     <div class="text-[10px] text-slate-400">Dispensadores: {{ cli.dispensadores_prestados }}</div>
   </div>
   <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-    <div class="text-[11px] text-slate-500">Fidelización Mes Actual</div>
-    <div class="text-xl font-bold text-sky-700 tabular-nums">{{ ficha.fidelizacion.bidones_mes }} / {{ ficha.fidelizacion.meta_mensual }}</div>
-    {% if ficha.fidelizacion.aplica_descuento_fin_mes %}<span class="pill pill-amber mt-1">🎁 Toca descuento</span>{% endif %}
-  </div>
-  <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-    <div class="text-[11px] text-slate-500">Estado Radar</div>
-    {% if ficha.radar %}
-    <div class="text-lg font-bold">{{ ficha.radar.semaforo }} ({{ ficha.radar.dias_restantes }} d)</div>
-    <div class="text-[10px] text-slate-400">Agota: {{ ficha.radar.fecha_estimada_agotamiento }}</div>
+    <div class="text-[11px] text-slate-500">Radar Multi-Producto</div>
+    {% if ficha.radar_items %}
+      <div class="flex flex-wrap gap-1 mt-1">
+        {% for ri in ficha.radar_items %}
+        <span class="pill {{ 'pill-red' if ri.semaforo=='ROJO' else ('pill-amber' if ri.semaforo=='AMBAR' else 'pill-green') }}" title="{{ ri.producto_nombre }} — Agota {{ ri.fecha_estimada_agotamiento }}">
+          {{ '🧊' if ri.linea=='HIELO' else ('💧' if ri.linea=='AGUA' else '🧪') }} {{ ri.dias_restantes }}d
+        </span>
+        {% endfor %}
+      </div>
     {% else %}
-    <div class="text-sm text-slate-400">Sin predicción</div>
+      <div class="text-sm text-slate-400 mt-1">Sin predicción</div>
     {% endif %}
   </div>
 </div>
 
-<!-- Ajuste manual de frecuencia + WhatsApp Booster -->
+<!-- Datos CRM compactos + Envío rápido WhatsApp (colapsable) -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+  <div class="space-y-1 text-slate-600">
+    <div><strong>Documento:</strong> {{ 'RUC' if cli.doc_tipo=='6' else 'DNI' }} {{ cli.doc_num or '-' }} · <strong>Zona:</strong> <span class="pill pill-slate">{{ cli.zona }}</span> · <strong>Teléfono:</strong> {{ cli.telefono or '-' }}</div>
+    <div>
+      <strong>Dirección:</strong> {{ cli.direccion or '-' }}
+      {% if cli.maps_url and cli.maps_url.startswith(('http://', 'https://')) %} · <a href="{{ cli.maps_url }}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 font-semibold hover:underline">🗺️ Google Maps</a>{% endif %}
+      {% if cli.comentario %} · <span class="italic text-slate-500">{{ cli.comentario }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="text-right text-[11px] text-slate-500">
+    <div>Fidelización Agua: <strong class="text-sky-700">{{ ficha.fidelizacion.bidones_mes }} / {{ ficha.fidelizacion.meta_mensual }}</strong></div>
+    {% if ficha.fidelizacion.aplica_descuento_fin_mes %}<span class="pill pill-amber mt-0.5">🎁 Toca descuento</span>{% endif %}
+  </div>
+</section>
+
+<!-- Historial Compras de Hielo + Oficiales -->
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-    <div class="flex items-center justify-between">
-      <h2 class="text-sm font-bold text-slate-900">Datos CRM, Maps y Frecuencia</h2>
-      <button type="button" onclick="document.getElementById('fc-edit-wrap').classList.toggle('hidden')" class="btn btn-xs btn-outline border-sky-300 text-sky-700">✏️ Editar Datos CRM</button>
+  <section class="bg-white border border-cyan-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+    <div class="flex items-center justify-between mb-2">
+      <h3 class="text-sm font-bold text-slate-900">🧊 Historial de Compras de Hielo</h3>
+      <span class="text-[11px] text-slate-500">{{ ficha.ventas_hielo|length }} reg.</span>
     </div>
-    <div class="text-xs text-slate-600 space-y-1">
-      <div><strong>Documento:</strong> {{ 'RUC' if cli.doc_tipo=='6' else 'DNI' }} {{ cli.doc_num or '-' }} · <strong>Teléfono:</strong> {{ cli.telefono or '-' }}</div>
-      <div>
-        <strong>Dirección:</strong> {{ cli.direccion or '-' }}
-        {% if cli.maps_url and cli.maps_url.startswith(('http://', 'https://')) %} · <a href="{{ cli.maps_url }}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 font-semibold hover:underline">🗺️ Abrir en Google Maps</a>{% endif %}
-      </div>
-      {% if cli.comentario %}<div><strong>Comentario:</strong> <span class="italic text-slate-500">{{ cli.comentario }}</span></div>{% endif %}
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Fecha</th><th>Producto</th><th>Cant.</th><th>Total</th><th>Estado</th></tr></thead>
+      <tbody>
+        {% for vh in ficha.ventas_hielo %}
+        <tr class="{{ 'opacity-50 line-through' if vh.anulada else 'hover' }}">
+          <td class="tabular-nums">{{ vh.fecha }}</td>
+          <td class="font-semibold">{{ vh.producto }}</td>
+          <td class="tabular-nums">{{ vh.cantidad }}{% if vh.bonificacion %} <span class="text-emerald-700 text-[10px]">+{{ vh.bonificacion }}</span>{% endif %}</td>
+          <td class="font-bold tabular-nums">S/ {{ "%.2f"|format(vh.total) }}</td>
+          <td>
+            {% if vh.anulada %}
+            <span class="pill pill-red">ANULADA</span>
+            {% else %}
+            <span class="pill {{ 'pill-green' if vh.estado_pago=='PAGADO' else 'pill-amber' }}">{{ vh.estado_pago }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-slate-400 py-4">Sin compras de hielo registradas para este cliente.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+    <div class="flex items-center justify-between mb-2">
+      <h3 class="text-sm font-bold text-slate-900">🧾 Historial de Ventas Oficiales</h3>
+      <span class="text-[11px] text-slate-500">{{ ficha.ventas|length }} reg.</span>
     </div>
-    <form id="fc-edit-wrap" method="post" action="/clientes/guardar" class="hidden grid grid-cols-2 gap-2 text-xs pt-2 border-t border-slate-100 bg-slate-50 p-2.5 rounded-xl">
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Fecha</th><th>Comprobante</th><th>Detalle</th><th>Total</th><th>Estado</th></tr></thead>
+      <tbody>
+        {% for v in ficha.ventas %}
+        <tr class="hover">
+          <td class="tabular-nums">{{ v.fecha }}</td>
+          <td class="font-mono text-sky-700">{{ v.comprobante }}</td>
+          <td>{% for it in v['items'] %}{{ it.cantidad }}x {{ it.producto }} {% if it.lote %}[{{ it.lote }}]{% endif %} {% endfor %}</td>
+          <td class="font-bold tabular-nums">S/ {{ "%.2f"|format(v.total) }}</td>
+          <td><span class="pill {{ 'pill-green' if v.estado_pago=='PAGADO' else 'pill-amber' }}">{{ v.estado_pago }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-slate-400 py-4">Sin compras oficiales registradas.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<!-- Colapsables secundarios: Envases + Mensaje rápido WhatsApp -->
+<details {{ 'open' if ficha.envases or cli.bidones_prestados > 0 else '' }} class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+  <summary class="flex items-center justify-between cursor-pointer text-sm font-bold text-slate-900">
+    <span>🪣 Envases en Préstamo / Devolución ({{ ficha.envases|length }})</span>
+    <span class="pill pill-slate">Desplegar</span>
+  </summary>
+  <table class="table table-xs w-full mt-3">
+    <thead><tr class="text-slate-500"><th>Fecha</th><th>Envase</th><th>Tipo</th><th>Cant.</th><th>Obs.</th></tr></thead>
+    <tbody>
+      {% for e in ficha.envases %}
+      <tr>
+        <td>{{ e.fecha }}</td><td>{{ e.envase }}</td>
+        <td><span class="pill {{ 'pill-amber' if e.tipo=='PRESTAMO' else 'pill-green' }}">{{ e.tipo }}</span></td>
+        <td class="font-bold">{{ e.cantidad }}</td><td class="text-slate-500">{{ e.observaciones or '' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="text-center text-slate-400 py-3">Sin movimientos de envases.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</details>
+
+<details class="erp-collapsible bg-white border border-emerald-200 rounded-2xl p-4 shadow-sm text-xs">
+  <summary class="flex items-center justify-between cursor-pointer text-sm font-bold text-emerald-800">
+    <span>💬 Enviar mensaje rápido WhatsApp</span>
+    <a href="/radar-reposicion" class="text-[11px] font-semibold text-sky-700 hover:underline">Gestionar plantillas en Radar →</a>
+  </summary>
+  <div class="pt-3 mt-2 border-t border-emerald-100 space-y-2.5">
+    <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+      <select id="fc-tpl" class="sm:col-span-2 select select-bordered select-xs bg-white">
+        {% for t in plantillas %}<option value="{{ t.id }}">[{{ t.categoria }}] {{ t.nombre }}</option>{% endfor %}
+      </select>
+      <select id="fc-prod" class="select select-bordered select-xs bg-white">
+        {% for cod, pr in PRODUCTOS_ACTIVOS.items() %}<option value="{{ cod }}">{{ pr.nombre }}</option>{% endfor %}
+      </select>
+      <input type="number" id="fc-cant" value="2" min="1" class="input input-bordered input-xs bg-white" />
+    </div>
+    <div class="flex gap-2">
+      <button type="button" onclick="previewWaFicha()" class="btn btn-outline btn-xs border-emerald-400 text-emerald-700">Generar Vista Previa</button>
+      <a id="fc-send" href="#" target="_blank" rel="noopener noreferrer" class="hidden btn btn-success btn-xs text-white">Abrir WhatsApp Web / App</a>
+    </div>
+    <textarea id="fc-msg" rows="2" class="textarea textarea-bordered textarea-xs w-full bg-slate-50" placeholder="Vista previa..."></textarea>
+  </div>
+</details>
+
+<!-- Modal Editar Datos CRM y Frecuencia -->
+<dialog id="modal-ficha-editar" class="modal">
+  <div class="modal-box bg-white max-w-lg space-y-4">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <h3 class="text-sm font-bold text-slate-900">Editar Datos CRM y Frecuencia</h3>
+      <button type="button" onclick="closeModal('modal-ficha-editar')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/clientes/guardar" class="grid grid-cols-2 gap-2 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <input type="hidden" name="cliente_id" value="{{ cli.id }}" />
       <input type="hidden" name="next_url" value="/clientes/{{ cli.id }}" />
       <input type="hidden" name="frecuencia_estimada_dias" value="{{ cli.frecuencia_estimada_dias or '' }}" />
@@ -77,93 +197,38 @@
       <input type="text" name="comentario" value="{{ cli.comentario or '' }}" placeholder="Comentario opcional" class="col-span-2 input input-bordered input-xs bg-white" />
       <button type="submit" class="col-span-2 btn btn-primary btn-xs text-white">Guardar Datos CRM</button>
     </form>
-    <form method="post" action="/clientes/{{ cli.id }}/frecuencia" class="grid grid-cols-3 gap-2 text-xs pt-2 border-t border-slate-100">
+    <form method="post" action="/clientes/{{ cli.id }}/frecuencia" class="grid grid-cols-3 gap-2 text-xs pt-3 border-t border-slate-100">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <div>
-        <label class="text-[11px] text-slate-500">Zona / Ruta</label>
+        <label class="text-[10px] text-slate-500">Zona / Ruta</label>
         <select name="zona" data-catalogo="ZONA" class="select select-bordered select-xs w-full bg-white">
           {% for z in ZONAS %}<option value="{{ z }}" {{ 'selected' if cli.zona==z }}>{{ z }}</option>{% endfor %}
         </select>
       </div>
       <div>
-        <label class="text-[11px] text-slate-500">Frec. Manual (días/bidón)</label>
+        <label class="text-[10px] text-slate-500">Frec. Manual (días)</label>
         <input type="number" step="0.5" name="frecuencia_estimada_dias" value="{{ cli.frecuencia_estimada_dias or '' }}" placeholder="Auto" class="input input-bordered input-xs w-full bg-white" />
       </div>
       <div>
-        <label class="text-[11px] text-slate-500">Meta Bidones/Mes</label>
+        <label class="text-[10px] text-slate-500">Meta Bidones/Mes</label>
         <input type="number" name="meta_mensual" value="{{ cli.meta_mensual or '' }}" placeholder="4" class="input input-bordered input-xs w-full bg-white" />
       </div>
-      <button type="submit" class="col-span-3 btn btn-primary btn-xs text-white">Actualizar Frecuencia y Zona</button>
+      <button type="submit" class="col-span-3 btn btn-outline border-sky-300 text-sky-700 btn-xs">Actualizar Frecuencia y Zona</button>
     </form>
-  </section>
-
-  <!-- WhatsApp Booster Rápido -->
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5 text-xs">
-    <h2 class="text-sm font-bold text-emerald-700">💬 Enviar con WhatsApp Booster</h2>
-    <div class="grid grid-cols-3 gap-2">
-      <select id="fc-tpl" class="col-span-2 select select-bordered select-xs bg-white">
-        {% for t in plantillas %}<option value="{{ t.id }}">[{{ t.categoria }}] {{ t.nombre }}</option>{% endfor %}
-      </select>
-      <input type="number" id="fc-cant" value="2" min="1" class="input input-bordered input-xs bg-white" />
-    </div>
-    <div class="grid grid-cols-2 gap-2">
-      <select id="fc-prod" class="select select-bordered select-xs bg-white">
-        {% for cod, pr in PRODUCTOS_ACTIVOS.items() %}<option value="{{ cod }}">{{ pr.nombre }}</option>{% endfor %}
-      </select>
-      <button type="button" onclick="previewWaFicha()" class="btn btn-outline btn-xs border-emerald-400 text-emerald-700">Generar Mensaje + Monto</button>
-    </div>
-    <textarea id="fc-msg" rows="2" class="textarea textarea-bordered textarea-xs w-full bg-slate-50" placeholder="Vista previa..."></textarea>
-    <a id="fc-send" href="#" target="_blank" class="hidden btn btn-success btn-xs text-white w-full">Abrir WhatsApp Web / App</a>
-  </section>
-</div>
-
-<!-- Historial Compras y Envases -->
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-    <h3 class="text-sm font-bold text-slate-900 mb-2">Historial de Compras</h3>
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Fecha</th><th>Comprobante</th><th>Detalle</th><th>Total</th><th>Estado</th></tr></thead>
-      <tbody>
-        {% for v in ficha.ventas %}
-        <tr>
-          <td>{{ v.fecha }}</td><td class="font-mono text-sky-700">{{ v.comprobante }}</td>
-          <td>{% for it in v['items'] %}{{ it.cantidad }}x {{ it.producto }} {% if it.lote %}[{{ it.lote }}]{% endif %} {% endfor %}</td>
-          <td class="font-bold">S/ {{ "%.2f"|format(v.total) }}</td>
-          <td><span class="pill {{ 'pill-green' if v.estado_pago=='PAGADO' else 'pill-amber' }}">{{ v.estado_pago }}</span></td>
-        </tr>
-        {% else %}
-        <tr><td colspan="5" class="text-center text-slate-400">Sin compras registradas.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </section>
-
-  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-    <h3 class="text-sm font-bold text-slate-900 mb-2">Historial de Envases en Préstamo / Devolución</h3>
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Fecha</th><th>Envase</th><th>Tipo</th><th>Cant.</th><th>Obs.</th></tr></thead>
-      <tbody>
-        {% for e in ficha.envases %}
-        <tr>
-          <td>{{ e.fecha }}</td><td>{{ e.envase }}</td>
-          <td><span class="pill {{ 'pill-amber' if e.tipo=='PRESTAMO' else 'pill-green' }}">{{ e.tipo }}</span></td>
-          <td class="font-bold">{{ e.cantidad }}</td><td class="text-slate-500">{{ e.observaciones or '' }}</td>
-        </tr>
-        {% else %}
-        <tr><td colspan="5" class="text-center text-slate-400">Sin movimientos de envases.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </section>
-</div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
 <script>
 async function previewWaFicha() {
+  const tplEl = document.getElementById('fc-tpl');
+  if (!tplEl || !tplEl.value) return;
   const res = await fetch('/api/whatsapp/preview', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
-      template_id: parseInt(document.getElementById('fc-tpl').value, 10),
+      template_id: parseInt(tplEl.value, 10),
       cliente_id: {{ ficha.cliente.id }},
       producto: document.getElementById('fc-prod').value,
       cantidad: parseInt(document.getElementById('fc-cant').value || '1', 10),
