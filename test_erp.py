@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "4.8.0"
+    assert APP_VERSION == "4.9.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.8.0"
+    assert APP_VERSION == "4.9.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "4.8.0"
+    assert APP_VERSION == "4.9.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.8.0"
+    assert APP_VERSION == "4.9.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.8.0"
+    assert APP_VERSION == "4.9.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "4.8.0"
+    assert APP_VERSION == "4.9.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.8.0"
+    assert APP_VERSION == "4.9.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "4.8.0"
+    assert APP_VERSION == "4.9.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.8.0"
+    assert APP_VERSION == "4.9.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.8.0"
+    assert APP_VERSION == "4.9.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "4.8.0"
+    assert APP_VERSION == "4.9.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4222,6 +4222,59 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
             vs_after = conn.execute("SELECT sede_id, sede_nombre FROM hielo_ventas WHERE id=?", (vs_id,)).fetchone()
             assert vs_after["sede_id"] is None
             assert vs_after["sede_nombre"] == "Sede Ancón Centro"
+
+
+def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
+    """ERP v4.9.0: KPIs clickables con modal de detalle, toolbar compacta en /hielo,
+    pestañas en /configuracion, sync compacto en /productos, header agrupado y 3 skins SaaS.
+    """
+    import app as erp_app
+    import database
+    from models import APP_VERSION
+
+    assert APP_VERSION == "4.9.0"
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+
+        # Dashboard: KPIs clickables, modal detalle, rango desplegable y skins en menú usuario
+        html_dash = client.get("/").text
+        assert 'id="modal-dash-kpi"' in html_dash
+        assert "kpi-card-clickable" in html_dash
+        assert "abrirDashKpi(" in html_dash
+        assert "Ver Cámara" not in html_dash
+        assert "Exportar / Web" in html_dash
+        assert "setErpSkin('slate')" in html_dash
+        assert "setErpSkin('emerald')" in html_dash
+        assert "Hielo · Kardex y Congeladora 339L" in html_dash
+
+        # Hielo: KPIs clickables, modal detalle, menú ⋯ Más y accesos preservados
+        html_h = client.get("/hielo").text
+        assert 'id="modal-hielo-kpi"' in html_h
+        assert "abrirHieloKpi(" in html_h
+        assert "⋯ Más" in html_h
+        assert 'id="modal-cierre-hielo"' in html_h
+        assert "/hielo/export/csv?tipo=ventas" in html_h
+
+        # Configuración: 4 pestañas instantáneas + deep-link por filtro de auditoría
+        html_cfg = client.get("/configuracion").text
+        for tab in ("lineas", "empresa", "usuarios", "auditoria"):
+            assert f'data-cfg-tab="{tab}"' in html_cfg
+            assert f'data-cfg-panel="{tab}"' in html_cfg
+        assert "activarTabCfg('auditoria')" in client.get("/configuracion?modulo_filtro=hielo").text or "const hayFiltroAud = true;" in client.get("/configuracion?modulo_filtro=hielo").text
+
+        # Productos: sync-web compacto desplegable + exportaciones intactas
+        html_prod = client.get("/productos").text
+        assert "Ver detalles y exportar" in html_prod
+        assert "/productos/export/json" in html_prod
+        assert 'id="modal-sds-producto"' in html_prod
+
+        # CSS: skins SaaS y KPI clickable
+        css = client.get("/static/styles.css").text
+        assert 'body[data-erp-skin="slate"]' in css
+        assert 'body[data-erp-skin="emerald"]' in css
+        assert ".kpi-card-clickable" in css
+
 
 
 

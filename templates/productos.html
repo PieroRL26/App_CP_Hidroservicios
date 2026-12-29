@@ -1,32 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
 
-<!-- CENTRO DE SINCRONIZACIÓN ERP ↔ WEB -->
-<section id="sync-web" class="bg-gradient-to-r from-slate-900 via-[#0F2942] to-sky-900 text-white rounded-2xl p-5 shadow-md space-y-4">
-  <div class="flex flex-wrap items-start justify-between gap-4">
-    <div class="space-y-1.5 max-w-3xl">
-      <div class="flex flex-wrap items-center gap-2">
-        <h2 class="text-base font-extrabold tracking-tight">🌐 Centro de Sincronización ERP ↔ Web</h2>
-        {% if web_sync.pendiente %}
-        <span class="pill pill-amber">● Cambios pendientes</span>
-        {% else %}
-        <span class="pill pill-green">● Web sincronizada</span>
-        {% endif %}
-        {% if github_sync_configurado %}
-        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">Dispatch instantáneo OK</span>
-        {% else %}
-        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-200 border border-amber-400/30">Ciclo cada 2h (sin token dispatch)</span>
-        {% endif %}
-      </div>
-      <p class="text-xs text-slate-200/90 leading-relaxed">
-        Cada producto marcado con <strong>En Web</strong> publica de forma segura su ficha, tarjeta, tarifas, stock y foto hacia Cloudflare Pages CDN.
-        Tus visitantes nunca se conectan directo a tu servidor local.
-      </p>
-      <div class="flex flex-wrap gap-3 text-[11px] text-sky-200 pt-0.5">
-        <span>API: <a href="/api/public/catalogo.json" target="_blank" rel="noopener noreferrer" class="underline font-mono text-white">/api/public/catalogo.json</a></span>
-        {% if web_sync.ultimo_ok %}<span>· Última publicación: <strong class="text-white tabular-nums">{{ web_sync.ultimo_ok }}</strong></span>{% endif %}
-        {% if web_sync.motivo %}<span>· Pendiente: <strong class="text-amber-200">{{ web_sync.motivo }}</strong></span>{% endif %}
-      </div>
+<!-- CENTRO DE SINCRONIZACIÓN ERP ↔ WEB (Compacto con detalles desplegables) -->
+<section id="sync-web" class="bg-gradient-to-r from-slate-900 via-[#0F2942] to-sky-900 text-white rounded-2xl p-4 shadow-md space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2 min-w-0">
+      <h2 class="text-sm sm:text-base font-extrabold tracking-tight">🌐 Sync ERP ↔ Web</h2>
+      {% if web_sync.pendiente %}
+      <span class="pill pill-amber">● Cambios pendientes</span>
+      {% else %}
+      <span class="pill pill-green">● Web sincronizada</span>
+      {% endif %}
+      <span class="text-[11px] text-sky-200 tabular-nums hidden md:inline">{{ web_sync.publicados_web }}/{{ web_sync.total_productos }} en web · {{ web_sync.con_auto_stock }} auto-stock</span>
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
@@ -43,35 +28,58 @@
         </button>
       </form>
       {% endif %}
-      <a href="/productos/export/json" class="btn btn-xs bg-white/10 hover:bg-white/20 border-white/20 text-white">📥 JSON</a>
-      <a href="/productos/export/js" class="btn btn-xs bg-white/10 hover:bg-white/20 border-white/20 text-white">⚡ JS</a>
-      <a href="/productos/export/csv" class="btn btn-xs bg-white/10 hover:bg-white/20 border-white/20 text-white">📊 CSV</a>
-      <button type="button" onclick="copiarApiCatalogo()" id="btn-copy-cat" class="btn btn-xs bg-white/10 hover:bg-white/20 border-white/20 text-white">🔗 Copiar URL</button>
     </div>
   </div>
 
-  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-white/10 text-xs">
-    <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
-      <div class="text-[10px] uppercase tracking-wider text-slate-300">Productos Activos ERP</div>
-      <div class="text-xl font-extrabold tabular-nums">{{ web_sync.total_productos }}</div>
+  <details class="erp-collapsible border-t border-white/10 pt-2">
+    <summary class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-sky-200">
+      <span class="flex flex-wrap items-center gap-2">
+        {% if github_sync_configurado %}
+        <span class="text-emerald-300 font-semibold">Dispatch instantáneo OK</span>
+        {% else %}
+        <span class="text-amber-200 font-semibold">Ciclo cada 2h (sin token dispatch)</span>
+        {% endif %}
+        {% if web_sync.ultimo_ok %}<span>· Última pub.: <strong class="text-white tabular-nums">{{ web_sync.ultimo_ok }}</strong></span>{% endif %}
+        {% if web_sync.motivo %}<span>· Pendiente: <strong class="text-amber-200">{{ web_sync.motivo }}</strong></span>{% endif %}
+      </span>
+      <span class="font-semibold text-white/90 flex items-center gap-1">Ver detalles y exportar <span class="erp-chevron">▾</span></span>
+    </summary>
+    <div class="pt-3 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <p class="text-slate-200/90 max-w-2xl">
+          API: <a href="/api/public/catalogo.json" target="_blank" rel="noopener noreferrer" class="underline font-mono text-white">/api/public/catalogo.json</a> · Cada producto marcado con <strong>En Web</strong> publica su ficha hacia Cloudflare Pages CDN.
+        </p>
+        <div class="flex flex-wrap gap-1.5">
+          <a href="/productos/export/json" class="btn btn-xs bg-white/10 hover:bg-white/20 border-white/20 text-white">📥 JSON</a>
+          <a href="/productos/export/js" class="btn btn-xs bg-white/10 hover:bg-white/20 border-white/20 text-white">⚡ JS</a>
+          <a href="/productos/export/csv" class="btn btn-xs bg-white/10 hover:bg-white/20 border-white/20 text-white">📊 CSV</a>
+          <button type="button" onclick="copiarApiCatalogo()" id="btn-copy-cat" class="btn btn-xs bg-white/10 hover:bg-white/20 border-white/20 text-white">🔗 Copiar URL</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+        <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+          <div class="text-[10px] uppercase tracking-wider text-slate-300">Productos Activos ERP</div>
+          <div class="text-xl font-extrabold tabular-nums">{{ web_sync.total_productos }}</div>
+        </div>
+        <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+          <div class="text-[10px] uppercase tracking-wider text-slate-300">Publicados en Web</div>
+          <div class="text-xl font-extrabold text-emerald-300 tabular-nums">{{ web_sync.publicados_web }}</div>
+        </div>
+        <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+          <div class="text-[10px] uppercase tracking-wider text-slate-300">Con Auto-Stock Web</div>
+          <div class="text-xl font-extrabold text-sky-300 tabular-nums">{{ web_sync.con_auto_stock }}</div>
+        </div>
+        <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
+          <div class="text-[10px] uppercase tracking-wider text-slate-300">Dirección en la Web</div>
+          {% if web_sync.direccion_web %}
+          <div class="text-[11px] font-bold text-white truncate mt-1" title="{{ web_sync.direccion_web }}">📍 {{ web_sync.direccion_web }}</div>
+          {% else %}
+          <div class="text-[11px] font-bold text-amber-200 mt-1">Oculta (<a href="/configuracion#empresa" class="underline hover:text-white">configurar</a>)</div>
+          {% endif %}
+        </div>
+      </div>
     </div>
-    <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
-      <div class="text-[10px] uppercase tracking-wider text-slate-300">Publicados en Web</div>
-      <div class="text-xl font-extrabold text-emerald-300 tabular-nums">{{ web_sync.publicados_web }}</div>
-    </div>
-    <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
-      <div class="text-[10px] uppercase tracking-wider text-slate-300">Con Auto-Stock Web</div>
-      <div class="text-xl font-extrabold text-sky-300 tabular-nums">{{ web_sync.con_auto_stock }}</div>
-    </div>
-    <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
-      <div class="text-[10px] uppercase tracking-wider text-slate-300">Dirección en la Web</div>
-      {% if web_sync.direccion_web %}
-      <div class="text-[11px] font-bold text-white truncate mt-1" title="{{ web_sync.direccion_web }}">📍 {{ web_sync.direccion_web }}</div>
-      {% else %}
-      <div class="text-[11px] font-bold text-amber-200 mt-1">Oculta (<a href="/configuracion" class="underline hover:text-white">configurar</a>)</div>
-      {% endif %}
-    </div>
-  </div>
+  </details>
 </section>
 
 <!-- 1. GESTOR COMPACTO DE PRODUCTOS, FOTOS, TARIFAS Y WEB -->

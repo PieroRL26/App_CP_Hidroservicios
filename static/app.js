@@ -104,8 +104,19 @@ function toggleCompactMode() {
   const on = document.body.classList.toggle('erp-compact');
   try { localStorage.setItem('acqua_compact_mode', on ? '1' : '0'); } catch (_e) {}
 }
+function setErpSkin(skin) {
+  const valid = ['sky', 'slate', 'emerald'];
+  const s = valid.includes(skin) ? skin : 'sky';
+  document.body.dataset.erpSkin = s;
+  try { localStorage.setItem('acqua_erp_skin', s); } catch (_e) {}
+  document.querySelectorAll('.erp-skin-swatch').forEach((el) => {
+    el.classList.toggle('is-active', el.dataset.skin === s);
+  });
+}
 document.addEventListener('DOMContentLoaded', () => {
   try {
+    const savedSkin = localStorage.getItem('acqua_erp_skin') || 'sky';
+    setErpSkin(savedSkin);
     if (localStorage.getItem('acqua_dark_mode') === '1') {
       document.body.classList.add('erp-dark');
       const btn = document.getElementById('btn-dark-toggle');

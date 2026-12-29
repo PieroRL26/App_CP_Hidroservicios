@@ -51,21 +51,22 @@
         <a href="/hielo?periodo={{ periodo_actual }}&fase={{ fase }}" class="btn btn-xs btn-outline border-slate-300 text-slate-700">Mes actual</a>
         {% endif %}
       </form>
-      <button type="button" onclick="openModal('modal-habilitar-paralelo')" class="btn btn-xs btn-outline border-cyan-500 text-cyan-800 bg-white">+ Habilitar prod.</button>
-      <button type="button" onclick="abrirNuevaVentaHielo('PROGRAMADO')" class="btn btn-xs btn-outline border-indigo-400 text-indigo-800 bg-white">📅 + Pedido Programado</button>
       <button type="button" onclick="abrirNuevaVentaHielo('ENTREGADO')" class="btn btn-xs btn-primary text-white">+ Venta</button>
-      <button type="button" onclick="openModal('modal-nuevo-gasto-hielo')" class="btn btn-xs bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">+ Gasto</button>
+      <button type="button" onclick="abrirNuevaVentaHielo('PROGRAMADO')" class="btn btn-xs btn-outline border-indigo-400 text-indigo-800 bg-white">📅 + Programado</button>
       <button type="button" onclick="abrirNuevoStockHielo()" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Stock / Prod.</button>
-      <button type="button" onclick="abrirCierreDiaHielo()" class="btn btn-xs btn-outline border-emerald-500 text-emerald-800 bg-white">📊 Cierre día</button>
+      <button type="button" onclick="openModal('modal-nuevo-gasto-hielo')" class="btn btn-xs bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">+ Gasto</button>
       <div class="dropdown dropdown-end">
-        <label tabindex="0" class="btn btn-xs btn-ghost border border-slate-200 bg-white">📥 CSV</label>
-        <ul tabindex="0" class="dropdown-content menu p-1.5 shadow-xl bg-white border border-slate-200 rounded-xl w-40 text-xs z-40 mt-1">
-          <li><a href="/hielo/export/csv?tipo=ventas&periodo={{ periodo }}&fase={{ fase }}">Ventas (.csv)</a></li>
-          <li><a href="/hielo/export/csv?tipo=gastos&periodo={{ periodo }}&fase={{ fase }}">Gastos (.csv)</a></li>
-          <li><a href="/hielo/export/csv?tipo=kardex&periodo={{ periodo }}&fase={{ fase }}">Kardex (.csv)</a></li>
+        <label tabindex="0" class="btn btn-xs btn-ghost border border-slate-200 bg-white font-semibold">⋯ Más</label>
+        <ul tabindex="0" class="dropdown-content menu p-1.5 shadow-xl bg-white border border-slate-200 rounded-xl w-48 text-xs z-40 mt-1">
+          <li><button type="button" onclick="abrirCierreDiaHielo()">📊 Cierre de caja diario</button></li>
+          <li><button type="button" onclick="openModal('modal-habilitar-paralelo')">➕ Habilitar otro producto</button></li>
+          <li class="menu-title text-[10px] pt-1">Exportar CSV</li>
+          <li><a href="/hielo/export/csv?tipo=ventas&periodo={{ periodo }}&fase={{ fase }}">📥 Ventas (.csv)</a></li>
+          <li><a href="/hielo/export/csv?tipo=gastos&periodo={{ periodo }}&fase={{ fase }}">📥 Gastos (.csv)</a></li>
+          <li><a href="/hielo/export/csv?tipo=kardex&periodo={{ periodo }}&fase={{ fase }}">📥 Kardex (.csv)</a></li>
+          <li><button type="button" onclick="window.print()">🖨️ Imprimir vista</button></li>
         </ul>
       </div>
-      <button type="button" onclick="window.print()" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🖨️</button>
     </div>
   </div>
 
@@ -86,50 +87,51 @@
   </div>
 </div>
 
-<!-- Tira Ejecutiva Compacta: 5 KPIs + Ventas de Hoy (1.5 kg / 3 kg) -->
+<!-- Tira Ejecutiva Compacta: 5 KPIs + Ventas de Hoy (Click para ver detalle) -->
 {% set hk15 = res.hoy_kpi.ICE15KG %}
 {% set hk30 = res.hoy_kpi.ICE3KG %}
 <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-2.5">
-  <div class="bg-white border {{ 'border-emerald-200' if res.flujo_neto >= 0 else 'border-red-200' }} rounded-xl p-3 shadow-2xs">
+  <button type="button" onclick="abrirHieloKpi('flujo')" class="kpi-card-clickable bg-white border {{ 'border-emerald-200' if res.flujo_neto >= 0 else 'border-red-200' }} rounded-xl p-3 shadow-2xs">
     <div class="flex items-center justify-between gap-1">
       <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Flujo Neto</span>
       <span class="text-[10px] font-bold {{ 'text-emerald-700' if res.flujo_neto >= 0 else 'text-rose-700' }}">{{ res.margen_caja_pct }}%</span>
     </div>
     <div class="text-lg font-extrabold tabular-nums mt-0.5 {{ 'text-emerald-700' if res.flujo_neto >= 0 else 'text-red-700' }}">S/ {{ '%.2f'|format(res.flujo_neto) }}</div>
-    <div class="text-[10px] text-slate-400">{{ 'Histórico' if periodo == 'TODOS' else periodo }}</div>
-  </div>
-  <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
+    <div class="flex items-center justify-between text-[10px] text-slate-400"><span>{{ 'Histórico' if periodo == 'TODOS' else periodo }}</span><span class="kpi-hint text-sky-600 font-bold">↗</span></div>
+  </button>
+  <button type="button" onclick="abrirHieloKpi('cobrado')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Cobrado</div>
     <div class="text-lg font-extrabold tabular-nums text-sky-700 mt-0.5">S/ {{ '%.2f'|format(res.cobrado_total) }}</div>
-    <div class="text-[10px] text-slate-400">
-      Entreg.: S/ {{ '%.0f'|format(res.ventas_total) }}{% if (res.adelantos_programados_periodo or 0) > 0 %} · Adel.: S/ {{ '%.0f'|format(res.adelantos_programados_periodo) }}{% endif %}
+    <div class="flex items-center justify-between text-[10px] text-slate-400">
+      <span>Entreg.: S/ {{ '%.0f'|format(res.ventas_total) }}{% if (res.adelantos_programados_periodo or 0) > 0 %} · Adel.: S/ {{ '%.0f'|format(res.adelantos_programados_periodo) }}{% endif %}</span>
+      <span class="kpi-hint text-sky-600 font-bold">↗</span>
     </div>
-  </div>
-  <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
+  </button>
+  <button type="button" onclick="abrirHieloKpi('gastos')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Gastos</div>
     <div class="text-lg font-extrabold tabular-nums text-rose-700 mt-0.5">S/ {{ '%.2f'|format(res.gastos_total) }}</div>
-    <div class="text-[10px] text-slate-400">{{ res.gastos|length }} reg.</div>
-  </div>
-  <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
+    <div class="flex items-center justify-between text-[10px] text-slate-400"><span>{{ res.gastos|length }} reg.</span><span class="kpi-hint text-sky-600 font-bold">↗</span></div>
+  </button>
+  <button type="button" onclick="abrirHieloKpi('por_cobrar')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Por Cobrar</div>
     <div class="text-lg font-extrabold tabular-nums text-amber-600 mt-0.5">S/ {{ '%.2f'|format(res.por_cobrar) }}</div>
-    <div class="text-[10px] text-slate-400">Deliv.: S/ {{ '%.0f'|format(res.delivery_total) }}</div>
-  </div>
-  <div class="bg-gradient-to-br from-slate-900 to-sky-950 text-white rounded-xl p-3 shadow-2xs">
+    <div class="flex items-center justify-between text-[10px] text-slate-400"><span>Deliv.: S/ {{ '%.0f'|format(res.delivery_total) }}</span><span class="kpi-hint text-sky-600 font-bold">↗</span></div>
+  </button>
+  <button type="button" onclick="abrirHieloKpi('caja_acum')" class="kpi-card-clickable bg-gradient-to-br from-slate-900 to-sky-950 text-white border border-slate-800 rounded-xl p-3 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-sky-200">Caja Acum.</div>
     <div class="text-lg font-extrabold tabular-nums mt-0.5">S/ {{ '%.2f'|format(res.saldo_acumulado_caja) }}</div>
-    <div class="text-[10px] text-slate-300">Hist. total</div>
-  </div>
-  <div class="bg-gradient-to-br from-sky-50 to-cyan-50 border border-cyan-200 rounded-xl p-3 shadow-2xs">
-    <div class="text-[10px] font-bold uppercase tracking-wider text-cyan-800">❄️ Entreg. Hoy 1.5 kg</div>
+    <div class="flex items-center justify-between text-[10px] text-slate-300"><span>Hist. total</span><span class="kpi-hint text-sky-300 font-bold">↗</span></div>
+  </button>
+  <button type="button" onclick="abrirHieloKpi('hoy15')" class="kpi-card-clickable bg-gradient-to-br from-sky-50 to-cyan-50 border border-cyan-200 rounded-xl p-3 shadow-2xs">
+    <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-cyan-800"><span>❄️ Entreg. Hoy 1.5 kg</span><span class="kpi-hint text-sky-700">↗</span></div>
     <div class="text-lg font-extrabold tabular-nums text-slate-900 mt-0.5">{{ hk15.bolsas_hoy }} bol.</div>
     <div class="text-[10px] text-cyan-800 tabular-nums">Prom {{ '%.1f'|format(hk15.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.0f'|format(hk15.monto_hoy) }}{% if (hk15.pendientes_entrega_hoy or 0) > 0 %} · <strong>Pend.: {{ hk15.pendientes_entrega_hoy }}</strong>{% endif %}</div>
-  </div>
-  <div class="bg-gradient-to-br from-indigo-50 to-sky-50 border border-indigo-200 rounded-xl p-3 shadow-2xs">
-    <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-800">🧊 Entreg. Hoy 3 kg</div>
+  </button>
+  <button type="button" onclick="abrirHieloKpi('hoy30')" class="kpi-card-clickable bg-gradient-to-br from-indigo-50 to-sky-50 border border-indigo-200 rounded-xl p-3 shadow-2xs">
+    <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-indigo-800"><span>🧊 Entreg. Hoy 3 kg</span><span class="kpi-hint text-indigo-700">↗</span></div>
     <div class="text-lg font-extrabold tabular-nums text-slate-900 mt-0.5">{{ hk30.bolsas_hoy }} bol.</div>
     <div class="text-[10px] text-indigo-800 tabular-nums">Prom {{ '%.1f'|format(hk30.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.0f'|format(hk30.monto_hoy) }}{% if (hk30.pendientes_entrega_hoy or 0) > 0 %} · <strong>Pend.: {{ hk30.pendientes_entrega_hoy }}</strong>{% endif %}</div>
-  </div>
+  </button>
 </div>
 
 <!-- Navegación por Pestañas Instantáneas (v4.1) -->
@@ -1015,6 +1017,21 @@
   </div>
 </dialog>
 
+<!-- Modal Detalle KPI Hielo -->
+<dialog id="modal-hielo-kpi" class="modal">
+  <div class="modal-box bg-white max-w-md space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <h3 id="hk-title" class="text-sm font-bold text-slate-900">Detalle de Indicador</h3>
+      <button type="button" onclick="closeModal('modal-hielo-kpi')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <div id="hk-body" class="space-y-2 text-xs"></div>
+    <div class="modal-action pt-1">
+      <button type="button" id="hk-action-btn" class="hidden btn btn-primary btn-sm text-white"></button>
+      <button type="button" onclick="closeModal('modal-hielo-kpi')" class="btn btn-ghost btn-sm">Cerrar</button>
+    </div>
+  </div>
+</dialog>
+
 <!-- Modales de Registro: Venta, Gasto y Stock -->
 <dialog id="modal-nueva-venta-hielo" class="modal">
   <div class="modal-box bg-white max-w-2xl">
@@ -1689,6 +1706,105 @@
   const HIELO_KARDEX_MAP = Object.fromEntries(({{ res.kardex | tojson }}).map(x => [x.id, x]));
   const HIELO_MAQUINAS_MAP = Object.fromEntries(({{ maquinas | tojson }}).map(x => [x.id, x]));
   const HIELO_SEDES_MAP = {{ sedes_por_cliente | tojson }};
+  const HIELO_KPI_DATA = {
+    flujo: {
+      title: '💵 Flujo Neto Hielo ({{ "Histórico" if periodo == "TODOS" else periodo }})',
+      rows: [
+        ['Cobrado en caja', 'S/ {{ "%.2f"|format(res.cobrado_total) }}'],
+        ['Gastos del periodo', '- S/ {{ "%.2f"|format(res.gastos_total) }}'],
+        ['Flujo neto', 'S/ {{ "%.2f"|format(res.flujo_neto) }} ({{ res.margen_caja_pct }}%)'],
+        ['Preoperativo neto (hist.)', 'S/ {{ "%.2f"|format(res.resumen_fases.PREOPERATIVO.flujo_neto) }}'],
+        ['Operativo neto (hist.)', 'S/ {{ "%.2f"|format(res.resumen_fases.OPERATIVO.flujo_neto) }}'],
+      ],
+      actionLabel: '📊 Abrir cierre de caja diario',
+      action: () => { closeModal('modal-hielo-kpi'); abrirCierreDiaHielo(); },
+    },
+    cobrado: {
+      title: '💳 Desglose de Ingresos Cobrados',
+      rows: [
+        ['Ventas entregadas', 'S/ {{ "%.2f"|format(res.ventas_total) }}'],
+        ['Adelantos (programados)', 'S/ {{ "%.2f"|format(res.adelantos_programados_periodo or 0) }}'],
+        ['Total cobrado en caja', 'S/ {{ "%.2f"|format(res.cobrado_total) }}'],
+        ['Delivery cobrado (entreg.)', 'S/ {{ "%.2f"|format(res.delivery_total) }}'],
+        ['Ventas entregadas (#)', '{{ res.ventas_entregadas_count }}'],
+      ],
+    },
+    gastos: {
+      title: '📉 Resumen de Gastos Hielo',
+      rows: [
+        ['Total gastos', 'S/ {{ "%.2f"|format(res.gastos_total) }}'],
+        ['Registros en periodo', '{{ res.gastos|length }}'],
+        ['Gastos preop. (hist.)', 'S/ {{ "%.2f"|format(res.resumen_fases.PREOPERATIVO.gastos_total) }}'],
+        ['Gastos oper. (hist.)', 'S/ {{ "%.2f"|format(res.resumen_fases.OPERATIVO.gastos_total) }}'],
+      ],
+      actionLabel: '+ Registrar nuevo gasto',
+      action: () => { closeModal('modal-hielo-kpi'); openModal('modal-nuevo-gasto-hielo'); },
+    },
+    por_cobrar: {
+      title: '⏳ Cuentas por Cobrar (Hielo)',
+      rows: [
+        ['Saldo por cobrar (entreg.)', 'S/ {{ "%.2f"|format(res.por_cobrar) }}'],
+        ['Saldo en programados', 'S/ {{ "%.2f"|format(res.programados_resumen.por_cobrar) }}'],
+        ['Delivery incluido en entreg.', 'S/ {{ "%.2f"|format(res.delivery_total) }}'],
+      ],
+      actionLabel: 'Filtrar pedidos por cobrar',
+      action: () => { closeModal('modal-hielo-kpi'); activarTabHielo('operacion'); setFiltroVentasHielo('POR_COBRAR'); },
+    },
+    caja_acum: {
+      title: '🏦 Caja Acumulada Histórica (Hielo)',
+      rows: [
+        ['Saldo acumulado neto', 'S/ {{ "%.2f"|format(res.saldo_acumulado_caja) }}'],
+        ['Preop. cobrado / gastado', 'S/ {{ "%.2f"|format(res.resumen_fases.PREOPERATIVO.cobrado_total) }} / S/ {{ "%.2f"|format(res.resumen_fases.PREOPERATIVO.gastos_total) }}'],
+        ['Oper. cobrado / gastado', 'S/ {{ "%.2f"|format(res.resumen_fases.OPERATIVO.cobrado_total) }} / S/ {{ "%.2f"|format(res.resumen_fases.OPERATIVO.gastos_total) }}'],
+      ],
+    },
+    hoy15: {
+      title: '❄️ Entregado Hoy — Hielo 1.5 kg',
+      rows: [
+        ['Bolsas entregadas', '{{ res.hoy_kpi.ICE15KG.bolsas_hoy }} bol.'],
+        ['Bonificación', '+{{ res.hoy_kpi.ICE15KG.bono_hoy }} bol.'],
+        ['Pedidos entregados', '{{ res.hoy_kpi.ICE15KG.pedidos_hoy }}'],
+        ['Promedio por venta', '{{ "%.1f"|format(res.hoy_kpi.ICE15KG.promedio_bolsas_venta_hoy) }} bol. / S/ {{ "%.2f"|format(res.hoy_kpi.ICE15KG.promedio_soles_venta_hoy) }}'],
+        ['Monto entregado hoy', 'S/ {{ "%.2f"|format(res.hoy_kpi.ICE15KG.monto_hoy) }}'],
+        ['Pendientes de entrega hoy', '{{ res.hoy_kpi.ICE15KG.pendientes_entrega_hoy or 0 }} bol.'],
+        ['Stock físico / reserv. / libre', '{{ res.stock.ICE15KG.stock_actual }} / {{ res.stock.ICE15KG.stock_reservado or 0 }} / {{ res.stock.ICE15KG.stock_disponible }} bol.'],
+      ],
+      actionLabel: 'Ver Kardex y Congeladora →',
+      action: () => { closeModal('modal-hielo-kpi'); activarTabHielo('kardex'); },
+    },
+    hoy30: {
+      title: '🧊 Entregado Hoy — Hielo 3 kg',
+      rows: [
+        ['Bolsas entregadas', '{{ res.hoy_kpi.ICE3KG.bolsas_hoy }} bol.'],
+        ['Bonificación', '+{{ res.hoy_kpi.ICE3KG.bono_hoy }} bol.'],
+        ['Pedidos entregados', '{{ res.hoy_kpi.ICE3KG.pedidos_hoy }}'],
+        ['Promedio por venta', '{{ "%.1f"|format(res.hoy_kpi.ICE3KG.promedio_bolsas_venta_hoy) }} bol. / S/ {{ "%.2f"|format(res.hoy_kpi.ICE3KG.promedio_soles_venta_hoy) }}'],
+        ['Monto entregado hoy', 'S/ {{ "%.2f"|format(res.hoy_kpi.ICE3KG.monto_hoy) }}'],
+        ['Pendientes de entrega hoy', '{{ res.hoy_kpi.ICE3KG.pendientes_entrega_hoy or 0 }} bol.'],
+        ['Stock físico / reserv. / libre', '{{ res.stock.ICE3KG.stock_actual }} / {{ res.stock.ICE3KG.stock_reservado or 0 }} / {{ res.stock.ICE3KG.stock_disponible }} bol.'],
+      ],
+      actionLabel: 'Ver Kardex y Congeladora →',
+      action: () => { closeModal('modal-hielo-kpi'); activarTabHielo('kardex'); },
+    },
+  };
+  function abrirHieloKpi(key) {
+    const d = HIELO_KPI_DATA[key];
+    if (!d) return;
+    document.getElementById('hk-title').textContent = d.title;
+    document.getElementById('hk-body').innerHTML = d.rows.map(([k, v]) =>
+      `<div class="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 last:border-0"><span class="text-slate-500">${escapeHtml(k)}</span><strong class="text-slate-900 tabular-nums text-right">${escapeHtml(v)}</strong></div>`
+    ).join('');
+    const btn = document.getElementById('hk-action-btn');
+    if (d.action && d.actionLabel) {
+      btn.textContent = d.actionLabel;
+      btn.onclick = d.action;
+      btn.classList.remove('hidden');
+    } else {
+      btn.classList.add('hidden');
+      btn.onclick = null;
+    }
+    openModal('modal-hielo-kpi');
+  }
 
   function buildMapsUrlClient(mapsVal, distrito, clienteNombre, sedeNombre) {
     const raw = String(mapsVal || '').trim();

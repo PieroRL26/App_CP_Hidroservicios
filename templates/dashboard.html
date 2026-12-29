@@ -41,45 +41,64 @@
     <a href="/hielo" class="text-[11px] font-semibold text-sky-700 hover:underline">Abrir módulo completo →</a>
   </div>
   <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-    <div class="bg-white border border-cyan-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Bolsas 1.5 kg Hoy</div>
+    <button type="button" onclick="abrirDashKpi('hoy15')" class="kpi-card-clickable bg-white border border-cyan-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-[11px] text-slate-500">Bolsas 1.5 kg Hoy</span>
+        <span class="kpi-hint text-[10px] font-bold text-sky-600">Detalle ↗</span>
+      </div>
       <div class="text-xl font-extrabold text-cyan-800 tabular-nums mt-1">{{ hk15_d.bolsas_hoy }} bol.</div>
       <div class="text-[11px] text-slate-500 mt-0.5">Prom: {{ '%.1f'|format(hk15_d.promedio_bolsas_venta_hoy) }} /venta · S/ {{ '%.2f'|format(hk15_d.monto_hoy) }}</div>
-    </div>
-    <div class="bg-white border border-indigo-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Bolsas 3 kg Hoy</div>
+    </button>
+    <button type="button" onclick="abrirDashKpi('hoy30')" class="kpi-card-clickable bg-white border border-indigo-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-[11px] text-slate-500">Bolsas 3 kg Hoy</span>
+        <span class="kpi-hint text-[10px] font-bold text-sky-600">Detalle ↗</span>
+      </div>
       <div class="text-xl font-extrabold text-indigo-700 tabular-nums mt-1">{{ hk30_d.bolsas_hoy }} bol.</div>
       <div class="text-[11px] text-slate-500 mt-0.5">Prom: {{ '%.1f'|format(hk30_d.promedio_bolsas_venta_hoy) }} /venta · S/ {{ '%.2f'|format(hk30_d.monto_hoy) }}</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Flujo Neto Hielo (Mes)</div>
+    </button>
+    <button type="button" onclick="abrirDashKpi('flujo')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-[11px] text-slate-500">Flujo Neto Hielo (Mes)</span>
+        <span class="kpi-hint text-[10px] font-bold text-sky-600">Detalle ↗</span>
+      </div>
       <div class="text-xl font-extrabold {{ 'text-emerald-600' if res_hielo.flujo_neto >= 0 else 'text-rose-600' }} tabular-nums mt-1">S/ {{ '{:,.2f}'.format(res_hielo.flujo_neto) }}</div>
       <div class="text-[11px] text-slate-400 mt-0.5">Cob: S/ {{ '{:,.0f}'.format(res_hielo.cobrado_total) }} · Gas: S/ {{ '{:,.0f}'.format(res_hielo.gastos_total) }}</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Stock Congeladora 339L</div>
+    </button>
+    <button type="button" onclick="abrirDashKpi('stock')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-[11px] text-slate-500">Stock Congeladora 339L</span>
+        <span class="kpi-hint text-[10px] font-bold text-sky-600">Detalle ↗</span>
+      </div>
       <div class="text-xl font-extrabold text-slate-900 tabular-nums mt-1">{{ st_cong.total_bolsas }} bol.</div>
       <div class="text-[11px] text-slate-400 mt-0.5">1.5kg: {{ st_cong.ICE15KG }} · 3kg: {{ st_cong.ICE3KG }} (~{{ st_cong.kg_total }} kg){% if st_cam.total_bolsas > 0 %} · Cám.: {{ st_cam.total_bolsas }}{% endif %}</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Capacidad Real Equipos</div>
+    </button>
+    <button type="button" onclick="abrirDashKpi('capacidad')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-[11px] text-slate-500">Capacidad Real Equipos</span>
+        <span class="kpi-hint text-[10px] font-bold text-sky-600">Detalle ↗</span>
+      </div>
       <div class="text-xl font-extrabold text-sky-700 tabular-nums mt-1">{{ costo_hielo.capacidad.real_kg_dia|int }} kg/d</div>
       <div class="text-[11px] text-slate-400 mt-0.5">~{{ costo_hielo.capacidad.bolsas_15kg_dia|int }} bol/d · Uso: {{ costo_hielo.capacidad.uso_capacidad_pct }}%</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Costo Est. Bolsa (1.5 / 3 kg)</div>
+    </button>
+    <button type="button" onclick="abrirDashKpi('costo')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-[11px] text-slate-500">Costo Est. Bolsa (1.5 / 3 kg)</span>
+        <span class="kpi-hint text-[10px] font-bold text-sky-600">Detalle ↗</span>
+      </div>
       <div class="text-base font-extrabold text-slate-900 tabular-nums mt-1">
         S/ {{ '%.2f'|format(costo_hielo.bolsa_15kg.costo_tecnico) }} / S/ {{ '%.2f'|format(costo_hielo.bolsa_3kg.costo_tecnico) }}
       </div>
       <div class="text-[11px] text-emerald-700 mt-0.5">Mg min: {{ costo_hielo.bolsa_15kg.margen_minorista.pct }}% · may: {{ costo_hielo.bolsa_15kg.margen_mayorista.pct }}%</div>
-    </div>
+    </button>
   </div>
+  <p class="text-[10px] text-slate-400 text-right">💡 Haz clic en cualquier KPI para ver el desglose completo y accesos directos.</p>
   {% if res_hielo.alertas_stock_programado %}
   <div class="space-y-1.5">
     {% for al_s in res_hielo.alertas_stock_programado %}
     <div class="rounded-xl border {{ 'border-red-300 bg-red-50 text-red-900' if al_s.nivel == 'rojo' else 'border-amber-300 bg-amber-50 text-amber-900' }} px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
       <span><strong>{{ '🚨 Déficit de Hielo:' if al_s.nivel == 'rojo' else '⚠️ Stock Ajustado:' }}</strong> {{ al_s.mensaje }}</span>
-      <a href="/hielo#kardex" class="btn btn-xs {{ 'btn-error text-white' if al_s.nivel == 'rojo' else 'btn-warning text-amber-950' }}">Ver Cámara →</a>
+      <a href="/hielo#kardex" class="btn btn-xs {{ 'btn-error text-white' if al_s.nivel == 'rojo' else 'btn-warning text-amber-950' }}">Ver Congeladora →</a>
     </div>
     {% endfor %}
   </div>
@@ -98,33 +117,37 @@
   {% endif %}
 </section>
 
-<!-- Barra de filtros Clean UI -->
-<form method="get" action="/" class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-end justify-between gap-3">
-  <div class="flex flex-wrap items-end gap-3">
-    <div>
-      <label class="block text-[11px] font-semibold text-slate-500 mb-1">Periodo Mensual</label>
-      <select name="periodo" class="select select-bordered select-sm bg-white">
-        <option value="ALL" {{ 'selected' if sel_periodo == 'ALL' }}>Acumulado Global</option>
-        {% for p in periodos %}
-        <option value="{{ p }}" {{ 'selected' if sel_periodo == p }}>{{ p[:4] }}-{{ p[4:] }}</option>
-        {% endfor %}
-      </select>
+<!-- Barra de filtros Clean UI (Desplegable para mantener inicio limpio) -->
+{% set filtro_activo_dash = (request.query_params.get('periodo') or request.query_params.get('d1') or request.query_params.get('d2')) %}
+<details {{ 'open' if filtro_activo_dash else '' }} class="erp-collapsible bg-white border border-slate-200 rounded-2xl px-4 py-2.5 shadow-2xs">
+  <summary class="flex flex-wrap items-center justify-between gap-2 text-xs">
+    <span class="font-semibold text-slate-700">📅 Rango activo: <strong class="text-sky-700">{{ kpis.d1 }}</strong> al <strong class="text-sky-700">{{ kpis.d2 }}</strong> <span class="text-slate-400">({{ kpis.dias_habiles }} días oper.)</span></span>
+    <span class="text-[11px] font-semibold text-sky-700 flex items-center gap-1">Filtrar periodo / fechas <span class="erp-chevron">▾</span></span>
+  </summary>
+  <form method="get" action="/" class="pt-3 mt-2 border-t border-slate-100 flex flex-wrap items-end justify-between gap-3">
+    <div class="flex flex-wrap items-end gap-3">
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-500 mb-1">Periodo Mensual</label>
+        <select name="periodo" class="select select-bordered select-sm bg-white">
+          <option value="ALL" {{ 'selected' if sel_periodo == 'ALL' }}>Acumulado Global</option>
+          {% for p in periodos %}
+          <option value="{{ p }}" {{ 'selected' if sel_periodo == p }}>{{ p[:4] }}-{{ p[4:] }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-500 mb-1">Desde</label>
+        <input type="date" name="d1" value="{{ d1 }}" class="input input-bordered input-sm bg-white" />
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-500 mb-1">Hasta</label>
+        <input type="date" name="d2" value="{{ d2 }}" class="input input-bordered input-sm bg-white" />
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm text-white">Aplicar Filtro</button>
+      <a href="/" class="btn btn-ghost btn-sm border border-slate-200">Mes Actual</a>
     </div>
-    <div>
-      <label class="block text-[11px] font-semibold text-slate-500 mb-1">Desde</label>
-      <input type="date" name="d1" value="{{ d1 }}" class="input input-bordered input-sm bg-white" />
-    </div>
-    <div>
-      <label class="block text-[11px] font-semibold text-slate-500 mb-1">Hasta</label>
-      <input type="date" name="d2" value="{{ d2 }}" class="input input-bordered input-sm bg-white" />
-    </div>
-    <button type="submit" class="btn btn-primary btn-sm text-white">Aplicar Filtro</button>
-    <a href="/" class="btn btn-ghost btn-sm border border-slate-200">Mes Actual</a>
-  </div>
-  <div class="text-xs text-slate-500">
-    Rango activo: <strong class="text-sky-700">{{ kpis.d1 }}</strong> al <strong class="text-sky-700">{{ kpis.d2 }}</strong> ({{ kpis.dias_habiles }} días oper.)
-  </div>
-</form>
+  </form>
+</details>
 
 <!-- Widgets rápidos DaisyUI + Accesos SUNAT/Radar -->
 <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
@@ -409,5 +432,115 @@ new Chart(document.getElementById('chartPhCloro'), {
   },
   options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
 });
+</script>
+
+<!-- Modal Detalle KPI Dashboard -->
+<dialog id="modal-dash-kpi" class="modal">
+  <div class="modal-box bg-white max-w-md space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <h3 id="dk-title" class="text-sm font-bold text-slate-900">Detalle de Indicador</h3>
+      <button type="button" onclick="closeModal('modal-dash-kpi')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <div id="dk-body" class="space-y-2 text-xs"></div>
+    <div class="modal-action pt-1">
+      <a id="dk-cta" href="/hielo" class="btn btn-primary btn-sm text-white">Ir al módulo →</a>
+      <button type="button" onclick="closeModal('modal-dash-kpi')" class="btn btn-ghost btn-sm">Cerrar</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+const DASH_KPI_DATA = {
+  hoy15: {
+    title: '❄️ Ventas Entregadas Hoy — Hielo 1.5 kg',
+    cta: '/hielo#operacion',
+    ctaLabel: 'Abrir Ventas de Hielo →',
+    rows: [
+      ['Bolsas entregadas hoy', '{{ res_hielo.hoy_kpi.ICE15KG.bolsas_hoy }} bol.'],
+      ['Bolsas bonificación hoy', '+{{ res_hielo.hoy_kpi.ICE15KG.bono_hoy }} bol.'],
+      ['Pedidos entregados hoy', '{{ res_hielo.hoy_kpi.ICE15KG.pedidos_hoy }}'],
+      ['Promedio por venta', '{{ "%.1f"|format(res_hielo.hoy_kpi.ICE15KG.promedio_bolsas_venta_hoy) }} bol. / S/ {{ "%.2f"|format(res_hielo.hoy_kpi.ICE15KG.promedio_soles_venta_hoy) }}'],
+      ['Monto vendido (entregado)', 'S/ {{ "%.2f"|format(res_hielo.hoy_kpi.ICE15KG.monto_hoy) }}'],
+      ['Pendientes de entrega hoy', '{{ res_hielo.hoy_kpi.ICE15KG.pendientes_entrega_hoy or 0 }} bol.'],
+    ],
+  },
+  hoy30: {
+    title: '🧊 Ventas Entregadas Hoy — Hielo 3 kg',
+    cta: '/hielo#operacion',
+    ctaLabel: 'Abrir Ventas de Hielo →',
+    rows: [
+      ['Bolsas entregadas hoy', '{{ res_hielo.hoy_kpi.ICE3KG.bolsas_hoy }} bol.'],
+      ['Bolsas bonificación hoy', '+{{ res_hielo.hoy_kpi.ICE3KG.bono_hoy }} bol.'],
+      ['Pedidos entregados hoy', '{{ res_hielo.hoy_kpi.ICE3KG.pedidos_hoy }}'],
+      ['Promedio por venta', '{{ "%.1f"|format(res_hielo.hoy_kpi.ICE3KG.promedio_bolsas_venta_hoy) }} bol. / S/ {{ "%.2f"|format(res_hielo.hoy_kpi.ICE3KG.promedio_soles_venta_hoy) }}'],
+      ['Monto vendido (entregado)', 'S/ {{ "%.2f"|format(res_hielo.hoy_kpi.ICE3KG.monto_hoy) }}'],
+      ['Pendientes de entrega hoy', '{{ res_hielo.hoy_kpi.ICE3KG.pendientes_entrega_hoy or 0 }} bol.'],
+    ],
+  },
+  flujo: {
+    title: '💵 Flujo de Caja Hielo ({{ mes_ref_hielo }})',
+    cta: '/hielo#operacion',
+    ctaLabel: 'Ver Historial y Gastos →',
+    rows: [
+      ['Ventas entregadas', 'S/ {{ "%.2f"|format(res_hielo.ventas_total) }}'],
+      ['Adelantos (programados)', 'S/ {{ "%.2f"|format(res_hielo.adelantos_programados_periodo or 0) }}'],
+      ['Total cobrado en caja', 'S/ {{ "%.2f"|format(res_hielo.cobrado_total) }}'],
+      ['Gastos del mes', '- S/ {{ "%.2f"|format(res_hielo.gastos_total) }}'],
+      ['Flujo neto del mes', 'S/ {{ "%.2f"|format(res_hielo.flujo_neto) }} ({{ res_hielo.margen_caja_pct }}%)'],
+      ['Por cobrar (entregadas)', 'S/ {{ "%.2f"|format(res_hielo.por_cobrar) }}'],
+      ['Caja acumulada histórica', 'S/ {{ "%.2f"|format(res_hielo.saldo_acumulado_caja) }}'],
+    ],
+  },
+  stock: {
+    title: '🧊 Stock Congeladora 339L',
+    cta: '/hielo#kardex',
+    ctaLabel: 'Abrir Kardex y Congeladora →',
+    rows: [
+      ['Equipo actual', 'Congeladora 339L · 442 kWh/año (1.21 kWh/d)'],
+      ['1.5 kg físico / reserv. / libre', '{{ res_hielo.stock.ICE15KG.stock_actual }} / {{ res_hielo.stock.ICE15KG.stock_reservado or 0 }} / {{ res_hielo.stock.ICE15KG.stock_disponible }} bol.'],
+      ['3 kg físico / reserv. / libre', '{{ res_hielo.stock.ICE3KG.stock_actual }} / {{ res_hielo.stock.ICE3KG.stock_reservado or 0 }} / {{ res_hielo.stock.ICE3KG.stock_disponible }} bol.'],
+      ['Total físico en congeladora', '{{ stock_ubicaciones.get("CONGELADORA", {}).get("total_bolsas", 0) }} bol. (~{{ stock_ubicaciones.get("CONGELADORA", {}).get("kg_total", 0) }} kg)'],
+      ['Cámara de Frío', 'Planificada (aún sin invertir)'],
+    ],
+  },
+  capacidad: {
+    title: '⚙️ Capacidad Real de Equipos',
+    cta: '/hielo#equipos',
+    ctaLabel: 'Ver Máquinas y Costos →',
+    rows: [
+      ['Equipos operativos', '{{ costo_hielo.capacidad.equipos_operativos }} (máquinas hielo: {{ costo_hielo.capacidad.maquinas_hielo }})'],
+      ['Nominal → Real diario', '{{ costo_hielo.capacidad.nominal_kg_dia }} → {{ costo_hielo.capacidad.real_kg_dia }} kg/día'],
+      ['Equivalente bolsas 1.5 kg/d', '~{{ costo_hielo.capacidad.bolsas_15kg_dia }} bol./día'],
+      ['Consumo eléctrico diario', '{{ costo_hielo.capacidad.kwh_dia }} kWh/día (incl. Congeladora 339L)'],
+      ['Producido en el mes', '{{ costo_hielo.capacidad.kg_producidos_periodo }} kg ({{ costo_hielo.capacidad.uso_capacidad_pct }}% uso)'],
+    ],
+  },
+  costo: {
+    title: '💰 Costo Técnico por Bolsa',
+    cta: '/hielo#equipos',
+    ctaLabel: 'Ajustar Parámetros →',
+    rows: [
+      ['1.5 kg — Energía / Agua / Empaque', 'S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.energia) }} / S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.agua) }} / S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.empaque) }}'],
+      ['1.5 kg — M.O. / Depreciación', 'S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.mano_obra) }} / S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.depreciacion) }}'],
+      ['1.5 kg — Costo Total Est.', 'S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.costo_tecnico) }} (obs.: S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.costo_observado) }})'],
+      ['1.5 kg — Mg. Minorista / Mayorista', '{{ costo_hielo.bolsa_15kg.margen_minorista.pct }}% / {{ costo_hielo.bolsa_15kg.margen_mayorista.pct }}%'],
+      ['3 kg — Costo Total Est.', 'S/ {{ "%.2f"|format(costo_hielo.bolsa_3kg.costo_tecnico) }} (obs.: S/ {{ "%.2f"|format(costo_hielo.bolsa_3kg.costo_observado) }})'],
+      ['3 kg — Mg. Minorista / Mayorista', '{{ costo_hielo.bolsa_3kg.margen_minorista.pct }}% / {{ costo_hielo.bolsa_3kg.margen_mayorista.pct }}%'],
+    ],
+  },
+};
+function abrirDashKpi(key) {
+  const d = DASH_KPI_DATA[key];
+  if (!d) return;
+  document.getElementById('dk-title').textContent = d.title;
+  const body = document.getElementById('dk-body');
+  body.innerHTML = d.rows.map(([k, v]) =>
+    `<div class="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 last:border-0"><span class="text-slate-500">${escapeHtml(k)}</span><strong class="text-slate-900 tabular-nums text-right">${escapeHtml(v)}</strong></div>`
+  ).join('');
+  const cta = document.getElementById('dk-cta');
+  cta.href = d.cta;
+  cta.textContent = d.ctaLabel;
+  openModal('modal-dash-kpi');
+}
 </script>
 {% endblock %}

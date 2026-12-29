@@ -93,6 +93,85 @@ details.erp-collapsible[open] > summary .erp-chevron {
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
+/* KPIs clickables con vista previa de detalle */
+.kpi-card-clickable {
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  text-align: left;
+}
+.kpi-card-clickable:hover {
+  transform: translateY(-1px);
+  border-color: #38bdf8 !important;
+  box-shadow: 0 6px 16px -6px rgba(2, 132, 199, 0.22), 0 2px 4px rgba(15, 23, 42, 0.04);
+}
+.kpi-card-clickable:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+}
+.kpi-card-clickable .kpi-hint {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.kpi-card-clickable:hover .kpi-hint {
+  opacity: 1;
+}
+
+/* Estilos visuales seleccionables (SaaS Skins: sky | slate | emerald) */
+body[data-erp-skin="slate"] {
+  --brand-navy: #0f172a;
+  --brand-sky: #334155;
+  --brand-surface: #f8fafc;
+  background-color: #f8fafc;
+}
+body[data-erp-skin="slate"] #sidebar {
+  background-color: #0f172a !important;
+}
+body[data-erp-skin="slate"] .btn-primary {
+  background-color: #1e293b !important;
+  border-color: #1e293b !important;
+}
+body[data-erp-skin="slate"] .btn-primary:hover {
+  background-color: #334155 !important;
+  border-color: #334155 !important;
+}
+body[data-erp-skin="slate"] .erp-tab-btn.active {
+  color: #0f172a;
+}
+body[data-erp-skin="slate"] .kpi-card-clickable:hover {
+  border-color: #64748b !important;
+  box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.16);
+}
+
+body[data-erp-skin="emerald"] {
+  --brand-navy: #06201d;
+  --brand-sky: #0f766e;
+  --brand-surface: #f3f8f7;
+  background-color: #f3f8f7;
+}
+body[data-erp-skin="emerald"] #sidebar {
+  background-color: #06201d !important;
+}
+body[data-erp-skin="emerald"] .btn-primary {
+  background-color: #0f766e !important;
+  border-color: #0f766e !important;
+}
+body[data-erp-skin="emerald"] .btn-primary:hover {
+  background-color: #115e59 !important;
+  border-color: #115e59 !important;
+}
+body[data-erp-skin="emerald"] .erp-tab-btn.active {
+  color: #115e59;
+}
+body[data-erp-skin="emerald"] .kpi-card-clickable:hover {
+  border-color: #14b8a6 !important;
+  box-shadow: 0 6px 16px -6px rgba(13, 148, 136, 0.22);
+}
+
+.erp-skin-swatch.is-active {
+  box-shadow: 0 0 0 2px #0284c7;
+  font-weight: 800;
+}
+
 /* Tablas corporativas pulidas */
 table.table thead th {
   font-size: 11px;

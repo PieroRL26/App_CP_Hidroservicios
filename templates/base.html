@@ -155,25 +155,30 @@
           <span>🔍 Ir a...</span>
           <kbd class="kbd kbd-xs bg-slate-100 text-[9px] text-slate-500 border-slate-200">Ctrl+K</kbd>
         </button>
-        {% if can('productos') and web_sync %}
-          {% if web_sync.pendiente %}
-          <a href="/productos#sync-web" class="hidden xl:inline-flex items-center gap-1.5 pill pill-amber hover:opacity-90" title="{{ web_sync.motivo or 'Hay cambios pendientes por publicar a la web' }}">
-            <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
-            Sync Web pendiente
-          </a>
-          {% else %}
-          <a href="/productos#sync-web" class="hidden xl:inline-flex items-center gap-1 pill pill-green hover:opacity-90" title="Catálogo web al día ({{ web_sync.publicados_web }} publicados)">
-            🌐 Web al día
-          </a>
-          {% endif %}
-        {% endif %}
-        {% if can('tributario') %}
-        <a href="/tributario" class="hidden md:inline-flex btn btn-outline btn-xs border-sky-300 text-sky-700 hover:bg-sky-50 hover:border-sky-400">
-          🏛️ TXT SUNAT
-        </a>
-        <a href="/export/excel" class="hidden sm:inline-flex btn btn-success btn-xs text-white">
-          📥 Excel RMT
-        </a>
+        {% if can('tributario') or can('productos') %}
+        <div class="dropdown dropdown-end">
+          <label tabindex="0" class="btn btn-ghost btn-xs border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 gap-1.5" title="Exportaciones y sincronización web">
+            {% if can('productos') and web_sync and web_sync.pendiente %}
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" title="Sync Web pendiente"></span>
+            {% endif %}
+            <span class="hidden sm:inline">⚡ Exportar / Web</span>
+            <span class="sm:hidden">⚡</span>
+          </label>
+          <ul tabindex="0" class="dropdown-content menu p-1.5 shadow-xl bg-white border border-slate-200 rounded-xl w-52 text-xs z-50 mt-1">
+            {% if can('productos') and web_sync %}
+            <li>
+              <a href="/productos#sync-web" class="flex items-center justify-between">
+                <span>🌐 Sync Web</span>
+                <span class="pill {{ 'pill-amber' if web_sync.pendiente else 'pill-green' }} py-0 text-[9px]">{{ 'Pend.' if web_sync.pendiente else 'Al día' }}</span>
+              </a>
+            </li>
+            {% endif %}
+            {% if can('tributario') %}
+            <li><a href="/tributario">🏛️ TXT SUNAT (PLE)</a></li>
+            <li><a href="/export/excel">📥 Excel RMT (.xlsx)</a></li>
+            {% endif %}
+          </ul>
+        </div>
         {% endif %}
 
         <button id="alerts-btn" onclick="toggleAlerts()" class="btn btn-ghost btn-xs border border-slate-200 bg-white hover:bg-slate-50 gap-1.5 relative">
@@ -193,8 +198,18 @@
             <span class="font-semibold text-slate-700">{{ user.usuario }}</span>
             <span class="pill pill-sky">{{ user.rol }}</span>
           </label>
-          <ul tabindex="0" class="dropdown-content menu p-2 shadow-xl bg-white border border-slate-200 rounded-xl w-48 text-xs z-50 mt-1">
+          <ul tabindex="0" class="dropdown-content menu p-2 shadow-xl bg-white border border-slate-200 rounded-xl w-56 text-xs z-50 mt-1 space-y-1">
             <li class="menu-title text-[10px]">{{ user.nombre }}</li>
+            <li class="px-2 py-1">
+              <div class="flex flex-col items-start gap-1.5 hover:bg-transparent p-1 cursor-default">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Estilo visual</span>
+                <div class="flex items-center gap-1.5 w-full">
+                  <button type="button" data-skin="sky" onclick="setErpSkin('sky')" class="erp-skin-swatch flex-1 px-2 py-1 rounded-md text-[10px] border border-sky-200 bg-sky-50 text-sky-900">Azul</button>
+                  <button type="button" data-skin="slate" onclick="setErpSkin('slate')" class="erp-skin-swatch flex-1 px-2 py-1 rounded-md text-[10px] border border-slate-300 bg-slate-100 text-slate-800">Minimal</button>
+                  <button type="button" data-skin="emerald" onclick="setErpSkin('emerald')" class="erp-skin-swatch flex-1 px-2 py-1 rounded-md text-[10px] border border-teal-200 bg-teal-50 text-teal-900">Esmeralda</button>
+                </div>
+              </div>
+            </li>
             <li><a href="/login">🔄 Cambiar usuario / Rol</a></li>
             {% if not user.get('local_bypass') %}
             <li>
@@ -289,7 +304,7 @@
     window.ERP_CMD_ITEMS = [
       {% if can('dashboard') %}{ icon: "📊", label: "Dashboard Ejecutivo", hint: "Inicio", url: "/" },{% endif %}
       {% if can('hielo') %}{ icon: "🧊", label: "Hielo · Ventas y Gastos", hint: "Principal", url: "/hielo#operacion" },{% endif %}
-      {% if can('hielo') %}{ icon: "📦", label: "Hielo · Kardex y Cámara de Frío", hint: "Stock", url: "/hielo#kardex" },{% endif %}
+      {% if can('hielo') %}{ icon: "📦", label: "Hielo · Kardex y Congeladora 339L", hint: "Stock", url: "/hielo#kardex" },{% endif %}
       {% if can('hielo') %}{ icon: "⚙️", label: "Hielo · Máquinas y Costo por Bolsa", hint: "Equipos", url: "/hielo#equipos" },{% endif %}
       {% if can('hielo') %}{ icon: "📈", label: "Simulador de Inversión 300/600 kg", hint: "ROI / IGV", url: "/hielo#simulador" },{% endif %}
       {% if can('productos') %}{ icon: "🏷️", label: "Productos, SKU, Fotos y Sync Web", hint: "Catálogo", url: "/productos" },{% endif %}

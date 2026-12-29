@@ -8,7 +8,15 @@
   </div>
 </nav>
 
+<nav class="erp-tabs no-print" role="tablist" aria-label="Secciones de Configuración">
+  <button type="button" role="tab" data-cfg-tab="lineas" onclick="activarTabCfg('lineas')" class="erp-tab-btn active">🧭 Operación y Líneas</button>
+  <button type="button" role="tab" data-cfg-tab="empresa" onclick="activarTabCfg('empresa')" class="erp-tab-btn">🏢 Empresa, RUC y Web</button>
+  <button type="button" role="tab" data-cfg-tab="usuarios" onclick="activarTabCfg('usuarios')" class="erp-tab-btn">👥 Usuarios y Roles ({{ usuarios|length }})</button>
+  <button type="button" role="tab" data-cfg-tab="auditoria" onclick="activarTabCfg('auditoria')" class="erp-tab-btn">🛡️ Auditoría ({{ logs|length }})</button>
+</nav>
+
 <!-- 0. MODO DE OPERACIÓN Y LÍNEAS DE NEGOCIO (FASE 1 v4.0) -->
+<div data-cfg-panel="lineas" class="space-y-4">
 <section id="lineas" class="bg-gradient-to-r from-slate-900 via-[#0F2942] to-cyan-900 text-white rounded-2xl p-5 shadow-md space-y-4">
   <div class="flex flex-wrap items-start justify-between gap-3">
     <div class="space-y-1 max-w-3xl">
@@ -81,8 +89,10 @@
     </div>
   </form>
 </section>
+</div>
 
 <!-- 1. PANEL DE CONFIGURACIÓN DE EMPRESA Y FECHAS -->
+<div data-cfg-panel="empresa" class="hidden space-y-4">
 <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
@@ -147,8 +157,10 @@
     </div>
   </form>
 </section>
+</div>
 
-<!-- 2. USUARIOS Y ROLES (COLAPSABLE) -->
+<!-- 2. USUARIOS Y ROLES -->
+<div data-cfg-panel="usuarios" class="hidden space-y-4">
 <details open class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
   <summary class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="text-sm font-bold text-slate-900">2. Usuarios y Roles ({{ usuarios|length }})</h3>
@@ -181,6 +193,7 @@
     </tbody>
   </table>
 </details>
+</div>
 
 <!-- Modal Crear Usuario -->
 <dialog id="modal-crear-usuario" class="modal">
@@ -225,8 +238,9 @@
   </div>
 </dialog>
 
-<!-- 3. LOG DE AUDITORÍA (COLAPSABLE POR DEFECTO) -->
-<details class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
+<!-- 3. LOG DE AUDITORÍA -->
+<div data-cfg-panel="auditoria" class="hidden space-y-4">
+<details open class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
   <summary class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="text-sm font-bold text-slate-900">3. Log de Auditoría ({{ logs|length }} eventos recientes)</h3>
     <span class="btn btn-xs btn-ghost border border-slate-200">Mostrar / Ocultar <span class="erp-chevron">▾</span></span>
@@ -273,10 +287,37 @@
     </tbody>
   </table>
 </details>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
+function activarTabCfg(tab) {
+  const validas = ['lineas', 'empresa', 'usuarios', 'auditoria'];
+  const t = validas.includes(tab) ? tab : 'lineas';
+  document.querySelectorAll('[data-cfg-tab]').forEach((btn) => {
+    const active = btn.dataset.cfgTab === t;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('[data-cfg-panel]').forEach((panel) => {
+    panel.classList.toggle('hidden', panel.dataset.cfgPanel !== t);
+  });
+  try { localStorage.setItem('acqua_cfg_tab', t); } catch (_e) {}
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const h = (window.location.hash || '').replace('#', '');
+  const hayFiltroAud = {{ 'true' if modulo_filtro != 'TODOS' else 'false' }};
+  if (hayFiltroAud) {
+    activarTabCfg('auditoria');
+  } else if (['lineas', 'empresa', 'usuarios', 'auditoria'].includes(h)) {
+    activarTabCfg(h);
+  } else {
+    let saved = 'lineas';
+    try { saved = localStorage.getItem('acqua_cfg_tab') || 'lineas'; } catch (_e) {}
+    activarTabCfg(saved);
+  }
+});
 function abrirCambiarClave(uid, usuario) {
   document.getElementById('pw-form').action = `/configuracion/usuario/${uid}/password`;
   document.getElementById('pw-user-lbl').textContent = usuario;
