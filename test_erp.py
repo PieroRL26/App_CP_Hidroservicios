@@ -2141,7 +2141,7 @@ def test_modulo_hielo_independiente_y_login_version(seeded_env):
         # 5) Verificar vista /hielo y cálculo de flujo de caja independiente
         r_page = client.get(f"/hielo?periodo={periodo_str}")
         assert r_page.status_code == 200
-        assert "Operación Hielo, Máquinas, Cámara de Frío y Caja" in r_page.text
+        assert "Operación Hielo, Congeladora 339L y Caja" in r_page.text
         assert "Bodega Polar" in r_page.text
         assert "Compra bolsas fábrica" in r_page.text
 
@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "4.7.0"
+    assert APP_VERSION == "4.8.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.7.0"
+    assert APP_VERSION == "4.8.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "4.7.0"
+    assert APP_VERSION == "4.8.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.7.0"
+    assert APP_VERSION == "4.8.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.7.0"
+    assert APP_VERSION == "4.8.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "4.7.0"
+    assert APP_VERSION == "4.8.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.7.0"
+    assert APP_VERSION == "4.8.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "4.7.0"
+    assert APP_VERSION == "4.8.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.7.0"
+    assert APP_VERSION == "4.8.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.7.0"
+    assert APP_VERSION == "4.8.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4011,6 +4011,218 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     pruned_local = backup_cloud.limpiar_backups_locales_antiguos(tmp_bdir, keep=30, max_dias=30)
     assert pruned_local == 2
     assert len(list(tmp_bdir.glob("backup_*.db"))) == 3
+
+
+def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
+    """ERP v4.8.0:
+    1. Congeladora 339L (OPERATIVA, 442 kWh/año ≈ 0.0505 kW × 24h) + Cámara de Frío (PLANIFICADA),
+       migración única de 'CAMARA_FRIO' -> 'CONGELADORA' y exclusión de PROGRAMADO en costo_bolsa.
+    2. Pedidos PROGRAMADOS nunca descuentan stock físico hasta Entregar; reconciliar_kardex_hielo
+       purga salidas indebidas previas y /marcar-programado restaura stock al instante.
+    3. Clientes multi-sede (cliente_sedes) con botón directo Google Maps seguro (sin javascript:),
+       selección de sede en /hielo/ventas y renderizado en /clientes, /clientes/{id}, /hielo y ticket.
+    """
+    import app as erp_app
+    import database
+    from hielo_ops import calcular_costo_real_bolsa, listar_maquinas_hielo, stock_hielo_por_ubicacion
+    from models import APP_VERSION
+    from services import stock_hielo_actual
+
+    assert APP_VERSION == "4.8.0"
+    hoy = date.today().isoformat()
+    per = hoy[:7]
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+
+            # 1) Verificar Congeladora 339L y Cámara de Frío (Planificada)
+            maqs = listar_maquinas_hielo(conn)
+            cong = [m for m in maqs if m["tipo"] == "CONGELADORA"]
+            cam = [m for m in maqs if m["tipo"] == "CAMARA_FRIO"]
+            assert len(cong) == 1
+            assert cong[0]["estado"] == "OPERATIVA"
+            assert cong[0]["potencia_kw"] == pytest.approx(0.0505, abs=0.001)
+            assert cong[0]["horas_dia"] == pytest.approx(24.0)
+            assert "339" in cong[0]["nombre"] and "442" in (cong[0]["notas"] or "")
+            assert len(cam) == 1
+            assert cam[0]["estado"] == "PLANIFICADA"
+            assert "Planificada" in cam[0]["nombre"]
+
+        # 2) Stock inicial en CONGELADORA y verificación de pedidos PROGRAMADOS
+        r_stk = client.post("/hielo/stock", data={
+            "fecha": hoy, "producto": "ICE15KG", "tipo": "PRODUCCION",
+            "cantidad": "40", "ubicacion": "CONGELADORA", "periodo": per,
+        }, follow_redirects=False)
+        assert r_stk.status_code == 303
+
+        # Crear pedido PROGRAMADO (15 bolsas) -> NO debe descontar stock físico
+        r_prog = client.post("/hielo/ventas", data={
+            "fecha": hoy, "producto": "ICE15KG", "cantidad": "15",
+            "precio_unit": "3.00", "delivery_cobrado": "0",
+            "modo_cliente": "varios", "cliente_nombre": "Clientes varios",
+            "distrito": "Ancón", "medio_pago": "YAPE_PLIN", "pagado": "20.00",
+            "estado_entrega": "PROGRAMADO", "fecha_entrega_programada": hoy,
+            "hora_entrega_programada": "16:00", "periodo": per,
+        }, follow_redirects=False)
+        assert r_prog.status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            hv_prog = conn.execute(
+                "SELECT id FROM hielo_ventas WHERE estado_entrega='PROGRAMADO' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            assert hv_prog is not None
+            prog_id = int(hv_prog["id"])
+
+            st = stock_hielo_actual(conn)["ICE15KG"]
+            assert st["stock_actual"] == 40
+            assert st["stock_reservado"] == 15
+            assert st["stock_disponible"] == 25
+            assert conn.execute(
+                "SELECT COUNT(*) FROM hielo_stock_mov WHERE venta_id=? AND tipo='VENTA'",
+                (prog_id,),
+            ).fetchone()[0] == 0
+
+            # costo_bolsa NO debe contar las 15 bolsas programadas como vendidas aún
+            cb = calcular_costo_real_bolsa(conn, per)
+            assert cb["eq_vendidas_periodo"] == 0
+
+            # Simular bug legado: una salida tipo='VENTA' pegada a un pedido PROGRAMADO
+            conn.execute(
+                "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, ubicacion, notas) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (hoy, "ICE15KG", "VENTA", 15, prog_id, "CONGELADORA", "Salida indebida legada"),
+            )
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_actual"] == 25
+
+        # Ejecutar reconciliación vía endpoint POST /hielo/stock/reconciliar
+        r_rec = client.post("/hielo/stock/reconciliar", data={"periodo": per}, follow_redirects=False)
+        assert r_rec.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            st_after = stock_hielo_actual(conn)["ICE15KG"]
+            assert st_after["stock_actual"] == 40
+            assert st_after["stock_reservado"] == 15
+            assert st_after["stock_disponible"] == 25
+
+        # Re-ejecutar init_db() NO debe volver a crear salida para el pedido PROGRAMADO
+        database.init_db(seeded_env)
+        with database.db_session(seeded_env) as conn:
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_actual"] == 40
+
+        # Crear venta ENTREGADA (10 bol.) -> baja a 30, luego revertir a PROGRAMADO -> vuelve a 40
+        r_ent = client.post("/hielo/ventas", data={
+            "fecha": hoy, "producto": "ICE15KG", "cantidad": "10",
+            "precio_unit": "3.00", "delivery_cobrado": "0",
+            "modo_cliente": "varios", "cliente_nombre": "Clientes varios",
+            "distrito": "Ancón", "medio_pago": "EFECTIVO",
+            "estado_entrega": "ENTREGADO", "periodo": per,
+        }, follow_redirects=False)
+        assert r_ent.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            vid_ent = int(conn.execute(
+                "SELECT id FROM hielo_ventas WHERE estado_entrega='ENTREGADO' ORDER BY id DESC LIMIT 1"
+            ).fetchone()["id"])
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_actual"] == 30
+
+        r_rev = client.post(f"/hielo/ventas/{vid_ent}/marcar-programado", data={"periodo": per}, follow_redirects=False)
+        assert r_rev.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            st_rev = stock_hielo_actual(conn)["ICE15KG"]
+            assert st_rev["stock_actual"] == 40
+            assert st_rev["stock_reservado"] == 25
+            assert st_rev["stock_disponible"] == 15
+
+        # Ahora SÍ entregar el primer pedido (15 bol.) -> baja a 25 en CONGELADORA
+        r_deliv = client.post(f"/hielo/ventas/{prog_id}/entregar", data={
+            "fecha_entrega": hoy, "monto_cobrar": "25.00", "medio_pago": "YAPE_PLIN", "periodo": per,
+        }, follow_redirects=False)
+        assert r_deliv.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            st_f = stock_hielo_actual(conn)["ICE15KG"]
+            assert st_f["stock_actual"] == 25
+            assert st_f["stock_reservado"] == 10
+            assert stock_hielo_por_ubicacion(conn)["CONGELADORA"]["ICE15KG"] == 25
+
+        # 3) Clientes multi-sede y botón directo Google Maps
+        r_cli = client.post("/clientes/guardar", data={
+            "nombre": "Licorería Sol", "doc_tipo": "6", "doc_num": "20555666777",
+            "telefono": "981222333", "zona": "Ancón", "direccion": "Av. Ferrocarril 100",
+        }, follow_redirects=False)
+        assert r_cli.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            cid = int(conn.execute("SELECT id FROM clientes WHERE nombre='Licorería Sol'").fetchone()["id"])
+
+        # Sede 1 con link HTTPS válido
+        assert client.post(f"/clientes/{cid}/sedes", data={
+            "nombre_sede": "Sede Ancón Centro", "distrito": "Ancón",
+            "direccion": "Malecón Ferreyros 210", "maps_url": "https://maps.app.goo.gl/ancon1",
+            "telefono": "981222334", "es_principal": "1",
+        }, follow_redirects=False).status_code == 303
+        # Sede 2 sin link explícito + intento de inyección javascript: (debe sanitizarse)
+        assert client.post(f"/clientes/{cid}/sedes", data={
+            "nombre_sede": "Sede Santa Rosa", "distrito": "Santa Rosa",
+            "direccion": "Calle Los Pinos 45", "maps_url": "javascript:alert(1)",
+            "telefono": "981222335", "es_principal": "0",
+        }, follow_redirects=False).status_code == 303
+
+        sedes_json = client.get(f"/api/clientes/{cid}/sedes").json()
+        assert len(sedes_json) == 2
+        s1 = [s for s in sedes_json if s["nombre_sede"] == "Sede Ancón Centro"][0]
+        s2 = [s for s in sedes_json if s["nombre_sede"] == "Sede Santa Rosa"][0]
+        assert s1["maps_link"] == "https://maps.app.goo.gl/ancon1"
+        assert "javascript:" not in (s2["maps_url"] or "").lower()
+        assert s2["maps_link"].startswith("https://www.google.com/maps/search/?api=1&query=")
+
+        # Registrar venta de hielo seleccionando Sede Ancón Centro
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy, "producto": "ICE15KG", "cantidad": "5",
+            "precio_unit": "3.50", "delivery_cobrado": "0",
+            "modo_cliente": "registrado", "cliente_id": str(cid),
+            "sede_id": str(s1["id"]), "sede_nombre": s1["nombre_sede"],
+            "cliente_nombre": "Licorería Sol", "distrito": "Ancón",
+            "medio_pago": "EFECTIVO", "estado_entrega": "PROGRAMADO",
+            "fecha_entrega_programada": hoy, "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            vs = conn.execute(
+                "SELECT id, sede_id, sede_nombre, ubicacion_maps, distrito FROM hielo_ventas WHERE cliente_id=? ORDER BY id DESC LIMIT 1",
+                (cid,),
+            ).fetchone()
+            assert vs["sede_id"] == s1["id"]
+            assert vs["sede_nombre"] == "Sede Ancón Centro"
+            assert vs["ubicacion_maps"] == "https://maps.app.goo.gl/ancon1"
+            vs_id = int(vs["id"])
+
+        # Verificar renderizado en /clientes, /clientes/{id}, /hielo y ticket
+        html_cli_list = client.get("/clientes").text
+        assert "2 sedes" in html_cli_list and "Maps" in html_cli_list
+
+        html_ficha = client.get(f"/clientes/{cid}").text
+        assert "Sede Ancón Centro" in html_ficha and "Sede Santa Rosa" in html_ficha
+        assert "https://maps.app.goo.gl/ancon1" in html_ficha
+        assert 'rel="noopener noreferrer"' in html_ficha
+
+        html_hielo = client.get(f"/hielo?periodo={per}").text
+        assert "Congeladora 339L" in html_hielo
+        assert "Sede Ancón Centro" in html_hielo
+        assert "https://maps.app.goo.gl/ancon1" in html_hielo
+
+        html_ticket = client.get(f"/hielo/ventas/{vs_id}/ticket").text
+        assert "Sede Ancón Centro" in html_ticket
+        assert "https://maps.app.goo.gl/ancon1" in html_ticket
+
+        html_dash = client.get("/").text
+        assert "Stock Congeladora 339L" in html_dash
+
+        # Eliminar sede 2 sin romper la historia de hielo_ventas
+        assert client.post(f"/clientes/{cid}/sedes/{s2['id']}/eliminar", follow_redirects=False).status_code == 303
+        assert len(client.get(f"/api/clientes/{cid}/sedes").json()) == 1
+        assert client.post(f"/clientes/{cid}/sedes/{s1['id']}/eliminar", follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            vs_after = conn.execute("SELECT sede_id, sede_nombre FROM hielo_ventas WHERE id=?", (vs_id,)).fetchone()
+            assert vs_after["sede_id"] is None
+            assert vs_after["sede_nombre"] == "Sede Ancón Centro"
+
 
 
 

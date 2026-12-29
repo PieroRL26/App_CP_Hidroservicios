@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 import prediction_engine
@@ -18,10 +18,13 @@ from services import (
     clientes_listado,
     crear_hoja_ruta,
     eliminar_cliente,
+    eliminar_sede_cliente,
     ficha_cliente,
     guardar_cliente,
+    guardar_sede_cliente,
     hoja_ruta_detalle,
     listar_hojas_ruta,
+    listar_sedes_cliente,
     render_whatsapp_template,
 )
 
@@ -126,6 +129,67 @@ def post_eliminar_cliente(request: Request, cliente_id: int):
         return redir("/clientes", msg=f"Cliente {res} correctamente.")
     except BusinessError as e:
         return redir("/clientes", err=str(e))
+
+
+@router.get("/api/clientes/{cliente_id}/sedes")
+def api_cliente_sedes(request: Request, cliente_id: int):
+    with db_session() as conn:
+        user = require_module(request, conn, "clientes")
+        if not user:
+            raise HTTPException(status_code=403, detail="No autorizado")
+        return JSONResponse(listar_sedes_cliente(conn, cliente_id))
+
+
+@router.post("/clientes/{cliente_id}/sedes")
+def post_guardar_sede_cliente(
+    request: Request,
+    cliente_id: int,
+    sede_id: Optional[str] = Form(None),
+    nombre_sede: str = Form(...),
+    distrito: str = Form("Ancón"),
+    direccion: str = Form(""),
+    maps_url: str = Form(""),
+    telefono: str = Form(""),
+    referencia: str = Form(""),
+    es_principal: str = Form("0"),
+    next_url: str = Form(""),
+):
+    fallback = f"/clientes/{cliente_id}"
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "clientes")
+            sid_int = int(sede_id) if (sede_id and str(sede_id).strip().isdigit()) else None
+            saved_id = guardar_sede_cliente(conn, cliente_id, {
+                "nombre_sede": nombre_sede,
+                "distrito": distrito,
+                "direccion": direccion,
+                "maps_url": maps_url,
+                "telefono": telefono,
+                "referencia": referencia,
+                "es_principal": es_principal,
+            }, sede_id=sid_int)
+            security.log_audit(
+                conn, user, "clientes", "EDITAR" if sid_int else "CREAR", "cliente_sede", saved_id,
+                f"Sede '{nombre_sede}' del cliente #{cliente_id} [{distrito}]",
+            )
+        return redir(safe_next_url(next_url or fallback, fallback), msg="Sede guardada correctamente.")
+    except BusinessError as e:
+        return redir(safe_next_url(next_url or fallback, fallback), err=str(e))
+
+
+@router.post("/clientes/{cliente_id}/sedes/{sede_id}/eliminar")
+def post_eliminar_sede_cliente(request: Request, cliente_id: int, sede_id: int):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "clientes")
+            eliminar_sede_cliente(conn, cliente_id, sede_id)
+            security.log_audit(
+                conn, user, "clientes", "ELIMINAR", "cliente_sede", sede_id,
+                f"Eliminó sede #{sede_id} del cliente #{cliente_id}",
+            )
+        return redir(f"/clientes/{cliente_id}", msg="Sede eliminada correctamente.")
+    except BusinessError as e:
+        return redir(f"/clientes/{cliente_id}", err=str(e))
 
 
 # =============================================================================

@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "4.7.0"
+APP_VERSION = "4.8.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 ENCARGADOS_CALIDAD = (
@@ -54,13 +54,15 @@ SUBCATEGORIAS_QUIMICOS: Tuple[Tuple[str, str], ...] = (
     ("CONTROL_MONITOREO", "Control y Monitoreo"),
 )
 UBICACIONES_HIELO: Tuple[Tuple[str, str], ...] = (
-    ("CAMARA_FRIO", "Cámara de Frío"),
+    ("CONGELADORA", "Congeladora 339L"),
+    ("CAMARA_FRIO", "Cámara de Frío (Planificada)"),
     ("MAQUINA", "Máquina de Hielo"),
     ("MOVILIDAD", "Movilidad Refrigerada"),
     ("PLANTA", "Planta / Local"),
 )
 TIPOS_EQUIPO_HIELO: Tuple[Tuple[str, str], ...] = (
     ("MAQUINA_HIELO", "Máquina de Hielo"),
+    ("CONGELADORA", "Congeladora / Freezer"),
     ("CAMARA_FRIO", "Cámara de Frío"),
     ("MOVILIDAD_FRIO", "Movilidad Refrigerada"),
     ("OTRO", "Otro equipo de frío"),

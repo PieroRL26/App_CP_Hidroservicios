@@ -25,9 +25,10 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote_plus, urlparse
 
 import prediction_engine
-from database import PRODUCTOS_IMG_DIR, PRODUCTOS_SDS_DIR, cfg_float, get_config, rows
+from database import PRODUCTOS_IMG_DIR, PRODUCTOS_SDS_DIR, cfg_float, get_config, reconciliar_kardex_hielo, rows
 from models import (
     BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, ENCARGADOS_CALIDAD,
     ESTADOS_PORTAL_SUNAT, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
@@ -1931,8 +1932,130 @@ def saldo_envases(conn) -> Dict[int, Dict[str, int]]:
     return res
 
 
+def build_google_maps_link(
+    maps_url: str = "",
+    direccion: str = "",
+    distrito: str = "",
+    cliente_nombre: str = "",
+    sede_nombre: str = "",
+) -> str:
+    """Devuelve un enlace seguro https:// a Google Maps para abrir la ubicación del cliente/sede."""
+    raw = (maps_url or "").strip()
+    if raw:
+        parsed = urlparse(raw)
+        if parsed.scheme in ("http", "https") and parsed.netloc:
+            return raw
+    partes: List[str] = []
+    if raw and not raw.lower().startswith(("javascript:", "data:", "vbscript:", "file:")):
+        partes.append(raw)
+    dir_c = (direccion or "").strip()
+    if dir_c:
+        partes.append(dir_c)
+    sede_c = (sede_nombre or "").strip()
+    if sede_c and sede_c.lower() not in ("principal", "sede principal"):
+        partes.append(sede_c)
+    dist_c = (distrito or "").strip()
+    if dist_c and dist_c.lower() not in ("otros", "general", "otros (consultar)"):
+        partes.append(dist_c)
+    cli_c = (cliente_nombre or "").strip()
+    if cli_c and cli_c.lower() not in NOMBRES_CLIENTES_VARIOS and not raw and not dir_c:
+        partes.insert(0, cli_c)
+    if not partes:
+        return ""
+    partes_norm = " ".join(partes).lower()
+    if "peru" not in partes_norm and "perú" not in partes_norm and "lima" not in partes_norm:
+        partes.append("Lima, Perú")
+    return f"https://www.google.com/maps/search/?api=1&query={quote_plus(', '.join(partes))}"
+
+
+def listar_sedes_cliente(conn, cliente_id: int) -> List[Dict[str, Any]]:
+    try:
+        data = rows(conn.execute(
+            "SELECT * FROM cliente_sedes WHERE cliente_id=? AND COALESCE(activo,1)=1 "
+            "ORDER BY COALESCE(es_principal,0) DESC, id ASC",
+            (int(cliente_id),),
+        ))
+    except sqlite3.OperationalError:
+        return []
+    for s in data:
+        s["maps_link"] = build_google_maps_link(
+            s.get("maps_url", ""), s.get("direccion", ""), s.get("distrito", ""), "", s.get("nombre_sede", ""),
+        )
+    return data
+
+
+def listar_todas_sedes_por_cliente(conn) -> Dict[int, List[Dict[str, Any]]]:
+    out: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
+    try:
+        data = rows(conn.execute(
+            "SELECT * FROM cliente_sedes WHERE COALESCE(activo,1)=1 "
+            "ORDER BY cliente_id ASC, COALESCE(es_principal,0) DESC, id ASC"
+        ))
+    except sqlite3.OperationalError:
+        return {}
+    for s in data:
+        s["maps_link"] = build_google_maps_link(
+            s.get("maps_url", ""), s.get("direccion", ""), s.get("distrito", ""), "", s.get("nombre_sede", ""),
+        )
+        out[int(s["cliente_id"])].append(s)
+    return dict(out)
+
+
+def guardar_sede_cliente(
+    conn, cliente_id: int, data: Dict[str, Any], sede_id: Optional[int] = None
+) -> int:
+    cli = conn.execute("SELECT id FROM clientes WHERE id=?", (int(cliente_id),)).fetchone()
+    if not cli:
+        raise BusinessError("Cliente no encontrado.")
+    nombre_sede = (data.get("nombre_sede") or "").strip()[:120]
+    if not nombre_sede:
+        raise BusinessError("El nombre de la sede o local es obligatorio.")
+    distrito = (data.get("distrito") or "Ancón").strip()[:80] or "Ancón"
+    direccion = (data.get("direccion") or "").strip()[:240]
+    maps_url = _sanitizar_maps_hielo(data.get("maps_url") or "")
+    telefono = (data.get("telefono") or "").strip()[:40]
+    referencia = (data.get("referencia") or "").strip()[:240]
+    es_principal = 1 if str(data.get("es_principal") or "").strip() in ("1", "true", "True", "on", "si", "sí") else 0
+
+    if es_principal:
+        conn.execute("UPDATE cliente_sedes SET es_principal=0 WHERE cliente_id=?", (int(cliente_id),))
+
+    if sede_id:
+        row_s = conn.execute(
+            "SELECT id FROM cliente_sedes WHERE id=? AND cliente_id=?",
+            (int(sede_id), int(cliente_id)),
+        ).fetchone()
+        if not row_s:
+            raise BusinessError("Sede no encontrada para este cliente.")
+        conn.execute(
+            "UPDATE cliente_sedes SET nombre_sede=?, distrito=?, direccion=?, maps_url=?, "
+            "telefono=?, referencia=?, es_principal=?, activo=1 WHERE id=? AND cliente_id=?",
+            (nombre_sede, distrito, direccion, maps_url, telefono, referencia, es_principal, int(sede_id), int(cliente_id)),
+        )
+        return int(sede_id)
+
+    return int(conn.execute(
+        "INSERT INTO cliente_sedes("
+        "cliente_id, nombre_sede, distrito, direccion, maps_url, telefono, referencia, es_principal, activo"
+        ") VALUES (?,?,?,?,?,?,?,?,1)",
+        (int(cliente_id), nombre_sede, distrito, direccion, maps_url, telefono, referencia, es_principal),
+    ).lastrowid)
+
+
+def eliminar_sede_cliente(conn, cliente_id: int, sede_id: int) -> None:
+    row_s = conn.execute(
+        "SELECT id FROM cliente_sedes WHERE id=? AND cliente_id=?",
+        (int(sede_id), int(cliente_id)),
+    ).fetchone()
+    if not row_s:
+        raise BusinessError("Sede no encontrada para este cliente.")
+    conn.execute("UPDATE hielo_ventas SET sede_id=NULL WHERE sede_id=?", (int(sede_id),))
+    conn.execute("DELETE FROM cliente_sedes WHERE id=? AND cliente_id=?", (int(sede_id), int(cliente_id)))
+
+
 def clientes_listado(conn) -> List[Dict]:
     saldos = saldo_envases(conn)
+    sedes_map = listar_todas_sedes_por_cliente(conn)
     data = rows(conn.execute(
         "SELECT c.*, (SELECT COALESCE(SUM(total - pagado),0) FROM ventas v WHERE v.cliente_id=c.id) AS cxc, "
         "(SELECT MAX(fecha) FROM ventas v WHERE v.cliente_id=c.id) AS ultima_compra, "
@@ -1941,6 +2064,12 @@ def clientes_listado(conn) -> List[Dict]:
     for c in data:
         c["bidones_prestados"] = saldos[c["id"]]["BIDON20"]
         c["dispensadores_prestados"] = saldos[c["id"]]["DISPENSADOR"]
+        s_list = sedes_map.get(int(c["id"]), [])
+        c["sedes"] = s_list
+        c["sedes_count"] = len(s_list)
+        c["maps_link"] = build_google_maps_link(
+            c.get("maps_url", ""), c.get("direccion", ""), c.get("zona", ""), c.get("nombre", ""),
+        )
     return data
 
 
@@ -2378,15 +2507,36 @@ def ficha_cliente(conn, cliente_id: int) -> Dict[str, Any]:
         ))
     except sqlite3.OperationalError:
         ventas_hielo = []
-    total_hielo = r2(sum(float(x.get("total") or 0) for x in ventas_hielo if not x.get("anulada")))
-    bolsas_hielo = sum(int(x.get("cantidad") or 0) for x in ventas_hielo if not x.get("anulada"))
+    total_hielo = r2(sum(
+        float(x.get("total") or 0) for x in ventas_hielo
+        if not x.get("anulada") and (x.get("estado_entrega") or "ENTREGADO").upper() == "ENTREGADO"
+    ))
+    bolsas_hielo = sum(
+        int(x.get("cantidad") or 0) for x in ventas_hielo
+        if not x.get("anulada") and (x.get("estado_entrega") or "ENTREGADO").upper() == "ENTREGADO"
+    )
+    prog_hielo = [
+        x for x in ventas_hielo
+        if not x.get("anulada") and (x.get("estado_entrega") or "ENTREGADO").upper() == "PROGRAMADO"
+    ]
+    for vh in ventas_hielo:
+        vh["maps_link"] = build_google_maps_link(
+            vh.get("ubicacion_maps", ""), "", vh.get("distrito", ""),
+            vh.get("cliente_nombre", ""), vh.get("sede_nombre", ""),
+        )
+    sedes = listar_sedes_cliente(conn, cliente_id)
+    c["maps_link"] = build_google_maps_link(
+        c.get("maps_url", ""), c.get("direccion", ""), c.get("zona", ""), c.get("nombre", ""),
+    )
     fidelizacion = prediction_engine.estado_fidelizacion(conn, cliente_id)
     radar = prediction_engine.calcular_radar(conn)
     radar_items = [x for x in radar["clientes"] if x.get("cliente_id") == cliente_id]
     pred = radar_items[0] if radar_items else None
     return {
-        "cliente": c, "ventas": ventas_cli, "ventas_hielo": ventas_hielo,
+        "cliente": c, "sedes": sedes, "ventas": ventas_cli, "ventas_hielo": ventas_hielo,
         "total_hielo": total_hielo, "bolsas_hielo": bolsas_hielo,
+        "programados_hielo_count": len(prog_hielo),
+        "programados_hielo_bolsas": sum(int(x.get("cantidad") or 0) for x in prog_hielo),
         "envases": envases, "cxc": cxc, "total_comprado": total_comprado,
         "fidelizacion": fidelizacion, "radar": pred, "radar_items": radar_items,
     }
@@ -4802,10 +4952,10 @@ def _sync_kardex_venta_hielo(
     total_bolsas = int(cantidad) + max(0, int(bonificacion or 0))
     nota_bono = f" (+{int(bonificacion)} bono)" if int(bonificacion or 0) > 0 else ""
     conn.execute(
-        "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, notas, creado_por) "
-        "VALUES (?,?,?,?,?,?,?)",
+        "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, ubicacion, notas, creado_por) "
+        "VALUES (?,?,?,?,?,?,?,?)",
         (
-            fecha[:10], producto, "VENTA", total_bolsas, venta_id,
+            fecha[:10], producto, "VENTA", total_bolsas, venta_id, "CONGELADORA",
             f"Venta #{venta_id} — {cliente_nombre[:80]}{nota_bono}", creado_por[:64],
         ),
     )
@@ -4878,6 +5028,8 @@ def crear_venta_hielo(
     estado_entrega: str = "ENTREGADO",
     fecha_entrega_programada: str = "",
     hora_entrega_programada: str = "",
+    sede_id: Optional[int] = None,
+    sede_nombre: str = "",
 ) -> int:
     parse_date(fecha)
     prod = (producto or "").strip().upper()
@@ -4959,6 +5111,24 @@ def crear_venta_hielo(
                 comentario="Auto-guardado desde Ventas Hielo",
             )
 
+    sede_id_final: Optional[int] = int(sede_id) if sede_id else None
+    sede_nom_final = (sede_nombre or "").strip()[:120]
+    if sede_id_final:
+        s_row = conn.execute(
+            "SELECT * FROM cliente_sedes WHERE id=? AND COALESCE(activo,1)=1",
+            (sede_id_final,),
+        ).fetchone()
+        if s_row and (not cli_id_final or int(s_row["cliente_id"]) == int(cli_id_final)):
+            sede_nom_final = (s_row["nombre_sede"] or sede_nom_final).strip()[:120]
+            if not (distrito or "").strip() or (dist_clean == "Ancón" and s_row["distrito"] and s_row["distrito"] != "Ancón"):
+                dist_clean = (s_row["distrito"] or dist_clean).strip()[:80]
+            if not maps_clean:
+                maps_clean = _sanitizar_maps_hielo(s_row["maps_url"] or s_row["direccion"] or "")
+            if not tel_clean and s_row["telefono"]:
+                tel_clean = (s_row["telefono"] or "").strip()[:40]
+        else:
+            sede_id_final = None
+
     est_ent = "PROGRAMADO" if (estado_entrega or "").strip().upper() == "PROGRAMADO" else "ENTREGADO"
     f_ent_prog = (fecha_entrega_programada or "").strip()[:10]
     h_ent_prog = (hora_entrega_programada or "").strip()[:32]
@@ -4977,13 +5147,13 @@ def crear_venta_hielo(
         fase_op = "PREOPERATIVO"
     vid = int(conn.execute(
         "INSERT INTO hielo_ventas("
-        "fecha, cliente_id, cliente_nombre, dni, telefono, distrito, ubicacion_maps, producto, cantidad, bonificacion, "
+        "fecha, cliente_id, sede_id, sede_nombre, cliente_nombre, dni, telefono, distrito, ubicacion_maps, producto, cantidad, bonificacion, "
         "precio_unit, delivery_cobrado, subtotal, total, medio_pago, pagado, estado_pago, "
         "periodo_contable, estado_entrega, fecha_entrega_programada, hora_entrega_programada, fecha_entrega_real, "
         "observaciones, creado_por"
-        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
-            fecha[:10], cli_id_final, cli[:120], dni_clean, tel_clean,
+            fecha[:10], cli_id_final, sede_id_final, sede_nom_final, cli[:120], dni_clean, tel_clean,
             dist_clean, maps_clean,
             prod, qty, bono_val, r2(p_unit), r2(deliv), subtotal, total,
             medio, pagado_real, estado_pago, fase_op,
@@ -5032,6 +5202,8 @@ def actualizar_venta_hielo(
     estado_entrega: Optional[str] = None,
     fecha_entrega_programada: Optional[str] = None,
     hora_entrega_programada: Optional[str] = None,
+    sede_id: Optional[int] = None,
+    sede_nombre: Optional[str] = None,
 ) -> Dict[str, Any]:
     prev = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (venta_id,)).fetchone()
     if not prev:
@@ -5093,6 +5265,30 @@ def actualizar_venta_hielo(
         )
 
     prev_keys = prev.keys()
+    sede_id_prev = prev["sede_id"] if "sede_id" in prev_keys else None
+    sede_nom_prev = (prev["sede_nombre"] if "sede_nombre" in prev_keys else "") or ""
+    if sede_id is not None:
+        sede_id_final: Optional[int] = int(sede_id) if sede_id else None
+        sede_nom_final = (sede_nombre or "").strip()[:120]
+        if sede_id_final:
+            s_row = conn.execute(
+                "SELECT * FROM cliente_sedes WHERE id=? AND COALESCE(activo,1)=1",
+                (sede_id_final,),
+            ).fetchone()
+            if s_row:
+                sede_nom_final = (s_row["nombre_sede"] or sede_nom_final).strip()[:120]
+                if not maps_clean:
+                    maps_clean = _sanitizar_maps_hielo(s_row["maps_url"] or s_row["direccion"] or "")
+                if not (distrito or "").strip() and s_row["distrito"]:
+                    dist_clean = (s_row["distrito"] or dist_clean).strip()[:80]
+                if not tel_clean and s_row["telefono"]:
+                    tel_clean = (s_row["telefono"] or "").strip()[:40]
+            else:
+                sede_id_final = None
+    else:
+        sede_id_final = sede_id_prev
+        sede_nom_final = sede_nom_prev if sede_nombre is None else (sede_nombre or "").strip()[:120]
+
     est_ent_prev = (prev["estado_entrega"] if "estado_entrega" in prev_keys and prev["estado_entrega"] else "ENTREGADO")
     f_prog_prev = (prev["fecha_entrega_programada"] if "fecha_entrega_programada" in prev_keys else "") or ""
     h_prog_prev = (prev["hora_entrega_programada"] if "hora_entrega_programada" in prev_keys else "") or ""
@@ -5114,13 +5310,13 @@ def actualizar_venta_hielo(
 
     conn.execute(
         "UPDATE hielo_ventas SET "
-        "fecha=?, cliente_id=?, cliente_nombre=?, dni=?, telefono=?, distrito=?, ubicacion_maps=?, "
+        "fecha=?, cliente_id=?, sede_id=?, sede_nombre=?, cliente_nombre=?, dni=?, telefono=?, distrito=?, ubicacion_maps=?, "
         "producto=?, cantidad=?, bonificacion=?, precio_unit=?, delivery_cobrado=?, "
         "subtotal=?, total=?, medio_pago=?, pagado=?, estado_pago=?, "
         "estado_entrega=?, fecha_entrega_programada=?, hora_entrega_programada=?, fecha_entrega_real=?, "
         "observaciones=? WHERE id=?",
         (
-            fecha[:10], cli_id_final, cli[:120], dni_clean, tel_clean,
+            fecha[:10], cli_id_final, sede_id_final, sede_nom_final, cli[:120], dni_clean, tel_clean,
             dist_clean, maps_clean,
             prod, qty, bono_val, r2(p_unit), r2(deliv),
             subtotal, total, medio, pagado_real, estado_pago,
@@ -5128,7 +5324,7 @@ def actualizar_venta_hielo(
             (observaciones or "").strip()[:300], venta_id,
         ),
     )
-    cobros_rows = rows(conn.execute("SELECT id FROM hielo_cobros WHERE venta_id=? ORDER BY id ASC", (venta_id,)))
+    cobros_rows = rows(conn.execute("SELECT id, monto FROM hielo_cobros WHERE venta_id=? ORDER BY id ASC", (venta_id,)))
     if len(cobros_rows) == 1:
         if pagado_real > 0:
             conn.execute(
@@ -5137,6 +5333,25 @@ def actualizar_venta_hielo(
             )
         else:
             conn.execute("DELETE FROM hielo_cobros WHERE id=?", (cobros_rows[0]["id"],))
+    elif len(cobros_rows) > 1:
+        sum_c = r2(sum(float(cr["monto"] or 0.0) for cr in cobros_rows))
+        if abs(sum_c - pagado_real) > 0.01:
+            if pagado_real <= 0:
+                conn.execute("DELETE FROM hielo_cobros WHERE venta_id=?", (venta_id,))
+            else:
+                delta = r2(pagado_real - sum_c)
+                last_c = cobros_rows[-1]
+                new_last = r2(float(last_c["monto"] or 0.0) + delta)
+                if new_last > 0:
+                    conn.execute("UPDATE hielo_cobros SET monto=? WHERE id=?", (new_last, last_c["id"]))
+                else:
+                    conn.execute("DELETE FROM hielo_cobros WHERE venta_id=?", (venta_id,))
+                    tipo_cobro = "ADELANTO" if est_ent == "PROGRAMADO" else "CONTADO"
+                    conn.execute(
+                        "INSERT INTO hielo_cobros(venta_id, fecha, monto, medio_pago, tipo, notas, creado_por) "
+                        "VALUES (?,?,?,?,?,?,?)",
+                        (venta_id, fecha[:10], pagado_real, medio, tipo_cobro, "Reconciliado desde edición", (creado_por or prev["creado_por"] or "")[:64]),
+                    )
     elif len(cobros_rows) == 0 and pagado_real > 0:
         tipo_cobro = "ADELANTO" if est_ent == "PROGRAMADO" else "CONTADO"
         conn.execute(
@@ -5275,9 +5490,50 @@ def cobrar_venta_hielo(
     }
 
 
+def marcar_venta_hielo_programada(
+    conn,
+    venta_id: int,
+    fecha_entrega_programada: str = "",
+    hora_entrega_programada: str = "",
+    creado_por: str = "",
+) -> Dict[str, Any]:
+    """Revierte una venta ENTREGADA activa a pedido PROGRAMADO y restaura su stock físico en Kardex."""
+    hv = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
+    if not hv:
+        raise BusinessError("Pedido de hielo no encontrado.")
+    if "anulada" in hv.keys() and int(hv["anulada"] or 0) == 1:
+        raise BusinessError("Este pedido está anulado.")
+    if "venta_oficial_id" in hv.keys() and hv["venta_oficial_id"] is not None:
+        raise BusinessError(
+            f"Este pedido ya tiene comprobante oficial #{hv['venta_oficial_id']}; no puede revertirse a programado."
+        )
+    f_prog = (fecha_entrega_programada or "").strip()[:10] or (hv["fecha_entrega_programada"] or hv["fecha"])[:10]
+    parse_date(f_prog)
+    h_prog = (hora_entrega_programada or "").strip()[:32] or (hv["hora_entrega_programada"] or "")[:32]
+    conn.execute(
+        "UPDATE hielo_ventas SET estado_entrega='PROGRAMADO', fecha_entrega_programada=?, "
+        "hora_entrega_programada=?, fecha_entrega_real='' WHERE id=?",
+        (f_prog, h_prog, int(venta_id)),
+    )
+    _sync_kardex_venta_hielo(
+        conn, int(venta_id), f_prog, hv["producto"],
+        int(hv["cantidad"] or 0), int(hv["bonificacion"] or 0),
+        hv["cliente_nombre"] or "Clientes varios", creado_por or (hv["creado_por"] or ""),
+        estado_entrega="PROGRAMADO",
+    )
+    _sync_disponible_web_paralelo(conn, hv["producto"])
+    return {
+        "venta_id": int(venta_id),
+        "producto": hv["producto"],
+        "bolsas_restauradas": int(hv["cantidad"] or 0) + max(0, int(hv["bonificacion"] or 0)),
+        "fecha_entrega_programada": f_prog,
+    }
+
+
 def eliminar_venta_hielo(conn, venta_id: int) -> None:
     prev = conn.execute("SELECT producto FROM hielo_ventas WHERE id=?", (venta_id,)).fetchone()
     conn.execute("DELETE FROM hielo_stock_mov WHERE venta_id=?", (venta_id,))
+    conn.execute("DELETE FROM hielo_cobros WHERE venta_id=?", (venta_id,))
     cur = conn.execute("DELETE FROM hielo_ventas WHERE id=?", (venta_id,))
     if cur.rowcount == 0:
         raise BusinessError("Venta no encontrada.")
@@ -5333,7 +5589,7 @@ def anular_venta_hielo(
             conn.execute(
                 "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, ubicacion, notas, creado_por) "
                 "VALUES (?,?,?,?,?,?,?,?)",
-                (hoy_iso, hv["producto"], "DEVOLUCION_VENTA", total_bolsas, int(venta_id), "CAMARA_FRIO", nota[:240], (creado_por or "")[:64]),
+                (hoy_iso, hv["producto"], "DEVOLUCION_VENTA", total_bolsas, int(venta_id), "CONGELADORA", nota[:240], (creado_por or "")[:64]),
             )
         else:
             mov = conn.execute(
@@ -5350,7 +5606,7 @@ def anular_venta_hielo(
                 conn.execute(
                     "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, ubicacion, notas, creado_por) "
                     "VALUES (?,?,?,?,?,?,?,?)",
-                    (hoy_iso, hv["producto"], "MERMA", total_bolsas, int(venta_id), "CAMARA_FRIO", f"Venta #{venta_id}{suf}"[:240], (creado_por or "")[:64]),
+                    (hoy_iso, hv["producto"], "MERMA", total_bolsas, int(venta_id), "CONGELADORA", f"Venta #{venta_id}{suf}"[:240], (creado_por or "")[:64]),
                 )
     _sync_disponible_web_paralelo(conn, hv["producto"])
     return {
@@ -5479,7 +5735,7 @@ def crear_mov_stock_hielo(
     hora_inicio: str = "",
     fecha_fin: str = "",
     hora_fin: str = "",
-    ubicacion: str = "CAMARA_FRIO",
+    ubicacion: str = "CONGELADORA",
     maquina_id: Optional[int] = None,
 ) -> int:
     parse_date(fecha)
@@ -5493,9 +5749,9 @@ def crear_mov_stock_hielo(
     if qty < 1:
         raise BusinessError("La cantidad debe ser al menos 1 bolsa.")
     ub_set = {c for c, _ in UBICACIONES_HIELO}
-    ub_clean = (ubicacion or "CAMARA_FRIO").strip().upper()
+    ub_clean = (ubicacion or "CONGELADORA").strip().upper()
     if ub_clean not in ub_set:
-        ub_clean = "CAMARA_FRIO"
+        ub_clean = "CONGELADORA"
     maq_val = int(maquina_id) if maquina_id else None
     if maq_val is not None:
         if not conn.execute("SELECT id FROM hielo_maquinas WHERE id=?", (maq_val,)).fetchone():
@@ -5550,11 +5806,11 @@ def actualizar_mov_stock_hielo(
         raise BusinessError("La cantidad debe ser al menos 1 bolsa.")
     ub_set = {c for c, _ in UBICACIONES_HIELO}
     if ubicacion is not None:
-        ub_clean = (ubicacion or "CAMARA_FRIO").strip().upper()
+        ub_clean = (ubicacion or "CONGELADORA").strip().upper()
         if ub_clean not in ub_set:
-            ub_clean = "CAMARA_FRIO"
+            ub_clean = "CONGELADORA"
     else:
-        ub_clean = (row["ubicacion"] or "CAMARA_FRIO").strip().upper() if "ubicacion" in row.keys() else "CAMARA_FRIO"
+        ub_clean = (row["ubicacion"] or "CONGELADORA").strip().upper() if "ubicacion" in row.keys() else "CONGELADORA"
     maq_val = int(maquina_id) if maquina_id else None
     if maq_val is not None:
         if not conn.execute("SELECT id FROM hielo_maquinas WHERE id=?", (maq_val,)).fetchone():
@@ -5722,6 +5978,11 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
         + " GROUP BY categoria ORDER BY total DESC"
     )
     ventas = rows(conn.execute(sql_v, pr_v))
+    for _v in ventas:
+        _v["maps_link"] = build_google_maps_link(
+            _v.get("ubicacion_maps", ""), "", _v.get("distrito", ""),
+            _v.get("cliente_nombre", ""), _v.get("sede_nombre", ""),
+        )
     gastos = rows(conn.execute(sql_g, pr_g))
     gastos_cat = rows(conn.execute(sql_gc, pr_g))
 
@@ -5790,7 +6051,7 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
 
     # Kardex cronológico con saldo acumulado por producto
     all_movs = rows(conn.execute(
-        "SELECT m.*, COALESCE(NULLIF(TRIM(m.ubicacion),''), 'CAMARA_FRIO') AS ubicacion, "
+        "SELECT m.*, COALESCE(NULLIF(TRIM(m.ubicacion),''), 'CONGELADORA') AS ubicacion, "
         "COALESCE(mq.nombre, '') AS maquina_nombre "
         "FROM hielo_stock_mov m "
         "LEFT JOIN hielo_maquinas mq ON mq.id = m.maquina_id "
@@ -5923,6 +6184,10 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
         f_eff = (p.get("fecha_entrega_programada") or p.get("fecha") or "")[:10]
         p["fecha_ent_eff"] = f_eff
         p["saldo"] = r2(max(0.0, float(p.get("total") or 0.0) - float(p.get("pagado") or 0.0)))
+        p["maps_link"] = build_google_maps_link(
+            p.get("ubicacion_maps", ""), "", p.get("distrito", ""),
+            p.get("cliente_nombre", ""), p.get("sede_nombre", ""),
+        )
         if f_eff and f_eff < hoy_iso:
             p["urgencia"] = "ATRASADO"
             prog_atr += 1
@@ -5994,7 +6259,7 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
                 "stock_disponible": disp,
                 "deficit": 0,
                 "horas_prod": 0.0,
-                "mensaje": f"Stock ajustado en hielo {lbl_h}: {phys} en cámara − {resv} reserv. = {disp} bol. libres.",
+                "mensaje": f"Stock ajustado en hielo {lbl_h}: {phys} en congeladora − {resv} reserv. = {disp} bol. libres.",
             })
 
     # Serie de tendencia diaria (últimos 30 días): entregadas vs producidas y caja diaria

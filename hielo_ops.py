@@ -98,17 +98,17 @@ def eliminar_maquina_hielo(conn, maquina_id: int) -> None:
 
 
 def stock_hielo_por_ubicacion(conn) -> Dict[str, Dict[str, int]]:
-    """Devuelve saldo neto por ubicación ('CAMARA_FRIO', 'MAQUINA', 'MOVILIDAD', 'PLANTA') y producto."""
+    """Devuelve saldo neto por ubicación ('CONGELADORA', 'CAMARA_FRIO', 'MAQUINA', 'MOVILIDAD', 'PLANTA') y producto."""
     out: Dict[str, Dict[str, int]] = {
         u: {"ICE15KG": 0, "ICE3KG": 0, "total_bolsas": 0, "kg_total": 0}
         for u in _UBICACIONES_LISTA
     }
     sql = (
-        "SELECT COALESCE(NULLIF(TRIM(ubicacion), ''), 'CAMARA_FRIO') AS ub, producto, tipo, SUM(cantidad) AS s "
+        "SELECT COALESCE(NULLIF(TRIM(ubicacion), ''), 'CONGELADORA') AS ub, producto, tipo, SUM(cantidad) AS s "
         "FROM hielo_stock_mov GROUP BY ub, producto, tipo"
     )
     for r in conn.execute(sql):
-        ub = (r["ub"] or "CAMARA_FRIO").strip().upper()
+        ub = (r["ub"] or "CONGELADORA").strip().upper()
         if ub not in out:
             out[ub] = {"ICE15KG": 0, "ICE3KG": 0, "total_bolsas": 0, "kg_total": 0}
         prod = (r["producto"] or "").strip().upper()
@@ -174,7 +174,7 @@ def calcular_costo_real_bolsa(conn, periodo: str = "", fase: str = "TODOS") -> D
         fase_norm = "TODOS"
 
     wh_g, pr_g = [], []
-    wh_v, pr_v = ["COALESCE(anulada, 0) = 0"], []
+    wh_v, pr_v = ["COALESCE(anulada, 0) = 0", "COALESCE(estado_entrega, 'ENTREGADO') = 'ENTREGADO'"], []
     wh_m, pr_m = ["tipo='PRODUCCION'"], []
     if not es_todos and len(periodo) == 7:
         wh_g.append("substr(fecha,1,7)=?")

@@ -30,13 +30,14 @@
   </div>
 </div>
 
-<!-- 1. PRINCIPAL: OPERACIÓN HIELO, MÁQUINAS Y CÁMARA DE FRÍO -->
+<!-- 1. PRINCIPAL: OPERACIÓN HIELO, MÁQUINAS Y CONGELADORA 339L -->
 {% set hk15_d = res_hielo.hoy_kpi.ICE15KG %}
 {% set hk30_d = res_hielo.hoy_kpi.ICE3KG %}
+{% set st_cong = stock_ubicaciones.get('CONGELADORA', {'ICE15KG': 0, 'ICE3KG': 0, 'total_bolsas': 0, 'kg_total': 0}) %}
 {% set st_cam = stock_ubicaciones.get('CAMARA_FRIO', {'ICE15KG': 0, 'ICE3KG': 0, 'total_bolsas': 0, 'kg_total': 0}) %}
 <section class="space-y-2.5">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2 class="text-xs font-bold text-cyan-800 uppercase tracking-wider">1. Negocio Principal · Hielo y Cámara de Frío ({{ mes_ref_hielo }})</h2>
+    <h2 class="text-xs font-bold text-cyan-800 uppercase tracking-wider">1. Negocio Principal · Hielo y Congeladora 339L ({{ mes_ref_hielo }})</h2>
     <a href="/hielo" class="text-[11px] font-semibold text-sky-700 hover:underline">Abrir módulo completo →</a>
   </div>
   <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -56,9 +57,9 @@
       <div class="text-[11px] text-slate-400 mt-0.5">Cob: S/ {{ '{:,.0f}'.format(res_hielo.cobrado_total) }} · Gas: S/ {{ '{:,.0f}'.format(res_hielo.gastos_total) }}</div>
     </div>
     <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Stock Cámara de Frío</div>
-      <div class="text-xl font-extrabold text-slate-900 tabular-nums mt-1">{{ st_cam.total_bolsas }} bol.</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">1.5kg: {{ st_cam.ICE15KG }} · 3kg: {{ st_cam.ICE3KG }} (~{{ st_cam.kg_total }} kg)</div>
+      <div class="text-[11px] text-slate-500">Stock Congeladora 339L</div>
+      <div class="text-xl font-extrabold text-slate-900 tabular-nums mt-1">{{ st_cong.total_bolsas }} bol.</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">1.5kg: {{ st_cong.ICE15KG }} · 3kg: {{ st_cong.ICE3KG }} (~{{ st_cong.kg_total }} kg){% if st_cam.total_bolsas > 0 %} · Cám.: {{ st_cam.total_bolsas }}{% endif %}</div>
     </div>
     <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
       <div class="text-[11px] text-slate-500">Capacidad Real Equipos</div>

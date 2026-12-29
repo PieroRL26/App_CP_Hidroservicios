@@ -44,9 +44,9 @@
       <tr class="hover cli-row" data-doctipo="{{ c.doc_tipo or '' }}" data-cxc="{{ c.cxc or 0 }}">
         <td>
           <a href="/clientes/{{ c.id }}" class="font-bold text-sky-700 hover:underline">{{ c.nombre }}</a>
+          {% if c.sedes_count %}<span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200 ml-1">📍 {{ c.sedes_count }} sede{{ '' if c.sedes_count == 1 else 's' }}</span>{% endif %}
           <div class="text-[10px] text-slate-400">
             {{ 'RUC' if c.doc_tipo=='6' else 'DNI' }} {{ c.doc_num or '-' }}
-            {% if c.maps_url and c.maps_url.startswith(('http://', 'https://')) %} · <a href="{{ c.maps_url }}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 font-semibold hover:underline">🗺️ Maps</a>{% endif %}
           </div>
           {% if c.comentario %}<div class="text-[10px] text-slate-500 italic">{{ c.comentario }}</div>{% endif %}
         </td>
@@ -57,6 +57,9 @@
         <td class="tabular-nums">S/ {{ "{:,.2f}".format(c.total_compras or 0) }}</td>
         <td class="tabular-nums {{ 'text-red-600 font-bold' if c.cxc > 0 else 'text-slate-400' }}">S/ {{ "{:,.2f}".format(c.cxc or 0) }}</td>
         <td class="whitespace-nowrap space-x-1">
+          {% if c.maps_link %}
+          <a href="{{ c.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white" title="Abrir ubicación en Google Maps">🗺️ Maps</a>
+          {% endif %}
           <a href="/clientes/{{ c.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ficha 360°</a>
           <button type="button" onclick='editarCliente({{ c|tojson }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar cliente">✏️</button>
           <form method="post" action="/clientes/{{ c.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar o desactivar cliente?')">

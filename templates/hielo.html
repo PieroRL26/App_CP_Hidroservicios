@@ -19,7 +19,7 @@
       <div class="w-9 h-9 rounded-xl bg-cyan-600/10 border border-cyan-200 flex items-center justify-center text-lg shrink-0">🧊</div>
       <div>
         <div class="flex items-center gap-2 flex-wrap">
-          <span class="font-bold text-sm text-slate-900">Operación Hielo, Máquinas, Cámara de Frío y Caja</span>
+          <span class="font-bold text-sm text-slate-900">Operación Hielo, Congeladora 339L y Caja</span>
           {% if modo_operacion == 'OPERATIVO' %}
           <span class="pill pill-green">🟢 OPERATIVO · RUC Activo</span>
           {% else %}
@@ -139,7 +139,7 @@
     <span class="pill pill-slate py-0 text-[10px]">{{ res.ventas_activas_count }}{% if res.ventas_anuladas_count %} + {{ res.ventas_anuladas_count }} anul.{% endif %}</span>
   </button>
   <button type="button" role="tab" data-hielo-tab="kardex" onclick="activarTabHielo('kardex')" class="erp-tab-btn">
-    📦 Kardex y Cámara
+    📦 Kardex y Congeladora
     <span class="pill pill-sky py-0 text-[10px]">{{ res.stock.ICE15KG.stock_actual + res.stock.ICE3KG.stock_actual }} bol.</span>
   </button>
   <button type="button" role="tab" data-hielo-tab="equipos" onclick="activarTabHielo('equipos')" class="erp-tab-btn">
@@ -167,14 +167,14 @@
           <h3 class="font-bold text-sm text-slate-900">Hielo Bolsa 1.5 kg</h3>
           <span class="pill pill-sky">ICE15KG</span>
           <span class="pill {{ 'pill-green' if s15.stock_actual >= 10 else ('pill-amber' if s15.stock_actual > 0 else 'pill-red') }}">
-            Stock: {{ s15.stock_actual }} bol.
+            Físico: {{ s15.stock_actual }} bol.
           </span>
           {% if (s15.stock_reservado or 0) > 0 %}
-          <span class="pill bg-indigo-50 text-indigo-800 border border-indigo-200">Reserv.: {{ s15.stock_reservado }} · Libre: {{ s15.stock_disponible }}</span>
+          <span class="pill bg-indigo-50 text-indigo-800 border border-indigo-200">Reserv. (sin entregar): {{ s15.stock_reservado }} · Libre: {{ s15.stock_disponible }}</span>
           {% endif %}
         </div>
         <div class="text-xs text-slate-500">
-          {{ p15.pedidos }} pedido(s) · {{ p15.bonificacion }} bono · Ingresado: +{{ p15.producido_periodo }} bol.
+          {{ p15.pedidos }} entreg. · {{ p15.bonificacion }} bono · Ingresado: +{{ p15.producido_periodo }} bol.
         </div>
       </div>
       <div class="text-right tabular-nums shrink-0">
@@ -192,14 +192,14 @@
           <h3 class="font-bold text-sm text-slate-900">Hielo Bolsa 3 kg</h3>
           <span class="pill pill-sky">ICE3KG</span>
           <span class="pill {{ 'pill-green' if s30.stock_actual >= 10 else ('pill-amber' if s30.stock_actual > 0 else 'pill-red') }}">
-            Stock: {{ s30.stock_actual }} bol.
+            Físico: {{ s30.stock_actual }} bol.
           </span>
           {% if (s30.stock_reservado or 0) > 0 %}
-          <span class="pill bg-indigo-50 text-indigo-800 border border-indigo-200">Reserv.: {{ s30.stock_reservado }} · Libre: {{ s30.stock_disponible }}</span>
+          <span class="pill bg-indigo-50 text-indigo-800 border border-indigo-200">Reserv. (sin entregar): {{ s30.stock_reservado }} · Libre: {{ s30.stock_disponible }}</span>
           {% endif %}
         </div>
         <div class="text-xs text-slate-500">
-          {{ p30.pedidos }} pedido(s) · {{ p30.bonificacion }} bono · Ingresado: +{{ p30.producido_periodo }} bol.
+          {{ p30.pedidos }} entreg. · {{ p30.bonificacion }} bono · Ingresado: +{{ p30.producido_periodo }} bol.
         </div>
       </div>
       <div class="text-right tabular-nums shrink-0">
@@ -248,12 +248,17 @@
   <div class="card-body p-5 space-y-4">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
       <div>
-        <h2 class="font-bold text-sm text-slate-900">📦 Kardex de Hielo Listo para Vender (Almacenamiento Independiente)</h2>
-        <p class="text-[11px] text-slate-500">Las ventas descuentan stock automáticamente. Usa "+ Stock / Prod." para producción, compras o mermas.</p>
+        <h2 class="font-bold text-sm text-slate-900">📦 Kardex de Hielo Listo para Vender (Congeladora 339L)</h2>
+        <p class="text-[11px] text-slate-500">Solo las ventas <strong>ENTREGADAS</strong> descuentan stock físico. Los pedidos <strong>PROGRAMADOS</strong> reservan sin descontar hasta presionar ✅ Entregar.</p>
       </div>
       <div class="flex flex-wrap items-center gap-2 no-print">
         <span class="pill {{ 'pill-green' if s15.stock_actual >= 10 else ('pill-amber' if s15.stock_actual > 0 else 'pill-red') }}">1.5 kg: {{ s15.stock_actual }}</span>
         <span class="pill {{ 'pill-green' if s30.stock_actual >= 10 else ('pill-amber' if s30.stock_actual > 0 else 'pill-red') }}">3 kg: {{ s30.stock_actual }}</span>
+        <form method="post" action="/hielo/stock/reconciliar" class="inline" onsubmit="return confirm('¿Verificar y corregir salidas de Kardex para que ningún pedido PROGRAMADO descuente stock?')">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+          <input type="hidden" name="periodo" value="{{ periodo }}" />
+          <button type="submit" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 hover:bg-emerald-50" title="Elimina cualquier descuento indebido de pedidos sin entregar">🔄 Reconciliar Kardex</button>
+        </form>
         <form method="post" action="/hielo/stock/analizar-notas" class="inline">
           <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
           <input type="hidden" name="periodo" value="{{ periodo }}" />
@@ -263,8 +268,8 @@
       </div>
     </div>
 
-    <!-- Stock por Ubicación (Cámara de Frío / Máquina / Movilidad / Planta) -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+    <!-- Stock por Ubicación (Congeladora 339L / Cámara Planificada / Máquina / Movilidad / Planta) -->
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
       {% for ub_cod, ub_nom in UBICACIONES_HIELO %}
       {% set ust = stock_ubicaciones.get(ub_cod, {'ICE15KG': 0, 'ICE3KG': 0, 'total_bolsas': 0, 'kg_total': 0}) %}
       <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 flex items-center justify-between gap-2">
@@ -309,7 +314,7 @@
               <span class="pill {{ 'pill-green' if m.signo > 0 else 'pill-amber' }}">{{ LABELS_MOV.get(m.tipo, m.tipo) }}</span>
             </td>
             <td class="whitespace-nowrap">
-              <div class="text-[11px] font-medium text-slate-700">{{ UB_LBL.get(m.ubicacion or 'CAMARA_FRIO', m.ubicacion or 'Cámara de Frío') }}</div>
+              <div class="text-[11px] font-medium text-slate-700">{{ UB_LBL.get(m.ubicacion or 'CONGELADORA', m.ubicacion or 'Congeladora 339L') }}</div>
               {% if m.maquina_nombre %}<div class="text-[10px] text-cyan-700 font-semibold">{{ m.maquina_nombre }}</div>{% endif %}
             </td>
             <td class="text-right tabular-nums font-bold {{ 'text-emerald-700' if m.signo > 0 else 'text-rose-700' }}">
@@ -460,10 +465,15 @@
               <div class="text-[10px] text-slate-500">{% if p.hora_entrega_programada %}⏰ {{ p.hora_entrega_programada }} · {% endif %}Pedido: {{ p.fecha }}</div>
             </td>
             <td>
-              <div class="font-bold text-slate-900">{{ p.cliente_nombre }}</div>
-              <div class="text-[10px] text-slate-500">
-                {{ p.distrito }}{% if p.telefono %} · 📱 {{ p.telefono }}{% endif %}
-                {% if p.ubicacion_maps and p.ubicacion_maps.startswith(('http://', 'https://')) %} · <a href="{{ p.ubicacion_maps }}" target="_blank" rel="noopener noreferrer" class="text-sky-600 font-semibold hover:underline">📍 Maps</a>{% endif %}
+              <div class="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                <span>{{ p.cliente_nombre }}</span>
+                {% if p.sede_nombre %}<span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200 text-[10px] py-0">📍 {{ p.sede_nombre }}</span>{% endif %}
+              </div>
+              <div class="text-[10px] text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
+                <span>{{ p.distrito }}{% if p.telefono %} · 📱 {{ p.telefono }}{% endif %}</span>
+                {% if p.maps_link %}
+                <a href="{{ p.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs h-5 min-h-0 px-1.5 btn-outline border-emerald-400 text-emerald-700 bg-white no-print" title="Abrir ubicación en Google Maps">🗺️ Maps</a>
+                {% endif %}
               </div>
             </td>
             <td class="whitespace-nowrap">
@@ -577,17 +587,16 @@
               {% endif %}
             </td>
             <td>
-              <div class="font-semibold {{ 'line-through text-slate-500' if es_anul else 'text-slate-800' }}">{{ v.cliente_nombre }}</div>
+              <div class="font-semibold flex flex-wrap items-center gap-1.5 {{ 'line-through text-slate-500' if es_anul else 'text-slate-800' }}">
+                <span>{{ v.cliente_nombre }}</span>
+                {% if v.sede_nombre %}<span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200 text-[10px] py-0">📍 {{ v.sede_nombre }}</span>{% endif %}
+              </div>
               <div class="text-[10px] text-slate-400 flex flex-wrap items-center gap-1.5 mt-0.5">
                 <span>{{ v.distrito }}</span>
                 {% if v.dni %}<span class="font-mono text-slate-600 bg-slate-100 px-1 rounded">DNI/RUC: {{ v.dni }}</span>{% endif %}
                 {% if v.telefono %}<span>· {{ v.telefono }}</span>{% endif %}
-                {% if v.ubicacion_maps %}
-                  {% if v.ubicacion_maps.startswith('https://') or v.ubicacion_maps.startswith('http://') %}
-                  <a href="{{ v.ubicacion_maps }}" target="_blank" rel="noopener noreferrer" class="text-sky-600 hover:underline font-semibold">📍 Maps</a>
-                  {% else %}
-                  <span>· 📍 {{ v.ubicacion_maps }}</span>
-                  {% endif %}
+                {% if v.maps_link %}
+                <a href="{{ v.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs h-5 min-h-0 px-1.5 btn-outline border-emerald-400 text-emerald-700 bg-white no-print" title="Abrir ubicación en Google Maps">🗺️ Maps</a>
                 {% endif %}
               </div>
               {% if es_anul and v.motivo_anulacion %}
@@ -655,6 +664,13 @@
                   {% endif %}
                   {% if es_prog %}
                   <button type="button" onclick="abrirModalEntregarHielo({{ v.id }})" class="btn btn-xs btn-success text-white" title="Confirmar entrega y descontar Kardex">✅ Entregar</button>
+                  {% elif not v.venta_oficial_id %}
+                  <form method="post" action="/hielo/ventas/{{ v.id }}/marcar-programado" class="inline" onsubmit="return confirm('¿Este pedido aún NO se entrega? Se marcará como PROGRAMADO y se devolverán las bolsas al stock hasta su entrega.')">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                    <input type="hidden" name="periodo" value="{{ periodo }}" />
+                    <input type="hidden" name="fase" value="{{ fase }}" />
+                    <button type="submit" class="btn btn-xs btn-ghost text-indigo-700 hover:bg-indigo-50" title="Marcar como Programado (restaura stock)">📅</button>
+                  </form>
                   {% endif %}
                   {% if saldo > 0.01 %}
                   <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700">Cobrar</button>
@@ -747,8 +763,8 @@
     <div class="card-body p-5 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="font-bold text-sm text-slate-900">⚙️ Máquinas de Hielo, Cámara de Frío y Movilidad</h2>
-          <p class="text-[11px] text-slate-500">Capacidad real operativa: <strong>{{ costo_bolsa.capacidad.real_kg_dia }} kg/día</strong> (~{{ costo_bolsa.capacidad.bolsas_15kg_dia }} bol. 1.5 kg/día) · Uso mes: <strong>{{ costo_bolsa.capacidad.uso_capacidad_pct }}%</strong></p>
+          <h2 class="font-bold text-sm text-slate-900">⚙️ Máquinas de Hielo, Congeladora 339L y Cámara Planificada</h2>
+          <p class="text-[11px] text-slate-500">Capacidad real operativa: <strong>{{ costo_bolsa.capacidad.real_kg_dia }} kg/día</strong> (~{{ costo_bolsa.capacidad.bolsas_15kg_dia }} bol. 1.5 kg/día) · Almacenamiento actual: <strong>Congeladora 339L</strong> (442 kWh/año · 1.3 kWh/año/L) · Uso mes: <strong>{{ costo_bolsa.capacidad.uso_capacidad_pct }}%</strong></p>
         </div>
         <button type="button" onclick="abrirNuevaMaquinaHielo()" class="btn btn-xs btn-primary text-white no-print">+ Equipo</button>
       </div>
@@ -936,7 +952,7 @@
         <label class="flex items-start gap-2 rounded-xl border border-slate-200 p-2.5 cursor-pointer hover:bg-slate-50">
           <input type="radio" name="destino_devolucion" value="DEVOLVER_STOCK" checked class="radio radio-xs radio-primary mt-0.5" />
           <span>
-            <strong class="text-slate-900">📦 Devolver a Cámara de Frío</strong>
+            <strong class="text-slate-900">📦 Devolver a Congeladora 339L</strong>
             <span class="block text-[10px] text-slate-500">El hielo regresó sellado y apto; se reingresa al Kardex (+stock).</span>
           </span>
         </label>
@@ -1004,7 +1020,7 @@
   <div class="modal-box bg-white max-w-2xl">
     <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
       <div class="flex items-center gap-2">
-        <h2 class="font-bold text-sm text-slate-900">➕ Registrar Venta de Hielo</h2>
+        <h2 id="hv-modal-title" class="font-bold text-sm text-slate-900">➕ Registrar Venta de Hielo</h2>
         <span id="hielo-tramo-badge" class="pill pill-slate">Tarifa auto</span>
       </div>
       <button type="button" onclick="closeModal('modal-nueva-venta-hielo')" class="btn btn-ghost btn-xs">✕</button>
@@ -1042,27 +1058,40 @@
             <input type="radio" name="modo_cliente" value="nuevo" onchange="toggleHieloModoCliente()" class="radio radio-xs radio-info" /> ➕ Cliente nuevo (auto-guarda)
           </label>
         </div>
-        <div id="hv-cli-reg-wrap" class="hidden">
+        <div id="hv-cli-reg-wrap" class="hidden space-y-2">
           <select id="hv-cli-select" name="cliente_id" onchange="autocompletarHieloCliente()" class="select select-bordered select-xs w-full bg-white">
             <option value="">— Seleccionar cliente —</option>
             {% for c in clientes %}
             <option value="{{ c.id }}" data-nombre="{{ c.nombre }}" data-dni="{{ c.doc_num or '' }}" data-tel="{{ c.telefono or '' }}" data-zona="{{ c.zona or 'Ancón' }}" data-maps="{{ c.maps_url or '' }}">
-              {{ c.nombre }} [{{ c.zona }}]{% if c.doc_num %} · {{ c.doc_num }}{% endif %}
+              {{ c.nombre }} [{{ c.zona }}]{% if c.doc_num %} · {{ c.doc_num }}{% endif %}{% if c.sedes_count %} ({{ c.sedes_count }} sede{{ '' if c.sedes_count == 1 else 's' }}){% endif %}
             </option>
             {% endfor %}
           </select>
+          <div id="hv-sede-wrap" class="hidden flex flex-wrap items-center gap-2">
+            <div class="flex-1 min-w-[180px]">
+              <label class="block text-[10px] font-semibold text-cyan-900 mb-0.5">📍 Sede / Local de entrega</label>
+              <select id="hv-sede-select" name="sede_id" onchange="aplicarSedeHielo('hv')" class="select select-bordered select-xs w-full bg-white"></select>
+              <input type="hidden" id="hv-sede-nombre" name="sede_nombre" value="" />
+            </div>
+          </div>
         </div>
         <div id="hv-cli-datos-wrap" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Nombre cliente</label><input type="text" id="hv-cliente-nombre" name="cliente_nombre" value="Clientes varios" required class="input input-bordered input-sm w-full bg-white" /></div>
+          <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Nombre cliente</label><input type="text" id="hv-cliente-nombre" name="cliente_nombre" value="Clientes varios" required oninput="actualizarBotonMapsHielo('hv')" class="input input-bordered input-sm w-full bg-white" /></div>
           <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">DNI / RUC (opc.)</label><input type="text" id="hv-dni" name="dni" maxlength="20" placeholder="Opcional" class="input input-bordered input-sm w-full bg-white font-mono" /></div>
           <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Teléfono</label><input type="text" id="hv-telefono" name="telefono" placeholder="981..." class="input input-bordered input-sm w-full bg-white" /></div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div>
             <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Distrito</label>
-            <select id="hv-distrito" name="distrito" class="select select-bordered select-sm w-full bg-white">{% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select>
+            <select id="hv-distrito" name="distrito" onchange="actualizarBotonMapsHielo('hv')" class="select select-bordered select-sm w-full bg-white">{% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select>
           </div>
-          <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Ubicación / Google Maps (opc.)</label><input type="text" id="hv-maps" name="ubicacion_maps" maxlength="300" placeholder="https://maps.google.com/..." class="input input-bordered input-sm w-full bg-white" /></div>
+          <div>
+            <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Ubicación / Google Maps (opc.)</label>
+            <div class="flex items-center gap-1.5">
+              <input type="text" id="hv-maps" name="ubicacion_maps" maxlength="300" placeholder="https://maps.google.com/..." oninput="actualizarBotonMapsHielo('hv')" class="input input-bordered input-sm w-full bg-white" />
+              <a id="hv-maps-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700 bg-white shrink-0 pointer-events-none opacity-40" title="Abrir Google Maps de este cliente/sede">🗺️ Maps</a>
+            </div>
+          </div>
         </div>
         <p id="hv-cli-autonote" class="hidden text-[10px] text-sky-700 font-medium">✓ Al guardar la venta, este cliente también se guarda automáticamente en el módulo Clientes.</p>
       </div>
@@ -1110,7 +1139,7 @@
       </div>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-nueva-venta-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
-        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Venta de Hielo</button>
+        <button type="submit" id="hv-submit-btn" class="btn btn-primary btn-sm text-white">✅ Guardar Venta Entregada (Descuenta stock)</button>
       </div>
     </form>
   </div>
@@ -1257,6 +1286,7 @@
     <form id="ev-form" method="post" action="" class="space-y-3 mt-3 text-xs">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <input type="hidden" id="ev-cliente-id" name="cliente_id" value="" />
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         <div><label class="label py-0.5 font-semibold text-slate-600">Fecha</label><input type="date" id="ev-fecha" name="fecha" required class="input input-bordered input-sm w-full bg-white" /></div>
         <div class="col-span-2">
@@ -1279,19 +1309,30 @@
         <div><label class="label py-0.5 font-semibold text-slate-600">DNI / RUC (opc.)</label><input type="text" id="ev-dni" name="dni" maxlength="20" class="input input-bordered input-sm w-full bg-white font-mono" /></div>
         <div><label class="label py-0.5 font-semibold text-slate-600">Teléfono</label><input type="text" id="ev-telefono" name="telefono" class="input input-bordered input-sm w-full bg-white" /></div>
       </div>
+      <div id="ev-sede-wrap" class="hidden">
+        <label class="label py-0.5 text-[11px] font-semibold text-cyan-900">📍 Sede / Local del cliente</label>
+        <select id="ev-sede-select" name="sede_id" onchange="aplicarSedeHielo('ev')" class="select select-bordered select-sm w-full bg-white"></select>
+        <input type="hidden" id="ev-sede-nombre" name="sede_nombre" value="" />
+      </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div>
           <label class="label py-0.5 font-semibold text-slate-600">Distrito</label>
-          <select id="ev-distrito" name="distrito" class="select select-bordered select-sm w-full bg-white">
+          <select id="ev-distrito" name="distrito" onchange="actualizarBotonMapsHielo('ev')" class="select select-bordered select-sm w-full bg-white">
             {% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}
           </select>
         </div>
-        <div><label class="label py-0.5 font-semibold text-slate-600">Ubicación Maps (opc.)</label><input type="text" id="ev-maps" name="ubicacion_maps" maxlength="300" class="input input-bordered input-sm w-full bg-white" /></div>
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Ubicación Maps (opc.)</label>
+          <div class="flex items-center gap-1.5">
+            <input type="text" id="ev-maps" name="ubicacion_maps" maxlength="300" oninput="actualizarBotonMapsHielo('ev')" class="input input-bordered input-sm w-full bg-white" />
+            <a id="ev-maps-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700 bg-white shrink-0 pointer-events-none opacity-40" title="Abrir Google Maps">🗺️ Maps</a>
+          </div>
+        </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 p-2.5">
         <div>
           <label class="label py-0.5 text-[10px] font-semibold text-indigo-900">Estado Entrega</label>
-          <select id="ev-estado-entrega" name="estado_entrega" class="select select-bordered select-xs w-full bg-white">
+          <select id="ev-estado-entrega" name="estado_entrega" onchange="actualizarAvisoEditEntrega()" class="select select-bordered select-xs w-full bg-white">
             <option value="ENTREGADO">✅ Entregado</option>
             <option value="PROGRAMADO">📅 Programado</option>
           </select>
@@ -1304,6 +1345,7 @@
           <label class="label py-0.5 text-[10px] font-semibold text-indigo-900">Hora / Franja</label>
           <input type="text" id="ev-hora-entrega" name="hora_entrega_programada" maxlength="32" class="input input-bordered input-xs w-full bg-white" />
         </div>
+        <div id="ev-entrega-aviso" class="sm:col-span-3 text-[10px] font-medium text-indigo-800"></div>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         <div>
@@ -1646,6 +1688,123 @@
   const HIELO_GASTOS_MAP = Object.fromEntries(({{ res.gastos | tojson }}).map(x => [x.id, x]));
   const HIELO_KARDEX_MAP = Object.fromEntries(({{ res.kardex | tojson }}).map(x => [x.id, x]));
   const HIELO_MAQUINAS_MAP = Object.fromEntries(({{ maquinas | tojson }}).map(x => [x.id, x]));
+  const HIELO_SEDES_MAP = {{ sedes_por_cliente | tojson }};
+
+  function buildMapsUrlClient(mapsVal, distrito, clienteNombre, sedeNombre) {
+    const raw = String(mapsVal || '').trim();
+    if (raw) {
+      if (/^https?:\/\/\S+/i.test(raw)) return raw;
+      if (/^(javascript|data|vbscript|file):/i.test(raw)) return '';
+    }
+    const partes = [];
+    if (raw) partes.push(raw);
+    const sede = String(sedeNombre || '').trim();
+    if (sede && !/^(principal|sede principal)$/i.test(sede)) partes.push(sede);
+    const dist = String(distrito || '').trim();
+    if (dist && !/^(otros|general|otros \(consultar\))$/i.test(dist)) partes.push(dist);
+    const cli = String(clienteNombre || '').trim();
+    if (cli && !/^(clientes? varios|varios|p[uú]blico general)$/i.test(cli) && !raw) partes.unshift(cli);
+    if (!partes.length) return '';
+    const joined = partes.join(', ');
+    const query = /peru|perú|lima/i.test(joined) ? joined : `${joined}, Lima, Perú`;
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+  }
+
+  function actualizarBotonMapsHielo(prefix) {
+    const btn = document.getElementById(`${prefix}-maps-btn`);
+    if (!btn) return;
+    const mapsVal = document.getElementById(`${prefix}-maps`)?.value || '';
+    const dist = document.getElementById(`${prefix}-distrito`)?.value || '';
+    const cli = document.getElementById(`${prefix}-cliente-nombre`)?.value || document.getElementById(`${prefix}-cliente`)?.value || '';
+    const sedeNom = document.getElementById(`${prefix}-sede-nombre`)?.value || '';
+    const url = buildMapsUrlClient(mapsVal, dist, cli, sedeNom);
+    if (url) {
+      btn.href = url;
+      btn.classList.remove('pointer-events-none', 'opacity-40');
+    } else {
+      btn.href = '#';
+      btn.classList.add('pointer-events-none', 'opacity-40');
+    }
+  }
+
+  function poblarSelectorSedes(prefix, clienteId, selectedSedeId) {
+    const wrap = document.getElementById(`${prefix}-sede-wrap`);
+    const sel = document.getElementById(`${prefix}-sede-select`);
+    const nomInp = document.getElementById(`${prefix}-sede-nombre`);
+    if (!wrap || !sel) return;
+    const lista = clienteId ? (HIELO_SEDES_MAP[String(clienteId)] || HIELO_SEDES_MAP[clienteId] || []) : [];
+    sel.innerHTML = '';
+    if (!lista.length) {
+      wrap.classList.add('hidden');
+      if (nomInp) nomInp.value = '';
+      actualizarBotonMapsHielo(prefix);
+      return;
+    }
+    const optBase = new Option('— Sede principal / Sin sede específica —', '');
+    sel.add(optBase);
+    lista.forEach((s) => {
+      const lbl = `${s.es_principal ? '★ ' : ''}${s.nombre_sede} (${s.distrito || 'Ancón'})`;
+      const o = new Option(lbl, String(s.id));
+      o.dataset.nombre = s.nombre_sede || '';
+      o.dataset.distrito = s.distrito || '';
+      o.dataset.maps = s.maps_url || s.direccion || '';
+      o.dataset.tel = s.telefono || '';
+      sel.add(o);
+    });
+    if (selectedSedeId) {
+      sel.value = String(selectedSedeId);
+    } else if (lista.some(s => s.es_principal)) {
+      const p = lista.find(s => s.es_principal);
+      sel.value = String(p.id);
+    }
+    wrap.classList.remove('hidden');
+    if (nomInp) {
+      const cur = sel.options[sel.selectedIndex];
+      nomInp.value = cur && cur.value ? (cur.dataset.nombre || '') : '';
+    }
+    actualizarBotonMapsHielo(prefix);
+  }
+
+  function aplicarSedeHielo(prefix) {
+    const sel = document.getElementById(`${prefix}-sede-select`);
+    const nomInp = document.getElementById(`${prefix}-sede-nombre`);
+    const opt = sel && sel.options[sel.selectedIndex];
+    if (!opt || !opt.value) {
+      if (nomInp) nomInp.value = '';
+      actualizarBotonMapsHielo(prefix);
+      return;
+    }
+    if (nomInp) nomInp.value = opt.dataset.nombre || '';
+    if (opt.dataset.maps) {
+      const mEl = document.getElementById(`${prefix}-maps`);
+      if (mEl) mEl.value = opt.dataset.maps;
+    }
+    if (opt.dataset.tel) {
+      const tEl = document.getElementById(`${prefix}-telefono`);
+      if (tEl && !tEl.value.trim()) tEl.value = opt.dataset.tel;
+    }
+    const distSel = document.getElementById(`${prefix}-distrito`);
+    if (distSel && opt.dataset.distrito) {
+      if (!Array.from(distSel.options).some(o => o.value === opt.dataset.distrito)) {
+        distSel.add(new Option(opt.dataset.distrito, opt.dataset.distrito));
+      }
+      distSel.value = opt.dataset.distrito;
+    }
+    actualizarBotonMapsHielo(prefix);
+  }
+
+  function actualizarAvisoEditEntrega() {
+    const est = document.getElementById('ev-estado-entrega')?.value || 'ENTREGADO';
+    const av = document.getElementById('ev-entrega-aviso');
+    if (!av) return;
+    if (est === 'PROGRAMADO') {
+      av.textContent = '📅 Al guardar como Programado, el stock se mantiene intacto (o se devuelve si antes estaba entregado) hasta presionar Entregar.';
+      av.className = 'sm:col-span-3 text-[10px] font-semibold text-indigo-800';
+    } else {
+      av.textContent = '✅ Al guardar como Entregado, las bolsas se descuentan del Kardex de la Congeladora 339L.';
+      av.className = 'sm:col-span-3 text-[10px] font-semibold text-emerald-700';
+    }
+  }
 
   function abrirNuevaMaquinaHielo() {
     document.getElementById('mq-form-title').textContent = '➕ Nuevo Equipo de Frío';
@@ -1778,6 +1937,16 @@
     const esProg = chk && chk.value === 'PROGRAMADO';
     const wrap = document.getElementById('hv-entrega-wrap');
     if (wrap) wrap.classList.toggle('hidden', !esProg);
+    const title = document.getElementById('hv-modal-title');
+    const btn = document.getElementById('hv-submit-btn');
+    if (title) title.textContent = esProg ? '📅 Registrar Pedido Programado' : '➕ Registrar Venta de Hielo';
+    if (btn) {
+      btn.textContent = esProg ? '📅 Guardar Pedido Programado (NO descuenta stock)' : '✅ Guardar Venta Entregada (Descuenta stock)';
+      btn.classList.toggle('btn-primary', !esProg);
+      btn.classList.toggle('bg-indigo-600', esProg);
+      btn.classList.toggle('hover:bg-indigo-700', esProg);
+      btn.classList.toggle('border-indigo-600', esProg);
+    }
   }
 
   function setAdelantoRapido(ratio) {
@@ -1833,6 +2002,8 @@
     document.getElementById('ev-bono').value = v.bonificacion || 0;
     document.getElementById('ev-delivery').value = Number(v.delivery_cobrado || 0).toFixed(2);
     document.getElementById('ev-cliente').value = v.cliente_nombre || '';
+    const evCliId = document.getElementById('ev-cliente-id');
+    if (evCliId) evCliId.value = v.cliente_id ? String(v.cliente_id) : '';
     document.getElementById('ev-dni').value = v.dni || '';
     document.getElementById('ev-telefono').value = v.telefono || '';
     const distSel = document.getElementById('ev-distrito');
@@ -1842,6 +2013,10 @@
     }
     distSel.value = v.distrito || 'Ancón';
     document.getElementById('ev-maps').value = v.ubicacion_maps || '';
+    poblarSelectorSedes('ev', v.cliente_id, v.sede_id);
+    if (v.sede_nombre && document.getElementById('ev-sede-nombre') && !document.getElementById('ev-sede-nombre').value) {
+      document.getElementById('ev-sede-nombre').value = v.sede_nombre;
+    }
     document.getElementById('ev-medio').value = v.medio_pago || 'EFECTIVO';
     document.getElementById('ev-pagado').value = Number(v.pagado || 0).toFixed(2);
     const evEnt = document.getElementById('ev-estado-entrega');
@@ -1851,6 +2026,8 @@
     const evHe = document.getElementById('ev-hora-entrega');
     if (evHe) evHe.value = v.hora_entrega_programada || '';
     document.getElementById('ev-obs').value = v.observaciones || '';
+    actualizarAvisoEditEntrega();
+    actualizarBotonMapsHielo('ev');
     recalcEditVenta();
     openModal('modal-editar-venta-hielo');
   }
@@ -1887,18 +2064,24 @@
       document.getElementById('hv-dni').value = '';
       document.getElementById('hv-telefono').value = '';
       document.getElementById('hv-maps').value = '';
+      poblarSelectorSedes('hv', null, null);
     } else if (modo === 'nuevo') {
       if (nomInp.value === 'Clientes varios') nomInp.value = '';
+      poblarSelectorSedes('hv', null, null);
       nomInp.focus();
     } else if (modo === 'registrado') {
       autocompletarHieloCliente();
     }
+    actualizarBotonMapsHielo('hv');
   }
 
   function autocompletarHieloCliente() {
     const sel = document.getElementById('hv-cli-select');
     const opt = sel && sel.options[sel.selectedIndex];
-    if (!opt || !opt.value) return;
+    if (!opt || !opt.value) {
+      poblarSelectorSedes('hv', null, null);
+      return;
+    }
     document.getElementById('hv-cliente-nombre').value = opt.dataset.nombre || '';
     document.getElementById('hv-dni').value = opt.dataset.dni || '';
     document.getElementById('hv-telefono').value = opt.dataset.tel || '';
@@ -1909,6 +2092,12 @@
         distSel.add(new Option(opt.dataset.zona, opt.dataset.zona));
       }
       distSel.value = opt.dataset.zona;
+    }
+    poblarSelectorSedes('hv', opt.value, null);
+    if (document.getElementById('hv-sede-select')?.value) {
+      aplicarSedeHielo('hv');
+    } else {
+      actualizarBotonMapsHielo('hv');
     }
   }
 
@@ -1996,7 +2185,7 @@
     document.getElementById('es-producto').value = m.producto || 'ICE15KG';
     document.getElementById('es-tipo').value = m.tipo || 'PRODUCCION';
     document.getElementById('es-cantidad').value = m.cantidad || 1;
-    document.getElementById('es-ubicacion').value = m.ubicacion || 'CAMARA_FRIO';
+    document.getElementById('es-ubicacion').value = m.ubicacion || 'CONGELADORA';
     document.getElementById('es-maquina').value = m.maquina_id ? String(m.maquina_id) : '';
     document.getElementById('es-fi').value = m.fecha_inicio || '';
     document.getElementById('es-hi').value = m.hora_inicio || '';

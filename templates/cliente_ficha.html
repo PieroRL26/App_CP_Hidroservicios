@@ -23,7 +23,7 @@
   <div class="bg-cyan-50 border border-cyan-200 rounded-xl p-3.5 shadow-2xs">
     <div class="text-[11px] text-cyan-800 font-semibold">🧊 Total Compras Hielo</div>
     <div class="text-xl font-bold text-cyan-700 tabular-nums">S/ {{ "{:,.2f}".format(ficha.total_hielo or 0) }}</div>
-    <div class="text-[10px] text-slate-500">{{ ficha.bolsas_hielo or 0 }} bolsa(s) activa(s)</div>
+    <div class="text-[10px] text-slate-500">{{ ficha.bolsas_hielo or 0 }} bol. entreg.{% if ficha.programados_hielo_count %} · <span class="text-indigo-700 font-semibold">{{ ficha.programados_hielo_count }} prog. ({{ ficha.programados_hielo_bolsas }} bol.)</span>{% endif %}</div>
   </div>
   <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
     <div class="text-[11px] text-slate-500">Total Ventas Oficiales</div>
@@ -58,16 +58,66 @@
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
   <div class="space-y-1 text-slate-600">
     <div><strong>Documento:</strong> {{ 'RUC' if cli.doc_tipo=='6' else 'DNI' }} {{ cli.doc_num or '-' }} · <strong>Zona:</strong> <span class="pill pill-slate">{{ cli.zona }}</span> · <strong>Teléfono:</strong> {{ cli.telefono or '-' }}</div>
-    <div>
-      <strong>Dirección:</strong> {{ cli.direccion or '-' }}
-      {% if cli.maps_url and cli.maps_url.startswith(('http://', 'https://')) %} · <a href="{{ cli.maps_url }}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 font-semibold hover:underline">🗺️ Google Maps</a>{% endif %}
-      {% if cli.comentario %} · <span class="italic text-slate-500">{{ cli.comentario }}</span>{% endif %}
+    <div class="flex flex-wrap items-center gap-2">
+      <span><strong>Dirección:</strong> {{ cli.direccion or '-' }}</span>
+      {% if cli.maps_link %}
+      <a href="{{ cli.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white">🗺️ Abrir en Google Maps</a>
+      {% endif %}
+      {% if cli.comentario %}<span class="italic text-slate-500">· {{ cli.comentario }}</span>{% endif %}
     </div>
   </div>
   <div class="text-right text-[11px] text-slate-500">
     <div>Fidelización Agua: <strong class="text-sky-700">{{ ficha.fidelizacion.bidones_mes }} / {{ ficha.fidelizacion.meta_mensual }}</strong></div>
     {% if ficha.fidelizacion.aplica_descuento_fin_mes %}<span class="pill pill-amber mt-0.5">🎁 Toca descuento</span>{% endif %}
   </div>
+</section>
+
+<!-- Sedes / Locales del Cliente (multi-sede con Google Maps) -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h3 class="text-sm font-bold text-slate-900">📍 Sedes / Locales del Cliente ({{ ficha.sedes|length }})</h3>
+      <p class="text-[11px] text-slate-500">Cada sede tiene su propia dirección, distrito y enlace de Google Maps para reparto rápido.</p>
+    </div>
+    <button type="button" onclick="abrirNuevaSede()" class="btn btn-xs btn-primary text-white no-print">+ Agregar Sede</button>
+  </div>
+  {% if ficha.sedes %}
+  <div class="overflow-x-auto">
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Sede / Local</th><th>Distrito</th><th>Dirección / Ref.</th><th>Teléfono</th><th class="text-right">Google Maps / Acciones</th></tr></thead>
+      <tbody>
+        {% for s in ficha.sedes %}
+        <tr class="hover">
+          <td>
+            <span class="font-bold text-slate-900">{{ s.nombre_sede }}</span>
+            {% if s.es_principal %}<span class="pill pill-green ml-1">Principal</span>{% endif %}
+          </td>
+          <td><span class="pill pill-slate">{{ s.distrito }}</span></td>
+          <td class="text-slate-600">
+            <div>{{ s.direccion or '—' }}</div>
+            {% if s.referencia %}<div class="text-[10px] text-slate-400">Ref: {{ s.referencia }}</div>{% endif %}
+          </td>
+          <td class="text-slate-600">{{ s.telefono or '—' }}</td>
+          <td class="text-right whitespace-nowrap space-x-1">
+            {% if s.maps_link %}
+            <a href="{{ s.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white">🗺️ Ir a Maps</a>
+            {% endif %}
+            <button type="button" onclick='editarSede({{ s|tojson }})' class="btn btn-xs btn-ghost text-sky-700 no-print" title="Editar sede">✏️</button>
+            <form method="post" action="/clientes/{{ cli.id }}/sedes/{{ s.id }}/eliminar" class="inline no-print" onsubmit="return confirm('¿Eliminar esta sede?')">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+              <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Eliminar sede">🗑️</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="text-xs text-slate-400 bg-slate-50 border border-dashed border-slate-200 rounded-xl p-3 text-center">
+    Este cliente aún no tiene sedes adicionales registradas. Usa "+ Agregar Sede" si cuenta con más de un local o punto de entrega.
+  </div>
+  {% endif %}
 </section>
 
 <!-- Historial Compras de Hielo + Oficiales -->
@@ -170,6 +220,57 @@
   </div>
 </details>
 
+<!-- Modal Agregar / Editar Sede del Cliente -->
+<dialog id="modal-sede-cliente" class="modal">
+  <div class="modal-box bg-white max-w-md space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <h3 id="sede-modal-title" class="text-sm font-bold text-slate-900">📍 Nueva Sede / Local</h3>
+      <button type="button" onclick="closeModal('modal-sede-cliente')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/clientes/{{ cli.id }}/sedes" class="space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="sede_id" id="sede-id" value="" />
+      <div>
+        <label class="label py-0.5 font-semibold text-slate-600">Nombre de la sede</label>
+        <input type="text" name="nombre_sede" id="sede-nombre" required placeholder="Ej. Sucursal Santa Rosa" class="input input-bordered input-sm w-full bg-white" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Distrito</label>
+          <select name="distrito" id="sede-distrito" class="select select-bordered select-sm w-full bg-white">
+            {% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Teléfono local</label>
+          <input type="text" name="telefono" id="sede-tel" placeholder="981..." class="input input-bordered input-sm w-full bg-white" />
+        </div>
+      </div>
+      <div>
+        <label class="label py-0.5 font-semibold text-slate-600">Dirección</label>
+        <input type="text" name="direccion" id="sede-dir" placeholder="Av. / Calle / Mz. Lt." class="input input-bordered input-sm w-full bg-white" />
+      </div>
+      <div>
+        <label class="label py-0.5 font-semibold text-slate-600">Link Google Maps</label>
+        <input type="text" name="maps_url" id="sede-maps" placeholder="https://maps.app.goo.gl/..." class="input input-bordered input-sm w-full bg-white" />
+      </div>
+      <div>
+        <label class="label py-0.5 font-semibold text-slate-600">Referencia (opc.)</label>
+        <input type="text" name="referencia" id="sede-ref" placeholder="Frente al parque, portón azul..." class="input input-bordered input-sm w-full bg-white" />
+      </div>
+      <label class="flex items-center gap-2 cursor-pointer text-slate-700 font-medium">
+        <input type="checkbox" name="es_principal" id="sede-principal" value="1" class="checkbox checkbox-xs checkbox-primary" />
+        Marcar como sede principal
+      </label>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-sede-cliente')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Sede</button>
+      </div>
+    </form>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+
 <!-- Modal Editar Datos CRM y Frecuencia -->
 <dialog id="modal-ficha-editar" class="modal">
   <div class="modal-box bg-white max-w-lg space-y-4">
@@ -222,6 +323,34 @@
 
 {% block scripts %}
 <script>
+function abrirNuevaSede() {
+  document.getElementById('sede-modal-title').textContent = '📍 Nueva Sede / Local';
+  document.getElementById('sede-id').value = '';
+  document.getElementById('sede-nombre').value = '';
+  document.getElementById('sede-distrito').value = '{{ ficha.cliente.zona or "Ancón" }}';
+  document.getElementById('sede-tel').value = '';
+  document.getElementById('sede-dir').value = '';
+  document.getElementById('sede-maps').value = '';
+  document.getElementById('sede-ref').value = '';
+  document.getElementById('sede-principal').checked = false;
+  openModal('modal-sede-cliente');
+}
+function editarSede(s) {
+  document.getElementById('sede-modal-title').textContent = '✏️ Editar Sede: ' + (s.nombre_sede || '');
+  document.getElementById('sede-id').value = s.id || '';
+  document.getElementById('sede-nombre').value = s.nombre_sede || '';
+  const dSel = document.getElementById('sede-distrito');
+  if (s.distrito && !Array.from(dSel.options).some(o => o.value === s.distrito)) {
+    dSel.add(new Option(s.distrito, s.distrito));
+  }
+  dSel.value = s.distrito || 'Ancón';
+  document.getElementById('sede-tel').value = s.telefono || '';
+  document.getElementById('sede-dir').value = s.direccion || '';
+  document.getElementById('sede-maps').value = s.maps_url || '';
+  document.getElementById('sede-ref').value = s.referencia || '';
+  document.getElementById('sede-principal').checked = !!s.es_principal;
+  openModal('modal-sede-cliente');
+}
 async function previewWaFicha() {
   const tplEl = document.getElementById('fc-tpl');
   if (!tplEl || !tplEl.value) return;

@@ -17,7 +17,7 @@ from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 import security
-from database import db_session
+from database import db_session, reconciliar_kardex_hielo
 from hielo_ops import (
     calcular_costo_real_bolsa,
     cierre_caja_diario_hielo,
@@ -39,6 +39,7 @@ from services import (
     actualizar_venta_hielo,
     analizar_notas_kardex_hielo,
     anular_venta_hielo,
+    build_google_maps_link,
     cambiar_modulo_paralelo,
     clientes_listado,
     cobrar_venta_hielo,
@@ -50,6 +51,8 @@ from services import (
     eliminar_mov_stock_hielo,
     eliminar_venta_hielo,
     entregar_venta_hielo,
+    listar_todas_sedes_por_cliente,
+    marcar_venta_hielo_programada,
     pasar_venta_hielo_a_oficial,
     reactivar_venta_hielo,
     resumen_hielo,
@@ -99,7 +102,7 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS"):
             "dias_mes": 30,
             "ocupacion_ventas_pct": 80,
         })
-        ctx = base_ctx(request, "hielo", "Hielo, Máquinas, Cámara de Frío y Caja", conn, user)
+        ctx = base_ctx(request, "hielo", "Hielo, Congeladora 339L, Máquinas y Caja", conn, user)
         ctx.update({
             "periodo": per,
             "fase": fase_ok,
@@ -110,6 +113,7 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS"):
             "costo_bolsa": costo_bolsa,
             "sim_default": sim_default,
             "clientes": clientes_listado(conn),
+            "sedes_por_cliente": listar_todas_sedes_por_cliente(conn),
             "productos_paralelos": res.get("productos_paralelos", []),
             "productos_habilitables": res.get("productos_habilitables", []),
             "PRODUCTOS_HIELO": PRODUCTOS_HIELO,
@@ -306,6 +310,8 @@ def post_hielo_venta(
     bonificacion: Optional[str] = Form(None),
     cliente_nombre: str = Form("Clientes varios"),
     cliente_id: Optional[str] = Form(None),
+    sede_id: Optional[str] = Form(None),
+    sede_nombre: str = Form(""),
     modo_cliente: str = Form(""),
     dni: str = Form(""),
     telefono: str = Form(""),
@@ -325,11 +331,14 @@ def post_hielo_venta(
             user = require_module(request, conn, "hielo")
             bono_val = int(bonificacion) if bonificacion not in (None, "") else None
             cid_val = int(cliente_id) if (cliente_id and str(cliente_id).strip().isdigit()) else None
+            sid_val = int(sede_id) if (sede_id and str(sede_id).strip().isdigit()) else None
             vid = crear_venta_hielo(
                 conn,
                 fecha=fecha,
                 cliente_nombre=cliente_nombre,
                 cliente_id=cid_val,
+                sede_id=sid_val,
+                sede_nombre=sede_nombre,
                 modo_cliente=modo_cliente,
                 dni=dni,
                 telefono=telefono,
@@ -375,6 +384,8 @@ def post_hielo_venta_editar(
     bonificacion: str = Form("0"),
     cliente_nombre: str = Form("Clientes varios"),
     cliente_id: Optional[str] = Form(None),
+    sede_id: Optional[str] = Form(None),
+    sede_nombre: str = Form(""),
     modo_cliente: str = Form(""),
     dni: str = Form(""),
     telefono: str = Form(""),
@@ -393,12 +404,15 @@ def post_hielo_venta_editar(
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
             cid_val = int(cliente_id) if (cliente_id and str(cliente_id).strip().isdigit()) else None
+            sid_val = int(sede_id) if (sede_id is not None and str(sede_id).strip().isdigit()) else (0 if sede_id == "" else None)
             info = actualizar_venta_hielo(
                 conn,
                 venta_id=venta_id,
                 fecha=fecha,
                 cliente_nombre=cliente_nombre,
                 cliente_id=cid_val,
+                sede_id=sid_val,
+                sede_nombre=sede_nombre if sede_id is not None else None,
                 modo_cliente=modo_cliente,
                 dni=dni,
                 telefono=telefono,
@@ -464,6 +478,39 @@ def post_hielo_entregar(
         return redir(f"/hielo?periodo={per}&fase={fase_ok}", err=str(exc))
 
 
+@router.post("/hielo/ventas/{venta_id}/marcar-programado")
+def post_hielo_marcar_programado(
+    request: Request,
+    venta_id: int,
+    fecha_entrega_programada: str = Form(""),
+    hora_entrega_programada: str = Form(""),
+    periodo: str = Form(""),
+    fase: str = Form("TODOS"),
+):
+    per = _periodo_valido(periodo)
+    fase_ok = _fase_valida(fase)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            info = marcar_venta_hielo_programada(
+                conn,
+                venta_id=venta_id,
+                fecha_entrega_programada=fecha_entrega_programada,
+                hora_entrega_programada=hora_entrega_programada,
+                creado_por=user.get("usuario", ""),
+            )
+            security.log_audit(
+                conn, user, "hielo", "MARCAR_PROGRAMADO_HIELO", "hielo_venta", venta_id,
+                f"Revirtió venta #{venta_id} a PROGRAMADO (+{info['bolsas_restauradas']} bol. devueltas al stock)",
+            )
+        return redir(
+            f"/hielo?periodo={per}&fase={fase_ok}",
+            msg=f"Pedido #{venta_id} marcado como PROGRAMADO. Se devolvieron {info['bolsas_restauradas']} bol. al stock hasta su entrega.",
+        )
+    except (BusinessError, ValueError) as exc:
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}", err=str(exc))
+
+
 @router.get("/hielo/ventas/{venta_id}/ticket", response_class=HTMLResponse)
 def hielo_ticket_page(request: Request, venta_id: int):
     import re
@@ -495,7 +542,11 @@ def hielo_ticket_page(request: Request, venta_id: int):
                 f"• {est_txt}"
             )
             wa_url = f"https://wa.me/{tel_d}?text={quote(msg_wa, safe='')}"
-        ctx.update({"v": v, "wa_url": wa_url})
+        maps_link = build_google_maps_link(
+            v.get("ubicacion_maps", ""), "", v.get("distrito", ""),
+            v.get("cliente_nombre", ""), v.get("sede_nombre", ""),
+        )
+        ctx.update({"v": v, "wa_url": wa_url, "maps_link": maps_link})
         return templates.TemplateResponse(request, "hielo_ticket.html", ctx)
 
 
@@ -608,7 +659,7 @@ def export_hielo_csv(
             fin = f"{m.get('fecha_fin', '')} {m.get('hora_fin', '')}".strip()
             w.writerow([
                 m["id"], _csv_safe(m["fecha"]), _csv_safe(m["producto"]), _csv_safe(m["tipo"]),
-                _csv_safe(m.get("ubicacion", "CAMARA_FRIO")), _csv_safe(m.get("maquina_nombre", "")),
+                _csv_safe(m.get("ubicacion", "CONGELADORA")), _csv_safe(m.get("maquina_nombre", "")),
                 "+" if m.get("signo", 1) > 0 else "-", m["cantidad"], m.get("saldo_resultante", 0),
                 _csv_safe(ini), _csv_safe(fin), _csv_safe(m.get("notas", "")),
             ])
@@ -799,7 +850,7 @@ def post_hielo_stock(
     producto: str = Form(...),
     tipo: str = Form(...),
     cantidad: int = Form(...),
-    ubicacion: str = Form("CAMARA_FRIO"),
+    ubicacion: str = Form("CONGELADORA"),
     maquina_id: Optional[str] = Form(None),
     fecha_inicio: str = Form(""),
     hora_inicio: str = Form(""),
@@ -837,6 +888,28 @@ def post_hielo_stock(
         return redir(f"/hielo?periodo={per}", err=str(exc))
 
 
+@router.post("/hielo/stock/reconciliar")
+def post_hielo_stock_reconciliar(
+    request: Request,
+    periodo: str = Form(""),
+):
+    per = _periodo_valido(periodo)
+    with db_session() as conn:
+        user = require_module(request, conn, "hielo")
+        info = reconciliar_kardex_hielo(conn)
+        security.log_audit(
+            conn, user, "hielo", "RECONCILIAR_KARDEX_HIELO", "hielo_stock", "kardex",
+            f"Reconcilió Kardex hielo: {info}",
+        )
+    return redir(
+        f"/hielo?periodo={per}#kardex",
+        msg=(
+            f"Kardex reconciliado: {info['eliminados_programados']} salida(s) indebida(s) de pedidos programados eliminada(s), "
+            f"{info['faltantes_creados']} salida(s) faltante(s) creada(s), {info['corregidos']} ajuste(s)."
+        ),
+    )
+
+
 @router.post("/hielo/stock/analizar-notas")
 def post_hielo_stock_analizar_notas(
     request: Request,
@@ -864,7 +937,7 @@ def post_hielo_stock_editar(
     producto: str = Form(...),
     tipo: str = Form(...),
     cantidad: int = Form(...),
-    ubicacion: str = Form("CAMARA_FRIO"),
+    ubicacion: str = Form("CONGELADORA"),
     maquina_id: Optional[str] = Form(None),
     fecha_inicio: str = Form(""),
     hora_inicio: str = Form(""),

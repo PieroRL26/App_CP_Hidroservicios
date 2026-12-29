@@ -562,6 +562,8 @@ CREATE TABLE IF NOT EXISTS hielo_ventas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     fecha TEXT NOT NULL,
     cliente_id INTEGER REFERENCES clientes(id) ON DELETE SET NULL,
+    sede_id INTEGER DEFAULT NULL,
+    sede_nombre TEXT DEFAULT '',
     cliente_nombre TEXT NOT NULL DEFAULT 'Clientes varios',
     dni TEXT DEFAULT '',
     telefono TEXT DEFAULT '',
@@ -612,7 +614,7 @@ CREATE TABLE IF NOT EXISTS hielo_stock_mov (
     tipo TEXT NOT NULL,                  -- PRODUCCION | COMPRA_STOCK | AJUSTE_ENTRADA | VENTA | MERMA | AJUSTE_SALIDA
     cantidad INTEGER NOT NULL,
     venta_id INTEGER REFERENCES hielo_ventas(id) ON DELETE CASCADE,
-    ubicacion TEXT DEFAULT 'CAMARA_FRIO',
+    ubicacion TEXT DEFAULT 'CONGELADORA',
     maquina_id INTEGER DEFAULT NULL,
     fecha_inicio TEXT DEFAULT '',
     hora_inicio TEXT DEFAULT '',
@@ -653,6 +655,20 @@ CREATE TABLE IF NOT EXISTS hielo_maquinas (
     estado TEXT NOT NULL DEFAULT 'OPERATIVA',
     notas TEXT DEFAULT '',
     creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS cliente_sedes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+    nombre_sede TEXT NOT NULL,
+    distrito TEXT DEFAULT 'Ancón',
+    direccion TEXT DEFAULT '',
+    maps_url TEXT DEFAULT '',
+    telefono TEXT DEFAULT '',
+    referencia TEXT DEFAULT '',
+    es_principal INTEGER DEFAULT 0,
+    activo INTEGER DEFAULT 1,
+    creado TEXT DEFAULT (datetime('now', 'localtime'))
 );
 
 CREATE INDEX IF NOT EXISTS ix_ventas_fecha ON ventas(fecha);
@@ -904,6 +920,24 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("hielo_ventas", "fecha_entrega_programada", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "hora_entrega_programada", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "fecha_entrega_real", "TEXT DEFAULT ''")
+    add_col("hielo_ventas", "sede_id", "INTEGER DEFAULT NULL")
+    add_col("hielo_ventas", "sede_nombre", "TEXT DEFAULT ''")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS cliente_sedes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+            nombre_sede TEXT NOT NULL,
+            distrito TEXT DEFAULT 'Ancón',
+            direccion TEXT DEFAULT '',
+            maps_url TEXT DEFAULT '',
+            telefono TEXT DEFAULT '',
+            referencia TEXT DEFAULT '',
+            es_principal INTEGER DEFAULT 0,
+            activo INTEGER DEFAULT 1,
+            creado TEXT DEFAULT (datetime('now', 'localtime'))
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_cliente_sedes_cli ON cliente_sedes(cliente_id)")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS hielo_cobros (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -922,7 +956,7 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_hielo_ventas_entrega ON hielo_ventas(estado_entrega, fecha_entrega_programada)")
     add_col("hielo_gastos", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
     add_col("hielo_gastos", "compra_oficial_id", "INTEGER DEFAULT NULL")
-    add_col("hielo_stock_mov", "ubicacion", "TEXT DEFAULT 'CAMARA_FRIO'")
+    add_col("hielo_stock_mov", "ubicacion", "TEXT DEFAULT 'CONGELADORA'")
     add_col("hielo_stock_mov", "maquina_id", "INTEGER DEFAULT NULL")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS hielo_maquinas (
@@ -1026,6 +1060,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_v30_multilinea_sku_sync(conn)
         _asegurar_slugs_web(conn)
         _migrar_v40_fase1(conn)
+        _migrar_v48_congeladora_y_sedes(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1221,20 +1256,23 @@ def _migrar_v214_empresa_y_hielo(conn: sqlite3.Connection) -> None:
             )
         conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('empresa_datos_v214', '1')")
 
-    # Backfill Kardex de ventas de hielo preexistentes sin salida registrada
+    # Backfill Kardex SOLO de ventas de hielo activas y ya ENTREGADAS (nunca PROGRAMADO ni anuladas)
     huerfanas = conn.execute(
-        "SELECT id, fecha, producto, cantidad, bonificacion, cliente_nombre, creado_por "
+        "SELECT id, fecha, fecha_entrega_real, producto, cantidad, bonificacion, cliente_nombre, creado_por "
         "FROM hielo_ventas "
-        "WHERE id NOT IN (SELECT venta_id FROM hielo_stock_mov WHERE venta_id IS NOT NULL)"
+        "WHERE COALESCE(anulada, 0) = 0 "
+        "AND COALESCE(estado_entrega, 'ENTREGADO') = 'ENTREGADO' "
+        "AND id NOT IN (SELECT venta_id FROM hielo_stock_mov WHERE venta_id IS NOT NULL)"
     ).fetchall()
     for hv in huerfanas:
         tot_b = int(hv["cantidad"] or 0) + max(0, int(hv["bonificacion"] or 0))
         bono_txt = f" (+{int(hv['bonificacion'])} bono)" if int(hv["bonificacion"] or 0) > 0 else ""
+        f_ref = (hv["fecha_entrega_real"] or hv["fecha"] or "")[:10]
         conn.execute(
-            "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, notas, creado_por) "
-            "VALUES (?,?,?,?,?,?,?)",
+            "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, ubicacion, notas, creado_por) "
+            "VALUES (?,?,?,?,?,?,?,?)",
             (
-                str(hv["fecha"])[:10], hv["producto"], "VENTA", tot_b, hv["id"],
+                f_ref, hv["producto"], "VENTA", tot_b, hv["id"], "CONGELADORA",
                 f"Venta #{hv['id']} — {(hv['cliente_nombre'] or '')[:80]}{bono_txt}",
                 hv["creado_por"] or "",
             ),
@@ -1421,7 +1459,7 @@ def _migrar_v40_fase1(conn: sqlite3.Connection) -> None:
         "WHERE periodo_contable IS NULL OR TRIM(periodo_contable)=''"
     )
     conn.execute(
-        "UPDATE hielo_stock_mov SET ubicacion='CAMARA_FRIO' "
+        "UPDATE hielo_stock_mov SET ubicacion='CONGELADORA' "
         "WHERE ubicacion IS NULL OR TRIM(ubicacion)=''"
     )
     conn.execute(
@@ -1432,6 +1470,152 @@ def _migrar_v40_fase1(conn: sqlite3.Connection) -> None:
         "UPDATE ventas SET sunat_portal_estado='PENDIENTE_PORTAL' "
         "WHERE sunat_portal_estado IS NULL OR TRIM(sunat_portal_estado)=''"
     )
+
+
+def reconciliar_kardex_hielo(conn: sqlite3.Connection) -> Dict[str, int]:
+    """Garantiza invariantes del Kardex de hielo (solo toca filas tipo='VENTA' vinculadas a hielo_ventas):
+    1. Elimina cualquier salida tipo='VENTA' cuyo pedido esté en PROGRAMADO, no exista, o esté anulado sin entrega.
+    2. Asegura exactamente 1 salida tipo='VENTA' con cantidad+bonificación para cada venta activa ENTREGADA.
+    No modifica MERMA, DEVOLUCION_VENTA ni movimientos manuales de producción/compra/ajuste.
+    """
+    eliminados_prog = 0
+    faltantes_creados = 0
+    corregidos = 0
+
+    ventas_rows = conn.execute(
+        "SELECT id, fecha, fecha_entrega_real, producto, cantidad, bonificacion, cliente_nombre, "
+        "creado_por, COALESCE(anulada, 0) AS anulada, "
+        "COALESCE(destino_devolucion, '') AS destino_devolucion, "
+        "COALESCE(estado_entrega, 'ENTREGADO') AS estado_entrega "
+        "FROM hielo_ventas"
+    ).fetchall()
+    ventas_map = {int(r["id"]): r for r in ventas_rows}
+
+    movs_venta = conn.execute(
+        "SELECT id, venta_id, producto, cantidad, fecha FROM hielo_stock_mov "
+        "WHERE tipo='VENTA' AND venta_id IS NOT NULL ORDER BY id ASC"
+    ).fetchall()
+    movs_por_venta: Dict[int, List[sqlite3.Row]] = {}
+    for mv in movs_venta:
+        vid = int(mv["venta_id"])
+        hv = ventas_map.get(vid)
+        if not hv:
+            conn.execute("DELETE FROM hielo_stock_mov WHERE id=?", (int(mv["id"]),))
+            eliminados_prog += 1
+            continue
+        est_ent = (hv["estado_entrega"] or "ENTREGADO").strip().upper()
+        anulada = int(hv["anulada"] or 0) == 1
+        dest = (hv["destino_devolucion"] or "").strip().upper()
+        if est_ent == "PROGRAMADO" or (anulada and dest == "NO_ENTREGADO"):
+            conn.execute("DELETE FROM hielo_stock_mov WHERE id=?", (int(mv["id"]),))
+            eliminados_prog += 1
+            continue
+        movs_por_venta.setdefault(vid, []).append(mv)
+
+    for vid, hv in ventas_map.items():
+        if int(hv["anulada"] or 0) == 1:
+            continue
+        if (hv["estado_entrega"] or "ENTREGADO").strip().upper() != "ENTREGADO":
+            continue
+        tot_b = int(hv["cantidad"] or 0) + max(0, int(hv["bonificacion"] or 0))
+        prod = (hv["producto"] or "").strip().upper()
+        f_ref = (hv["fecha_entrega_real"] or hv["fecha"] or "")[:10]
+        lista = movs_por_venta.get(vid, [])
+        if not lista:
+            bono_txt = f" (+{int(hv['bonificacion'])} bono)" if int(hv["bonificacion"] or 0) > 0 else ""
+            conn.execute(
+                "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, ubicacion, notas, creado_por) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    f_ref, prod, "VENTA", tot_b, vid, "CONGELADORA",
+                    f"Venta #{vid} — {(hv['cliente_nombre'] or '')[:80]}{bono_txt}",
+                    (hv["creado_por"] or "")[:64],
+                ),
+            )
+            faltantes_creados += 1
+        else:
+            keep = lista[0]
+            if len(lista) > 1:
+                for dup in lista[1:]:
+                    conn.execute("DELETE FROM hielo_stock_mov WHERE id=?", (int(dup["id"]),))
+                    corregidos += 1
+            if int(keep["cantidad"] or 0) != tot_b or (keep["producto"] or "").strip().upper() != prod:
+                conn.execute(
+                    "UPDATE hielo_stock_mov SET producto=?, cantidad=?, fecha=? WHERE id=?",
+                    (prod, tot_b, f_ref, int(keep["id"])),
+                )
+                corregidos += 1
+
+    return {
+        "eliminados_programados": eliminados_prog,
+        "faltantes_creados": faltantes_creados,
+        "corregidos": corregidos,
+    }
+
+
+def _migrar_v48_congeladora_y_sedes(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v4.8.0 (aditiva, cero pérdida de datos):
+    - Reconcilia siempre el Kardex de hielo para que ningún pedido PROGRAMADO descuente stock.
+    - Una sola vez: migra stock actual de 'CAMARA_FRIO' a 'CONGELADORA' (339L real),
+      siembra Congeladora 339L (OPERATIVA, 442 kWh/año = 1.3 kWh/año/L) y
+      Cámara de Frío (PLANIFICADA, aún sin invertir).
+    """
+    reconciliar_kardex_hielo(conn)
+
+    flag = conn.execute("SELECT valor FROM config WHERE clave='migracion_congeladora_339l_v48'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+
+    conn.execute(
+        "UPDATE hielo_stock_mov SET ubicacion='CONGELADORA' "
+        "WHERE ubicacion IS NULL OR TRIM(ubicacion)='' OR UPPER(TRIM(ubicacion))='CAMARA_FRIO'"
+    )
+
+    if conn.execute("SELECT COUNT(*) FROM hielo_maquinas WHERE tipo='CONGELADORA'").fetchone()[0] == 0:
+        conn.execute(
+            "INSERT INTO hielo_maquinas("
+            "nombre, tipo, capacidad_nominal_kg, capacidad_real_kg, bolsas_15kg_dia, "
+            "potencia_kw, horas_dia, adquisicion_tipo, costo_adquisicion, vida_util_meses, estado, notas"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "Congeladora 339L (Almacenamiento actual)",
+                "CONGELADORA",
+                0.0,
+                0.0,
+                0.0,
+                0.0505,
+                24.0,
+                "PREOPERATIVO_SIN_FACTURA",
+                0.0,
+                60,
+                "OPERATIVA",
+                "339 L · 442 kWh/año (1.3 kWh/año/litro ≈ 1.21 kWh/día). Almacenamiento actual de bolsas listas.",
+            ),
+        )
+
+    if conn.execute("SELECT COUNT(*) FROM hielo_maquinas WHERE tipo='CAMARA_FRIO'").fetchone()[0] == 0:
+        conn.execute(
+            "INSERT INTO hielo_maquinas("
+            "nombre, tipo, capacidad_nominal_kg, capacidad_real_kg, bolsas_15kg_dia, "
+            "potencia_kw, horas_dia, adquisicion_tipo, costo_adquisicion, vida_util_meses, estado, notas"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "Cámara de Frío (Planificada)",
+                "CAMARA_FRIO",
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                24.0,
+                "CON_FACTURA_RUC",
+                0.0,
+                60,
+                "PLANIFICADA",
+                "Aún sin invertir; planificada junto con nueva máquina fabricadora de hielo (300–600 kg/día).",
+            ),
+        )
+
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_congeladora_339l_v48', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

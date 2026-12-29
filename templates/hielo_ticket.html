@@ -55,6 +55,7 @@
 
     <div class="sep"></div>
     <div class="row"><span><strong>Cliente:</strong></span><span>{{ v.cliente_nombre }}</span></div>
+    {% if v.sede_nombre %}<div class="row"><span><strong>Sede / Local:</strong></span><span>{{ v.sede_nombre }}</span></div>{% endif %}
     {% if v.dni %}<div class="row"><span><strong>DNI/RUC:</strong></span><span>{{ v.dni }}</span></div>{% endif %}
     {% if v.telefono %}<div class="row"><span><strong>Teléfono:</strong></span><span>{{ v.telefono }}</span></div>{% endif %}
     <div class="row"><span><strong>Distrito:</strong></span><span>{{ v.distrito }}</span></div>
@@ -109,6 +110,9 @@
 
   <div class="actions">
     <button type="button" onclick="window.print()" class="act-btn primary">🖨️ Imprimir Ticket / PDF</button>
+    {% if maps_link %}
+    <a href="{{ maps_link }}" target="_blank" rel="noopener noreferrer" class="act-btn">🗺️ Google Maps</a>
+    {% endif %}
     {% if wa_url %}
     <a href="{{ wa_url }}" target="_blank" rel="noopener noreferrer" class="act-btn wa">💬 Enviar por WhatsApp</a>
     {% endif %}
