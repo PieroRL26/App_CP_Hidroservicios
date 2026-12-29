@@ -19,15 +19,21 @@
   </div>
   </div>
 
-  <div class="flex justify-end">
-    <input id="buscar-clientes-rapido" type="search" data-count-target="#clientes-count-badge" oninput="filtrarTabla('buscar-clientes-rapido', 'tbody-clientes')" placeholder="Filtro instantáneo en esta lista..." class="input input-bordered input-xs w-full sm:w-64 bg-white" />
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap gap-1.5" id="cli-filter-bar">
+      <button type="button" data-cli-filtro="TODOS" onclick="setFiltroClientes('TODOS')" class="btn btn-xs btn-primary text-white cli-tab">Todos</button>
+      <button type="button" data-cli-filtro="RUC" onclick="setFiltroClientes('RUC')" class="btn btn-xs btn-ghost border border-slate-200 bg-white cli-tab">Con RUC (B2B)</button>
+      <button type="button" data-cli-filtro="DNI" onclick="setFiltroClientes('DNI')" class="btn btn-xs btn-ghost border border-slate-200 bg-white cli-tab">Con DNI</button>
+      <button type="button" data-cli-filtro="DEUDA" onclick="setFiltroClientes('DEUDA')" class="btn btn-xs btn-ghost border border-slate-200 bg-white cli-tab">Con deuda CxC</button>
+    </div>
+    <input id="buscar-clientes-rapido" type="search" oninput="aplicarFiltroYPaginacionClientes(1)" placeholder="Filtro instantáneo en esta lista..." class="input input-bordered input-xs w-full sm:w-64 bg-white" />
   </div>
 
   <table class="table table-xs w-full">
     <thead><tr class="text-slate-500"><th>Cliente / Doc.</th><th>Zona</th><th>WhatsApp</th><th>Frec. (días)</th><th>Bidones Prest.</th><th>Total Compras</th><th>CxC</th><th>Acciones</th></tr></thead>
     <tbody id="tbody-clientes">
       {% for c in clientes %}
-      <tr class="hover">
+      <tr class="hover cli-row" data-doctipo="{{ c.doc_tipo or '' }}" data-cxc="{{ c.cxc or 0 }}">
         <td>
           <a href="/clientes/{{ c.id }}" class="font-bold text-sky-700 hover:underline">{{ c.nombre }}</a>
           <div class="text-[10px] text-slate-400">
@@ -53,6 +59,14 @@
       {% endfor %}
     </tbody>
   </table>
+  <div id="cli-pager" class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+    <span id="cli-pager-info"></span>
+    <div class="flex items-center gap-1.5">
+      <button type="button" id="cli-prev" onclick="cambiarPaginaClientes(-1)" class="btn btn-xs btn-outline border-slate-300">← Ant.</button>
+      <span id="cli-page-lbl" class="font-semibold px-2">1 / 1</span>
+      <button type="button" id="cli-next" onclick="cambiarPaginaClientes(1)" class="btn btn-xs btn-outline border-slate-300">Sig. →</button>
+    </div>
+  </div>
 </section>
 
 <!-- Modal Nuevo / Editar Cliente -->
@@ -159,6 +173,57 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   const cliForm = document.querySelector('#modal-cliente form');
   if (cliForm) cliForm.addEventListener('submit', limpiarBorradorCliente);
+  aplicarFiltroYPaginacionClientes(1);
 });
+
+let CLI_FILTRO_ACT = 'TODOS';
+let CLI_PAGE_ACT = 1;
+const CLI_PER_PAGE = 30;
+
+function setFiltroClientes(filtro) {
+  CLI_FILTRO_ACT = filtro;
+  document.querySelectorAll('.cli-tab').forEach(btn => {
+    const ok = btn.dataset.cliFiltro === filtro;
+    btn.classList.toggle('btn-primary', ok);
+    btn.classList.toggle('text-white', ok);
+    btn.classList.toggle('btn-ghost', !ok);
+  });
+  aplicarFiltroYPaginacionClientes(1);
+}
+
+function cambiarPaginaClientes(delta) {
+  aplicarFiltroYPaginacionClientes(CLI_PAGE_ACT + delta);
+}
+
+function aplicarFiltroYPaginacionClientes(page) {
+  const q = normalizarTextoFiltro((document.getElementById('buscar-clientes-rapido')?.value || '').trim());
+  const allRows = Array.from(document.querySelectorAll('#tbody-clientes tr.cli-row'));
+  const matched = allRows.filter(tr => {
+    const dt = tr.dataset.doctipo || '';
+    const cxc = parseFloat(tr.dataset.cxc || '0');
+    const okFiltro =
+      CLI_FILTRO_ACT === 'TODOS' ||
+      (CLI_FILTRO_ACT === 'RUC' && dt === '6') ||
+      (CLI_FILTRO_ACT === 'DNI' && dt === '1') ||
+      (CLI_FILTRO_ACT === 'DEUDA' && cxc > 0.01);
+    const okTxt = !q || normalizarTextoFiltro(tr.textContent).includes(q);
+    return okFiltro && okTxt;
+  });
+  const totalPages = Math.max(1, Math.ceil(matched.length / CLI_PER_PAGE));
+  CLI_PAGE_ACT = Math.max(1, Math.min(page || 1, totalPages));
+  const start = (CLI_PAGE_ACT - 1) * CLI_PER_PAGE;
+  const pageSet = new Set(matched.slice(start, start + CLI_PER_PAGE));
+  allRows.forEach(tr => tr.classList.toggle('hidden', !pageSet.has(tr)));
+  const badge = document.getElementById('clientes-count-badge');
+  if (badge) badge.textContent = `${matched.length} cliente${matched.length === 1 ? '' : 's'}`;
+  const info = document.getElementById('cli-pager-info');
+  if (info) info.textContent = `Mostrando ${pageSet.size} de ${matched.length}`;
+  const lbl = document.getElementById('cli-page-lbl');
+  if (lbl) lbl.textContent = `${CLI_PAGE_ACT} / ${totalPages}`;
+  const prev = document.getElementById('cli-prev');
+  const next = document.getElementById('cli-next');
+  if (prev) prev.disabled = CLI_PAGE_ACT <= 1;
+  if (next) next.disabled = CLI_PAGE_ACT >= totalPages;
+}
 </script>
 {% endblock %}

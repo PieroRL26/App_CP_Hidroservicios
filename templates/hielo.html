@@ -54,6 +54,15 @@
       <button type="button" onclick="openModal('modal-nueva-venta-hielo'); cotizarHielo();" class="btn btn-xs btn-primary text-white">+ Venta</button>
       <button type="button" onclick="openModal('modal-nuevo-gasto-hielo')" class="btn btn-xs bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">+ Gasto</button>
       <button type="button" onclick="abrirNuevoStockHielo()" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Stock / Prod.</button>
+      <button type="button" onclick="abrirCierreDiaHielo()" class="btn btn-xs btn-outline border-emerald-500 text-emerald-800 bg-white">📊 Cierre día</button>
+      <div class="dropdown dropdown-end">
+        <label tabindex="0" class="btn btn-xs btn-ghost border border-slate-200 bg-white">📥 CSV</label>
+        <ul tabindex="0" class="dropdown-content menu p-1.5 shadow-xl bg-white border border-slate-200 rounded-xl w-40 text-xs z-40 mt-1">
+          <li><a href="/hielo/export/csv?tipo=ventas&periodo={{ periodo }}&fase={{ fase }}">Ventas (.csv)</a></li>
+          <li><a href="/hielo/export/csv?tipo=gastos&periodo={{ periodo }}&fase={{ fase }}">Gastos (.csv)</a></li>
+          <li><a href="/hielo/export/csv?tipo=kardex&periodo={{ periodo }}&fase={{ fase }}">Kardex (.csv)</a></li>
+        </ul>
+      </div>
       <button type="button" onclick="window.print()" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🖨️</button>
     </div>
   </div>
@@ -400,7 +409,15 @@
         <span class="pill pill-red">{{ res.ventas_anuladas_count }} anulada{{ '' if res.ventas_anuladas_count == 1 else 's' }}</span>
         {% endif %}
       </div>
-      <input id="buscar-hielo-ventas" type="search" placeholder="Buscar cliente, DNI, producto o distrito..." oninput="filtrarTabla('buscar-hielo-ventas', 'tbody-hielo-ventas')" class="input input-bordered input-xs w-full sm:w-64 bg-white no-print" />
+      <div class="flex flex-wrap items-center gap-1.5 no-print">
+        <div class="flex flex-wrap gap-1" id="hv-estado-bar">
+          <button type="button" data-hv-filtro="TODAS" onclick="setFiltroVentasHielo('TODAS')" class="btn btn-xs btn-primary text-white hv-tab">Todas</button>
+          <button type="button" data-hv-filtro="ACTIVAS" onclick="setFiltroVentasHielo('ACTIVAS')" class="btn btn-xs btn-ghost border border-slate-200 bg-white hv-tab">Activas</button>
+          <button type="button" data-hv-filtro="POR_COBRAR" onclick="setFiltroVentasHielo('POR_COBRAR')" class="btn btn-xs btn-ghost border border-slate-200 bg-white hv-tab">Por cobrar</button>
+          <button type="button" data-hv-filtro="ANULADAS" onclick="setFiltroVentasHielo('ANULADAS')" class="btn btn-xs btn-ghost border border-slate-200 bg-white hv-tab">Anuladas</button>
+        </div>
+        <input id="buscar-hielo-ventas" type="search" placeholder="Buscar cliente, DNI, producto..." oninput="aplicarFiltroVentasHielo()" class="input input-bordered input-xs w-full sm:w-56 bg-white" />
+      </div>
     </div>
     <div class="overflow-x-auto">
       <table id="tbl-hielo-ventas" class="table table-xs w-full">
@@ -422,7 +439,7 @@
           {% for v in res.ventas %}
           {% set es_anul = (v.anulada == 1) %}
           {% set saldo = (0.0 if es_anul else (v.total - v.pagado)|round(2)) %}
-          <tr class="{{ 'opacity-65 bg-rose-50/40' if es_anul else '' }}">
+          <tr class="hv-row {{ 'opacity-65 bg-rose-50/40' if es_anul else '' }}" data-anulada="{{ '1' if es_anul else '0' }}" data-saldo="{{ saldo }}">
             <td class="whitespace-nowrap tabular-nums text-slate-600">{{ v.fecha }}</td>
             <td>
               <div class="font-semibold {{ 'line-through text-slate-500' if es_anul else 'text-slate-800' }}">{{ v.cliente_nombre }}</div>
@@ -457,6 +474,9 @@
               <div class="text-[10px] mt-0.5 font-semibold {{ 'text-cyan-700' if v.destino_devolucion == 'DEVOLVER_STOCK' else 'text-amber-700' }}">
                 {{ '↩ Reingresó stock' if v.destino_devolucion == 'DEVOLVER_STOCK' else '💧 Merma' }}
               </div>
+              {% if (v.monto_reembolso or 0) > 0 %}
+              <div class="text-[10px] font-bold text-rose-700 tabular-nums">Reemb.: S/ {{ '%.2f'|format(v.monto_reembolso) }}</div>
+              {% endif %}
               {% else %}
                 {% if v.estado_pago == 'PAGADO' %}
                 <span class="pill pill-green">PAGADO</span>
@@ -780,15 +800,54 @@
           </span>
         </label>
       </div>
-      <div>
-        <label class="block text-[11px] font-semibold text-slate-700 mb-1">Motivo de devolución / anulación</label>
-        <input type="text" name="motivo" id="av-motivo" maxlength="240" placeholder="Ej. Devolución tolerada en etapa preoperativa" class="input input-bordered input-sm w-full bg-white" />
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div class="sm:col-span-2">
+          <label class="block text-[11px] font-semibold text-slate-700 mb-1">Motivo de devolución / anulación</label>
+          <input type="text" name="motivo" id="av-motivo" maxlength="240" placeholder="Ej. Devolución tolerada en etapa preoperativa" class="input input-bordered input-sm w-full bg-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-700 mb-1">Reembolso (S/)</label>
+          <input type="number" step="0.01" min="0" name="monto_reembolso" id="av-reembolso" value="0.00" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+        </div>
       </div>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-anular-venta-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
         <button type="submit" class="btn btn-warning btn-sm text-amber-950 font-bold">Confirmar Anulación</button>
       </div>
     </form>
+  </div>
+</dialog>
+
+<!-- Modal Cierre de Caja Diario (Hielo) -->
+<dialog id="modal-cierre-hielo" class="modal">
+  <div class="modal-box bg-white max-w-lg space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <h3 class="font-bold text-sm text-slate-900">📊 Cierre de Caja Diario · Hielo</h3>
+      <button type="button" onclick="closeModal('modal-cierre-hielo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <div class="flex items-center gap-2 text-xs">
+      <label class="font-semibold text-slate-600">Fecha:</label>
+      <input type="date" id="cd-fecha" value="{{ hoy }}" onchange="cargarCierreDiaHielo()" class="input input-bordered input-xs bg-white" />
+      <button type="button" onclick="cargarCierreDiaHielo()" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Actualizar</button>
+    </div>
+    <div id="cd-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+      <div class="rounded-xl bg-sky-50 border border-sky-200 p-2.5"><div class="text-[10px] text-sky-700">Cobrado</div><div id="cd-cobrado" class="font-extrabold text-sm tabular-nums">S/ 0.00</div></div>
+      <div class="rounded-xl bg-rose-50 border border-rose-200 p-2.5"><div class="text-[10px] text-rose-700">Gastos</div><div id="cd-gastos" class="font-extrabold text-sm tabular-nums">S/ 0.00</div></div>
+      <div class="rounded-xl bg-amber-50 border border-amber-200 p-2.5"><div class="text-[10px] text-amber-800">Reembolsos</div><div id="cd-reemb" class="font-extrabold text-sm tabular-nums">S/ 0.00</div></div>
+      <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5"><div class="text-[10px] text-emerald-700">Caja Neta</div><div id="cd-neta" class="font-extrabold text-sm tabular-nums">S/ 0.00</div></div>
+    </div>
+    <div class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 flex items-center justify-between text-xs">
+      <span class="font-semibold text-slate-700">💵 Efectivo en mano (Efectivo cobr. − gast. − reemb.)</span>
+      <strong id="cd-efectivo" class="text-sm text-slate-900 tabular-nums">S/ 0.00</strong>
+    </div>
+    <div class="space-y-1 text-xs">
+      <label class="font-semibold text-slate-600">Resumen listo para WhatsApp:</label>
+      <textarea id="cd-wa-text" readonly rows="8" class="textarea textarea-bordered textarea-xs w-full bg-white font-mono text-[11px]"></textarea>
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <button type="button" id="cd-copy-btn" onclick="copiarCierreWhatsApp()" class="btn btn-success btn-sm text-white">📋 Copiar para WhatsApp</button>
+      <button type="button" onclick="closeModal('modal-cierre-hielo')" class="btn btn-ghost btn-sm">Cerrar</button>
+    </div>
   </div>
 </dialog>
 
@@ -1634,6 +1693,60 @@
     }
   }
 
+  let HV_FILTRO_ACT = 'TODAS';
+  function setFiltroVentasHielo(f) {
+    HV_FILTRO_ACT = f;
+    document.querySelectorAll('.hv-tab').forEach((btn) => {
+      const ok = btn.dataset.hvFiltro === f;
+      btn.classList.toggle('btn-primary', ok);
+      btn.classList.toggle('text-white', ok);
+      btn.classList.toggle('btn-ghost', !ok);
+    });
+    aplicarFiltroVentasHielo();
+  }
+  function aplicarFiltroVentasHielo() {
+    const q = normalizarTextoFiltro((document.getElementById('buscar-hielo-ventas')?.value || '').trim());
+    document.querySelectorAll('#tbody-hielo-ventas tr.hv-row').forEach((tr) => {
+      const anulada = tr.dataset.anulada === '1';
+      const saldo = parseFloat(tr.dataset.saldo || '0');
+      const okEst =
+        HV_FILTRO_ACT === 'TODAS' ||
+        (HV_FILTRO_ACT === 'ACTIVAS' && !anulada) ||
+        (HV_FILTRO_ACT === 'POR_COBRAR' && !anulada && saldo > 0.01) ||
+        (HV_FILTRO_ACT === 'ANULADAS' && anulada);
+      const okTxt = !q || normalizarTextoFiltro(tr.textContent).includes(q);
+      tr.classList.toggle('hidden', !(okEst && okTxt));
+    });
+  }
+
+  async function abrirCierreDiaHielo() {
+    openModal('modal-cierre-hielo');
+    await cargarCierreDiaHielo();
+  }
+  async function cargarCierreDiaHielo() {
+    const f = document.getElementById('cd-fecha')?.value || '';
+    try {
+      const r = await fetch(`/api/hielo/cierre-dia?fecha=${encodeURIComponent(f)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      document.getElementById('cd-cobrado').textContent = `S/ ${Number(d.cobrado_total || 0).toFixed(2)}`;
+      document.getElementById('cd-gastos').textContent = `S/ ${Number(d.gastos_total || 0).toFixed(2)}`;
+      document.getElementById('cd-reemb').textContent = `S/ ${Number(d.reembolsos_total || 0).toFixed(2)}`;
+      document.getElementById('cd-neta').textContent = `S/ ${Number(d.caja_neta_dia || 0).toFixed(2)}`;
+      document.getElementById('cd-efectivo').textContent = `S/ ${Number(d.efectivo_en_mano || 0).toFixed(2)}`;
+      document.getElementById('cd-wa-text').value = d.texto_whatsapp || '';
+    } catch (_e) {}
+  }
+  function copiarCierreWhatsApp() {
+    const txt = document.getElementById('cd-wa-text')?.value || '';
+    navigator.clipboard.writeText(txt).then(() => {
+      const b = document.getElementById('cd-copy-btn');
+      if (!b) return;
+      b.textContent = '✅ Copiado';
+      setTimeout(() => { b.textContent = '📋 Copiar para WhatsApp'; }, 2000);
+    });
+  }
+
   function abrirAnularVentaHielo(id) {
     const v = HIELO_VENTAS_MAP[id];
     if (!v) return;
@@ -1643,6 +1756,8 @@
     document.getElementById('av-resumen').textContent =
       `${v.cliente_nombre} · ${v.cantidad}x ${prodTxt} · S/ ${Number(v.total || 0).toFixed(2)}`;
     document.getElementById('av-motivo').value = '';
+    const rInp = document.getElementById('av-reembolso');
+    if (rInp) rInp.value = '0.00';
     openModal('modal-anular-venta-hielo');
   }
 

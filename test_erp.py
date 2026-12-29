@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "4.1.0"
+    assert APP_VERSION == "4.2.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.1.0"
+    assert APP_VERSION == "4.2.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "4.1.0"
+    assert APP_VERSION == "4.2.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.1.0"
+    assert APP_VERSION == "4.2.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3166,6 +3166,137 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
         for ruta in ("/", "/productos", "/configuracion"):
             rv = client.get(ruta)
             assert rv.status_code == 200 and "erp-collapsible" in rv.text
+
+
+def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
+    """Valida v4.2.0:
+    - GZipMiddleware activo.
+    - Cierre de caja diario de hielo con reembolsos y resumen WhatsApp.
+    - Exportación CSV de ventas/gastos/kardex con protección anti-formula-injection.
+    - Nota de Crédito SOL (tipo 07) en /ventas/{id}/sunat-portal.
+    - Subida, servicio (CSP sandbox + nosniff) y eliminación segura de Hoja de Seguridad PDF (SDS).
+    - Presencia de paleta Ctrl+K, barra móvil y pestañas en /ventas y /finanzas.
+    """
+    import app as erp_app
+    import database
+    import routers.productos as prod_router
+    import services
+    from models import APP_VERSION
+
+    assert APP_VERSION == "4.2.0"
+    sds_dir = tmp_path / "sds_files"
+    sds_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
+    monkeypatch.setattr(services, "PRODUCTOS_SDS_DIR", sds_dir)
+    monkeypatch.setattr(prod_router, "PRODUCTOS_SDS_DIR", sds_dir)
+
+    hoy = date.today()
+    per = f"{hoy.year:04d}-{hoy.month:02d}"
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+
+        # 1) Compresión GZip
+        r_gz = client.get("/hielo", headers={"Accept-Encoding": "gzip"})
+        assert r_gz.status_code == 200
+        assert r_gz.headers.get("content-encoding") == "gzip"
+
+        # 2) Ventas (Efectivo + Yape) + Gasto (Efectivo) + Anulación con reembolso
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "10",
+            "precio_unit": "3.00", "delivery_cobrado": "0", "bonificacion": "0",
+            "modo_cliente": "varios", "cliente_nombre": "Clientes varios",
+            "distrito": "Ancón", "medio_pago": "EFECTIVO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE3KG", "cantidad": "5",
+            "precio_unit": "6.00", "delivery_cobrado": "0", "bonificacion": "0",
+            "modo_cliente": "nuevo", "cliente_nombre": "=SUM(A1)",
+            "distrito": "Ancón", "medio_pago": "YAPE_PLIN", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/gastos", data={
+            "fecha": hoy.isoformat(), "categoria": "Bolsas y Precintos",
+            "descripcion": "Bolsas", "monto": "10.00", "medio_pago": "EFECTIVO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "4",
+            "precio_unit": "3.50", "delivery_cobrado": "0", "bonificacion": "0",
+            "modo_cliente": "nuevo", "cliente_nombre": "Devuelto Reemb",
+            "distrito": "Ancón", "medio_pago": "EFECTIVO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            dev_id = conn.execute("SELECT id FROM hielo_ventas WHERE cliente_nombre='Devuelto Reemb'").fetchone()[0]
+        assert client.post(f"/hielo/ventas/{dev_id}/anular", data={
+            "destino_devolucion": "MERMA", "motivo": "Reembolso acordado",
+            "monto_reembolso": "10.00", "periodo": per, "fase": "TODOS",
+        }, follow_redirects=False).status_code == 303
+
+        r_cd = client.get(f"/api/hielo/cierre-dia?fecha={hoy.isoformat()}")
+        assert r_cd.status_code == 200
+        cd = r_cd.json()
+        assert cd["cobrado_total"] == pytest.approx(60.00)
+        assert cd["gastos_total"] == pytest.approx(10.00)
+        assert cd["reembolsos_total"] == pytest.approx(10.00)
+        assert cd["caja_neta_dia"] == pytest.approx(40.00)
+        assert cd["efectivo_en_mano"] == pytest.approx(10.00)  # 30 - 10 - 10
+        assert "CIERRE DE CAJA HIELO" in cd["texto_whatsapp"]
+
+        # 3) Exportación CSV segura (anti-formula-injection)
+        r_csv_v = client.get(f"/hielo/export/csv?tipo=ventas&periodo={per}&fase=TODOS")
+        assert r_csv_v.status_code == 200 and "text/csv" in r_csv_v.headers["content-type"]
+        assert "'=SUM(A1)" in r_csv_v.text
+        assert client.get(f"/hielo/export/csv?tipo=gastos&periodo={per}").status_code == 200
+        assert client.get(f"/hielo/export/csv?tipo=kardex&periodo={per}").status_code == 200
+
+        # 4) Nota de Crédito SOL en ventas
+        with database.db_session(seeded_env) as conn:
+            vid = conn.execute("SELECT id FROM ventas ORDER BY id DESC LIMIT 1").fetchone()[0]
+        assert client.post(f"/ventas/{vid}/sunat-portal", data={
+            "estado": "EMITIDO_PORTAL", "nro_portal": "EB01-000099", "nota_credito": "EB01-NC-001", "next_url": "/ventas",
+        }, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            vr = conn.execute("SELECT sunat_portal_nro, sunat_nota_credito FROM ventas WHERE id=?", (vid,)).fetchone()
+            assert vr["sunat_portal_nro"] == "EB01-000099" and vr["sunat_nota_credito"] == "EB01-NC-001"
+
+        # 5) Subida segura de PDF SDS
+        r_bad_ext = client.post(
+            "/productos/ICE15KG/sds",
+            files={"archivo": ("bad.txt", b"hola", "text/plain")},
+            follow_redirects=False,
+        )
+        assert r_bad_ext.status_code == 303 and "err=" in r_bad_ext.headers["location"]
+        r_bad_magic = client.post(
+            "/productos/ICE15KG/sds",
+            files={"archivo": ("fake.pdf", b"not-a-pdf", "application/pdf")},
+            follow_redirects=False,
+        )
+        assert r_bad_magic.status_code == 303 and "err=" in r_bad_magic.headers["location"]
+        assert list(sds_dir.iterdir()) == []
+
+        r_ok_pdf = client.post(
+            "/productos/ICE15KG/sds",
+            files={"archivo": ("hoja_seguridad.pdf", b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n", "application/pdf")},
+            follow_redirects=False,
+        )
+        assert r_ok_pdf.status_code == 303 and "msg=" in r_ok_pdf.headers["location"]
+        r_get_pdf = client.get("/productos/ICE15KG/sds")
+        assert r_get_pdf.status_code == 200
+        assert r_get_pdf.headers.get("content-type") == "application/pdf"
+        assert r_get_pdf.headers.get("content-security-policy") == "default-src 'none'; sandbox"
+        assert r_get_pdf.headers.get("x-content-type-options") == "nosniff"
+        assert client.post("/productos/ICE15KG/sds/eliminar", follow_redirects=False).status_code == 303
+        assert list(sds_dir.iterdir()) == []
+
+        # 6) Elementos UX v4.2
+        assert 'id="modal-cmd-palette"' in client.get("/").text
+        assert 'id="modal-cierre-hielo"' in client.get("/hielo").text
+        assert 'data-ventas-tab="sunat"' in client.get("/ventas").text
+        assert 'data-fin-tab="docs"' in client.get("/finanzas").text
+        assert 'id="modal-sds-producto"' in client.get("/productos").text
+        assert 'id="cli-pager"' in client.get("/clientes").text
+
 
 
 

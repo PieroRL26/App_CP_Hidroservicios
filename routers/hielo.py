@@ -8,16 +8,19 @@ Incluye:
 """
 from __future__ import annotations
 
+import csv
+import io
 from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Form, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 import security
 from database import db_session
 from hielo_ops import (
     calcular_costo_real_bolsa,
+    cierre_caja_diario_hielo,
     eliminar_maquina_hielo,
     guardar_maquina_hielo,
     listar_maquinas_hielo,
@@ -426,12 +429,98 @@ def post_hielo_cobrar(
         return redir(f"/hielo?periodo={per}", err=str(exc))
 
 
+def _csv_safe(val):
+    if isinstance(val, str) and val.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + val
+    return val
+
+
+@router.get("/api/hielo/cierre-dia")
+def api_hielo_cierre_dia(request: Request, fecha: str = Query("")):
+    with db_session() as conn:
+        require_module(request, conn, "hielo")
+        try:
+            data = cierre_caja_diario_hielo(conn, fecha)
+            return JSONResponse(data)
+        except BusinessError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
+@router.get("/hielo/export/csv")
+def export_hielo_csv(
+    request: Request,
+    tipo: str = Query("ventas"),
+    periodo: str = Query(""),
+    fase: str = Query("TODOS"),
+):
+    per = _periodo_valido(periodo)
+    fase_ok = _fase_valida(fase)
+    tp = (tipo or "ventas").strip().lower()
+    if tp not in ("ventas", "gastos", "kardex"):
+        tp = "ventas"
+    with db_session() as conn:
+        require_module(request, conn, "hielo")
+        res = resumen_hielo(conn, per, fase=fase_ok)
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    if tp == "ventas":
+        w.writerow([
+            "ID", "Fecha", "Fase", "Cliente", "DNI_RUC", "Telefono", "Distrito",
+            "Producto", "Cantidad", "Bono", "PrecioUnit", "Delivery", "Total",
+            "Cobrado", "MedioPago", "Estado", "Anulada", "DestinoDevolucion",
+            "Reembolso", "MotivoAnulacion", "Observaciones",
+        ])
+        for v in res["ventas"]:
+            w.writerow([
+                v["id"], _csv_safe(v["fecha"]), _csv_safe(v.get("periodo_contable", "PREOPERATIVO")),
+                _csv_safe(v["cliente_nombre"]), _csv_safe(v.get("dni", "")),
+                _csv_safe(v.get("telefono", "")), _csv_safe(v.get("distrito", "")),
+                _csv_safe(v["producto"]), v["cantidad"], v.get("bonificacion", 0),
+                f"{float(v['precio_unit'] or 0):.2f}", f"{float(v.get('delivery_cobrado') or 0):.2f}",
+                f"{float(v['total'] or 0):.2f}", f"{float(v.get('pagado') or 0):.2f}",
+                _csv_safe(v.get("medio_pago", "")), _csv_safe(v.get("estado_pago", "")),
+                "SI" if int(v.get("anulada") or 0) else "NO",
+                _csv_safe(v.get("destino_devolucion", "")),
+                f"{float(v.get('monto_reembolso') or 0):.2f}",
+                _csv_safe(v.get("motivo_anulacion", "")),
+                _csv_safe(v.get("observaciones", "")),
+            ])
+    elif tp == "gastos":
+        w.writerow(["ID", "Fecha", "Fase", "Categoria", "Descripcion", "Proveedor", "MedioPago", "Monto", "Observaciones"])
+        for g in res["gastos"]:
+            w.writerow([
+                g["id"], _csv_safe(g["fecha"]), _csv_safe(g.get("periodo_contable", "PREOPERATIVO")),
+                _csv_safe(g["categoria"]), _csv_safe(g["descripcion"]),
+                _csv_safe(g.get("proveedor", "")), _csv_safe(g.get("medio_pago", "")),
+                f"{float(g['monto'] or 0):.2f}", _csv_safe(g.get("observaciones", "")),
+            ])
+    else:
+        w.writerow(["ID", "Fecha", "Producto", "Tipo", "Ubicacion", "Maquina", "Signo", "Cantidad", "Saldo", "Inicio", "Fin", "Notas"])
+        for m in res["kardex"]:
+            ini = f"{m.get('fecha_inicio', '')} {m.get('hora_inicio', '')}".strip()
+            fin = f"{m.get('fecha_fin', '')} {m.get('hora_fin', '')}".strip()
+            w.writerow([
+                m["id"], _csv_safe(m["fecha"]), _csv_safe(m["producto"]), _csv_safe(m["tipo"]),
+                _csv_safe(m.get("ubicacion", "CAMARA_FRIO")), _csv_safe(m.get("maquina_nombre", "")),
+                "+" if m.get("signo", 1) > 0 else "-", m["cantidad"], m.get("saldo_resultante", 0),
+                _csv_safe(ini), _csv_safe(fin), _csv_safe(m.get("notas", "")),
+            ])
+    safe_per = per.replace("-", "")
+    return Response(
+        content=b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="hielo_{tp}_{safe_per}.csv"'},
+    )
+
+
 @router.post("/hielo/ventas/{venta_id}/anular")
 def post_hielo_venta_anular(
     request: Request,
     venta_id: int,
     motivo: str = Form(""),
     destino_devolucion: str = Form("DEVOLVER_STOCK"),
+    monto_reembolso: str = Form("0"),
     periodo: str = Form(""),
     fase: str = Form("TODOS"),
 ):
@@ -445,18 +534,20 @@ def post_hielo_venta_anular(
                 venta_id=venta_id,
                 motivo=motivo,
                 destino_devolucion=destino_devolucion,
+                monto_reembolso=float(to_float(monto_reembolso) or 0.0),
                 creado_por=user.get("usuario", ""),
             )
             dest_txt = "reingresó a Cámara de Frío" if info["destino_devolucion"] == "DEVOLVER_STOCK" else "quedó registrada como Merma"
+            reemb_txt = f" Reembolso: S/ {info['monto_reembolso']:.2f}." if info["monto_reembolso"] > 0 else ""
             security.log_audit(
                 conn, user, "hielo", "ANULAR_VENTA_HIELO", "hielo_venta", venta_id,
-                f"Anuló venta #{venta_id} ({info['cliente_nombre']}, {info['bolsas']}x {info['producto']}) -> {info['destino_devolucion']}. Motivo: {motivo or '-'}",
+                f"Anuló venta #{venta_id} ({info['cliente_nombre']}, {info['bolsas']}x {info['producto']}) -> {info['destino_devolucion']}.{reemb_txt} Motivo: {motivo or '-'}",
             )
         return redir(
             f"/hielo?periodo={per}&fase={fase_ok}",
-            msg=f"Venta #{venta_id} anulada y excluida de los KPIs ({info['bolsas']} bol. {dest_txt}).",
+            msg=f"Venta #{venta_id} anulada y excluida de los KPIs ({info['bolsas']} bol. {dest_txt}).{reemb_txt}",
         )
-    except BusinessError as exc:
+    except (BusinessError, ValueError) as exc:
         return redir(f"/hielo?periodo={per}&fase={fase_ok}", err=str(exc))
 
 

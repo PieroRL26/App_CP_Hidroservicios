@@ -238,3 +238,97 @@ async function guardarCatalogoNuevo(ev) {
     alert(data.detail || 'No se pudo agregar.');
   }
 }
+
+// ===== Paleta de Comandos Rápida (Ctrl+K / Cmd+K) — XSS-safe =====
+let _cmdActiveIdx = 0;
+let _cmdFiltered = [];
+
+function abrirCmdPalette() {
+  const modal = document.getElementById('modal-cmd-palette');
+  const input = document.getElementById('cmd-input');
+  if (!modal || !input) return;
+  input.value = '';
+  renderCmdList('');
+  if (!modal.hasAttribute('open')) modal.showModal();
+  setTimeout(() => input.focus(), 20);
+}
+
+function renderCmdList(query) {
+  const box = document.getElementById('cmd-list');
+  if (!box) return;
+  const items = Array.isArray(window.ERP_CMD_ITEMS) ? window.ERP_CMD_ITEMS : [];
+  const q = normalizarTextoFiltro((query || '').trim());
+  _cmdFiltered = q
+    ? items.filter((it) => normalizarTextoFiltro(`${it.label} ${it.hint}`).includes(q))
+    : items;
+  _cmdActiveIdx = 0;
+  box.innerHTML = '';
+  if (!_cmdFiltered.length) {
+    const empty = document.createElement('div');
+    empty.className = 'text-center text-slate-400 py-4';
+    empty.textContent = 'Sin coincidencias.';
+    box.appendChild(empty);
+    return;
+  }
+  _cmdFiltered.forEach((it, idx) => {
+    const a = document.createElement('a');
+    a.href = it.url;
+    a.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-lg transition-colors ' +
+      (idx === _cmdActiveIdx ? 'bg-sky-50 text-sky-900 font-semibold' : 'text-slate-700 hover:bg-slate-50');
+    a.dataset.cmdIdx = String(idx);
+    const left = document.createElement('span');
+    left.className = 'flex items-center gap-2 min-w-0';
+    const ico = document.createElement('span');
+    ico.textContent = it.icon || '•';
+    const lbl = document.createElement('span');
+    lbl.className = 'truncate';
+    lbl.textContent = it.label || '';
+    left.appendChild(ico);
+    left.appendChild(lbl);
+    const hint = document.createElement('span');
+    hint.className = 'text-[10px] text-slate-400 font-medium shrink-0';
+    hint.textContent = it.hint || '';
+    a.appendChild(left);
+    a.appendChild(hint);
+    box.appendChild(a);
+  });
+}
+
+function updateCmdHighlight() {
+  document.querySelectorAll('#cmd-list a[data-cmd-idx]').forEach((el) => {
+    const active = Number(el.dataset.cmdIdx) === _cmdActiveIdx;
+    el.classList.toggle('bg-sky-50', active);
+    el.classList.toggle('text-sky-900', active);
+    el.classList.toggle('font-semibold', active);
+    if (active) el.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    abrirCmdPalette();
+  }
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  const inp = document.getElementById('cmd-input');
+  if (!inp) return;
+  inp.addEventListener('input', () => renderCmdList(inp.value));
+  inp.addEventListener('keydown', (e) => {
+    if (!_cmdFiltered.length) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      _cmdActiveIdx = (_cmdActiveIdx + 1) % _cmdFiltered.length;
+      updateCmdHighlight();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      _cmdActiveIdx = (_cmdActiveIdx - 1 + _cmdFiltered.length) % _cmdFiltered.length;
+      updateCmdHighlight();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = _cmdFiltered[_cmdActiveIdx];
+      if (target && target.url) window.location.href = target.url;
+    }
+  });
+});

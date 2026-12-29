@@ -350,3 +350,97 @@ def simular_inversion_hielo(params: Dict[str, Any]) -> Dict[str, Any]:
         "punto_equilibrio_soles_mes": pe_soles_mes,
         "payback_meses": payback_meses,
     }
+
+
+def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
+    """Genera el corte/cierre diario de caja de hielo por medio de pago + resumen WhatsApp."""
+    from services import parse_date
+
+    f = (fecha_iso or "").strip()[:10] or date.today().isoformat()
+    parse_date(f)
+    cfg = get_config(conn)
+    marca = (cfg.get("nombre_comercial") or "ACQUA Nova").strip()
+
+    ventas_all = rows(conn.execute(
+        "SELECT * FROM hielo_ventas WHERE fecha=? ORDER BY id ASC",
+        (f,),
+    ))
+    gastos_all = rows(conn.execute(
+        "SELECT * FROM hielo_gastos WHERE fecha=? ORDER BY id ASC",
+        (f,),
+    ))
+
+    activas = [v for v in ventas_all if not int(v.get("anulada") or 0)]
+    anuladas = [v for v in ventas_all if int(v.get("anulada") or 0)]
+
+    ingresos_medio = {"EFECTIVO": 0.0, "YAPE_PLIN": 0.0, "TRANSFERENCIA": 0.0, "CREDITO": 0.0}
+    for v in activas:
+        mp = (v.get("medio_pago") or "EFECTIVO").strip().upper()
+        if mp not in ingresos_medio:
+            ingresos_medio[mp] = 0.0
+        ingresos_medio[mp] = _r2(ingresos_medio[mp] + float(v.get("pagado") or 0.0))
+
+    gastos_medio = {"EFECTIVO": 0.0, "YAPE_PLIN": 0.0, "TRANSFERENCIA": 0.0, "TARJETA": 0.0}
+    for g in gastos_all:
+        mp = (g.get("medio_pago") or "EFECTIVO").strip().upper()
+        if mp not in gastos_medio:
+            gastos_medio[mp] = 0.0
+        gastos_medio[mp] = _r2(gastos_medio[mp] + float(g.get("monto") or 0.0))
+
+    vendido_total = _r2(sum(float(v.get("total") or 0.0) for v in activas))
+    cobrado_total = _r2(sum(float(v.get("pagado") or 0.0) for v in activas))
+    por_cobrar = _r2(max(0.0, vendido_total - cobrado_total))
+    gastos_total = _r2(sum(float(g.get("monto") or 0.0) for g in gastos_all))
+    reembolsos_total = _r2(sum(float(v.get("monto_reembolso") or 0.0) for v in anuladas))
+    caja_neta = _r2(cobrado_total - gastos_total - reembolsos_total)
+    efectivo_en_mano = _r2(ingresos_medio.get("EFECTIVO", 0.0) - gastos_medio.get("EFECTIVO", 0.0) - reembolsos_total)
+
+    bolsas_15 = sum(int(v.get("cantidad") or 0) for v in activas if v.get("producto") == "ICE15KG")
+    bonos_15 = sum(int(v.get("bonificacion") or 0) for v in activas if v.get("producto") == "ICE15KG")
+    bolsas_30 = sum(int(v.get("cantidad") or 0) for v in activas if v.get("producto") == "ICE3KG")
+    bonos_30 = sum(int(v.get("bonificacion") or 0) for v in activas if v.get("producto") == "ICE3KG")
+
+    lineas_wa = [
+        f"*CIERRE DE CAJA HIELO — {marca}*",
+        f"Fecha: {f}",
+        "",
+        f"• Ventas activas: {len(activas)} (anuladas: {len(anuladas)})",
+        f"• Bolsas 1.5 kg: {bolsas_15}" + (f" (+{bonos_15} bono)" if bonos_15 else ""),
+        f"• Bolsas 3 kg: {bolsas_30}" + (f" (+{bonos_30} bono)" if bonos_30 else ""),
+        "",
+        "*Ingresos cobrados:*",
+        f"  - Efectivo: S/ {ingresos_medio['EFECTIVO']:.2f}",
+        f"  - Yape/Plin: S/ {ingresos_medio['YAPE_PLIN']:.2f}",
+        f"  - Transferencia: S/ {ingresos_medio['TRANSFERENCIA']:.2f}",
+        f"• Total vendido: S/ {vendido_total:.2f}",
+        f"• Total cobrado: S/ {cobrado_total:.2f}",
+        f"• Por cobrar (CxC): S/ {por_cobrar:.2f}",
+        f"• Gastos del día: S/ {gastos_total:.2f}",
+    ]
+    if reembolsos_total > 0:
+        lineas_wa.append(f"• Reembolsos (anuladas): S/ {reembolsos_total:.2f}")
+    lineas_wa.extend([
+        "",
+        f"*Caja neta del día: S/ {caja_neta:.2f}*",
+        f"*Efectivo en mano: S/ {efectivo_en_mano:.2f}*",
+    ])
+
+    return {
+        "fecha": f,
+        "ventas_activas": len(activas),
+        "ventas_anuladas": len(anuladas),
+        "bolsas_15kg": bolsas_15,
+        "bonos_15kg": bonos_15,
+        "bolsas_3kg": bolsas_30,
+        "bonos_30kg": bonos_30,
+        "vendido_total": vendido_total,
+        "cobrado_total": cobrado_total,
+        "por_cobrar": por_cobrar,
+        "gastos_total": gastos_total,
+        "reembolsos_total": reembolsos_total,
+        "caja_neta_dia": caja_neta,
+        "efectivo_en_mano": efectivo_en_mano,
+        "ingresos_por_medio": ingresos_medio,
+        "gastos_por_medio": gastos_medio,
+        "texto_whatsapp": "\n".join(lineas_wa),
+    }

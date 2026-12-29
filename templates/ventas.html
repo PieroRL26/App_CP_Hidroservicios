@@ -217,6 +217,10 @@
         <label class="block text-[11px] font-semibold text-slate-600 mb-1">N° Comprobante SOL (opc.)</label>
         <input type="text" name="nro_portal" id="sp-nro" placeholder="Ej. EB01-000015 o E001-4" class="input input-bordered input-sm w-full bg-white font-mono uppercase" />
       </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nota de Crédito SOL tipo 07 (opc.)</label>
+        <input type="text" name="nota_credito" id="sp-nc" placeholder="Ej. EB01-NC-001" class="input input-bordered input-sm w-full bg-white font-mono uppercase" />
+      </div>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-sunat-portal')" class="btn btn-ghost btn-sm">Cancelar</button>
         <button type="submit" class="btn btn-primary btn-sm text-white">Guardar</button>
@@ -225,6 +229,15 @@
   </div>
 </dialog>
 
+<!-- Pestañas instantáneas de Ventas -->
+{% set pend_sol = ventas_pagina | selectattr('sunat_portal_estado', 'ne', 'EMITIDO_PORTAL') | selectattr('sunat_portal_estado', 'ne', 'NO_APLICA') | list %}
+<nav class="erp-tabs" role="tablist" aria-label="Secciones de Ventas">
+  <button type="button" role="tab" data-ventas-tab="comprobantes" onclick="activarTabVentas('comprobantes')" class="erp-tab-btn active">🧾 Comprobantes y CxC ({{ ventas_pagina|length }})</button>
+  <button type="button" role="tab" data-ventas-tab="envases" onclick="activarTabVentas('envases')" class="erp-tab-btn">🔄 Envases y Préstamos</button>
+  <button type="button" role="tab" data-ventas-tab="sunat" onclick="activarTabVentas('sunat')" class="erp-tab-btn">🏛️ Portal SUNAT Pendientes ({{ pend_sol|length }})</button>
+</nav>
+
+<div data-ventas-panel="comprobantes">
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="text-sm font-bold text-slate-900">Registro de Ventas y Cuentas por Cobrar</h3>
@@ -248,7 +261,8 @@
           {% else %}
           <span class="pill pill-amber">⏳ Pendiente</span>
           {% endif %}
-          <button type="button" onclick="abrirPortalSunatModal({{ v.id }}, '{{ v.comprobante }}', '{{ v.sunat_portal_estado or 'PENDIENTE_PORTAL' }}', '{{ v.sunat_portal_nro or '' }}')" class="btn btn-xs btn-ghost px-1 h-5 min-h-0" title="Registrar estado Portal SUNAT SOL">✏️</button>
+          <button type="button" onclick="abrirPortalSunatModal({{ v.id }}, '{{ v.comprobante }}', '{{ v.sunat_portal_estado or 'PENDIENTE_PORTAL' }}', '{{ v.sunat_portal_nro or '' }}', '{{ v.sunat_nota_credito or '' }}')" class="btn btn-xs btn-ghost px-1 h-5 min-h-0" title="Registrar estado Portal SUNAT SOL / Nota de Crédito">✏️</button>
+          {% if v.sunat_nota_credito %}<div class="text-[10px] font-bold text-rose-700 font-mono">NC: {{ v.sunat_nota_credito }}</div>{% endif %}
         </td>
         <td><a href="/clientes/{{ v.cliente_id }}" class="font-semibold hover:text-sky-700">{{ v.cliente }}</a><div class="text-[10px] text-slate-400">{{ v.zona }}</div></td>
         <td class="space-y-0.5">
@@ -305,7 +319,9 @@
     {% endif %}
   </div>
 </section>
+</div><!-- /ventas-panel-comprobantes -->
 
+<div data-ventas-panel="envases" class="hidden">
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
   <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
     <h3 class="text-sm font-bold text-slate-900 mb-2">Cuenta Corriente de Envases por Cliente</h3>
@@ -340,15 +356,59 @@
     </form>
   </section>
 </div>
+</div><!-- /ventas-panel-envases -->
+
+<div data-ventas-panel="sunat" class="hidden">
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
+    <h3 class="text-sm font-bold text-slate-900">🏛️ Comprobantes Pendientes de Emitir en Portal SUNAT SOL ({{ pend_sol|length }})</h3>
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Fecha</th><th>Comprobante</th><th>Cliente</th><th class="text-right">Total</th><th class="text-right">Acción</th></tr></thead>
+      <tbody>
+        {% for v in pend_sol %}
+        <tr class="hover">
+          <td>{{ v.fecha }}</td>
+          <td class="font-mono font-semibold text-sky-700">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
+          <td>{{ v.cliente }}</td>
+          <td class="text-right font-bold tabular-nums">S/ {{ "%.2f"|format(v.total) }}</td>
+          <td class="text-right">
+            <button type="button" onclick="abrirPortalSunatModal({{ v.id }}, '{{ v.comprobante }}', '{{ v.sunat_portal_estado or 'PENDIENTE_PORTAL' }}', '{{ v.sunat_portal_nro or '' }}', '{{ v.sunat_nota_credito or '' }}')" class="btn btn-xs btn-primary text-white">Marcar emitido SOL</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-emerald-700 py-5">✅ No hay comprobantes pendientes en esta página.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-function abrirPortalSunatModal(id, comp, estado, nro) {
+function activarTabVentas(tab) {
+  const validas = ['comprobantes', 'envases', 'sunat'];
+  const t = validas.includes(tab) ? tab : 'comprobantes';
+  document.querySelectorAll('[data-ventas-tab]').forEach(btn => {
+    const ok = btn.dataset.ventasTab === t;
+    btn.classList.toggle('active', ok);
+    btn.setAttribute('aria-selected', ok ? 'true' : 'false');
+  });
+  document.querySelectorAll('[data-ventas-panel]').forEach(p => {
+    p.classList.toggle('hidden', p.dataset.ventasPanel !== t);
+  });
+  try { localStorage.setItem('acqua_ventas_tab', t); } catch (_e) {}
+}
+document.addEventListener('DOMContentLoaded', () => {
+  let t = 'comprobantes';
+  try { t = localStorage.getItem('acqua_ventas_tab') || 'comprobantes'; } catch (_e) {}
+  activarTabVentas(t);
+});
+function abrirPortalSunatModal(id, comp, estado, nro, nc) {
   document.getElementById('sp-comp').textContent = comp;
   document.getElementById('sp-sunat-form').action = '/ventas/' + encodeURIComponent(String(id)) + '/sunat-portal';
   document.getElementById('sp-est').value = estado || 'PENDIENTE_PORTAL';
   document.getElementById('sp-nro').value = nro || '';
+  document.getElementById('sp-nc').value = nc || '';
   openModal('modal-sunat-portal');
 }
 const LOTES_DISP = {{ lotes_disp | tojson }};

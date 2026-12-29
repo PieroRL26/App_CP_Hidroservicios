@@ -153,6 +153,10 @@
       </div>
 
       <div class="flex items-center gap-2 relative shrink-0">
+        <button type="button" onclick="abrirCmdPalette()" class="hidden sm:inline-flex items-center gap-1.5 btn btn-ghost btn-xs border border-slate-200 bg-white hover:bg-slate-50 text-slate-600" title="Ir rápido a cualquier módulo (Ctrl+K)">
+          <span>🔍 Ir a...</span>
+          <kbd class="kbd kbd-xs bg-slate-100 text-[9px] text-slate-500 border-slate-200">Ctrl+K</kbd>
+        </button>
         {% if can('productos') and web_sync %}
           {% if web_sync.pendiente %}
           <a href="/productos#sync-web" class="hidden xl:inline-flex items-center gap-1.5 pill pill-amber hover:opacity-90" title="{{ web_sync.motivo or 'Hay cambios pendientes por publicar a la web' }}">
@@ -230,7 +234,7 @@
       </div>
     </header>
 
-    <main class="flex-1 p-3 sm:p-5 space-y-4 max-w-[1600px] w-full mx-auto">
+    <main class="flex-1 p-3 sm:p-5 pb-20 lg:pb-5 space-y-4 max-w-[1600px] w-full mx-auto">
       {% if msg %}
       <div class="alert alert-success text-xs sm:text-sm py-2.5 shadow-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl">
         <span>✅ {{ msg }}</span>
@@ -262,6 +266,55 @@
     </div>
   </dialog>
 
+  <!-- Barra inferior fija para celular -->
+  <nav aria-label="Navegación rápida móvil" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4 h-14 text-[10px] font-semibold text-slate-600 no-print">
+    <a href="/" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav == 'dashboard' else '' }}"><span class="text-base leading-none">📊</span><span>Inicio</span></a>
+    <a href="/hielo" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav == 'hielo' else '' }}"><span class="text-base leading-none">🧊</span><span>Hielo</span></a>
+    <a href="/productos" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav == 'productos' else '' }}"><span class="text-base leading-none">🏷️</span><span>Productos</span></a>
+    <button type="button" onclick="toggleSidebar()" class="flex flex-col items-center justify-center gap-0.5"><span class="text-base leading-none">☰</span><span>Menú</span></button>
+  </nav>
+
+  <!-- Modal Paleta de Comandos Rápida (Ctrl+K) -->
+  <dialog id="modal-cmd-palette" class="modal">
+    <div class="modal-box bg-white max-w-lg p-3 space-y-2 border border-slate-200 shadow-2xl">
+      <div class="flex items-center gap-2 border-b border-slate-100 pb-2">
+        <span class="text-slate-400">🔍</span>
+        <input id="cmd-input" type="search" placeholder="Escribe un módulo o acción (hielo, ventas, cierre, simulador...)" autocomplete="off" class="w-full text-sm outline-none bg-transparent text-slate-900" />
+        <button type="button" onclick="closeModal('modal-cmd-palette')" class="btn btn-ghost btn-xs text-slate-400">Esc</button>
+      </div>
+      <div id="cmd-list" class="max-h-72 overflow-y-auto space-y-0.5 text-xs"></div>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button>close</button></form>
+  </dialog>
+
+  <script>
+    window.ERP_CMD_ITEMS = [
+      {% if can('dashboard') %}{ icon: "📊", label: "Dashboard Ejecutivo", hint: "Inicio", url: "/" },{% endif %}
+      {% if can('hielo') %}{ icon: "🧊", label: "Hielo · Ventas y Gastos", hint: "Principal", url: "/hielo#operacion" },{% endif %}
+      {% if can('hielo') %}{ icon: "📦", label: "Hielo · Kardex y Cámara de Frío", hint: "Stock", url: "/hielo#kardex" },{% endif %}
+      {% if can('hielo') %}{ icon: "⚙️", label: "Hielo · Máquinas y Costo por Bolsa", hint: "Equipos", url: "/hielo#equipos" },{% endif %}
+      {% if can('hielo') %}{ icon: "📈", label: "Simulador de Inversión 300/600 kg", hint: "ROI / IGV", url: "/hielo#simulador" },{% endif %}
+      {% if can('productos') %}{ icon: "🏷️", label: "Productos, SKU, Fotos y Sync Web", hint: "Catálogo", url: "/productos" },{% endif %}
+      {% if can('ventas') %}{ icon: "🧾", label: "Ventas, Envases y Portal SUNAT", hint: "Oficial", url: "/ventas" },{% endif %}
+      {% if can('cotizaciones') %}{ icon: "📋", label: "Cotizaciones", hint: "Comercial", url: "/cotizaciones" },{% endif %}
+      {% if can('comprobantes') %}{ icon: "🖨️", label: "Boletas, Facturas y Plantilla", hint: "Impresión", url: "/comprobantes" },{% endif %}
+      {% if can('clientes') %}{ icon: "👥", label: "Clientes CRM", hint: "Directorio", url: "/clientes" },{% endif %}
+      {% if can('radar') %}{ icon: "📡", label: "Radar de Reposición 2.0", hint: "CRM", url: "/radar-reposicion" },{% endif %}
+      {% if can('logistica') %}{ icon: "🚚", label: "Hoja de Ruta / Reparto", hint: "Logística", url: "/logistica" },{% endif %}
+      {% if can('whatsapp') %}{ icon: "💬", label: "WhatsApp Booster", hint: "Mensajes", url: "/crm-whatsapp" },{% endif %}
+      {% if can('compras') %}{ icon: "💳", label: "Compras y Capital", hint: "Finanzas", url: "/compras" },{% endif %}
+      {% if can('finanzas') %}{ icon: "💵", label: "Flujo de Caja y P&L", hint: "Finanzas", url: "/flujo-caja" },{% endif %}
+      {% if can('finanzas') %}{ icon: "📈", label: "Rentabilidad y Costos", hint: "Finanzas", url: "/rentabilidad" },{% endif %}
+      {% if can('finanzas') %}{ icon: "🏦", label: "Préstamos, Personal y Documentos", hint: "Finanzas", url: "/finanzas" },{% endif %}
+      {% if can('tributario') %}{ icon: "🏛️", label: "Tributación SUNAT RMT", hint: "Libros PLE", url: "/tributario" },{% endif %}
+      {% if can('produccion') %}{ icon: "🏭", label: "Planta OI · Producción y Lotes", hint: "Planta", url: "/produccion" },{% endif %}
+      {% if can('calidad') %}{ icon: "🧪", label: "Planta OI · Calidad e Inocuidad", hint: "Calidad", url: "/calidad" },{% endif %}
+      {% if can('inventario') %}{ icon: "📦", label: "Inventario Insumos", hint: "Almacén", url: "/inventario" },{% endif %}
+      {% if can('activos') %}{ icon: "⚙️", label: "Equipos y Mantenimiento OI", hint: "Activos", url: "/activos" },{% endif %}
+      {% if can('configuracion') %}{ icon: "🧭", label: "Modo Operativo y Líneas de Negocio", hint: "Config", url: "/configuracion#lineas" },{% endif %}
+      {% if can('backups') %}{ icon: "💾", label: "Gestor de Backups BD", hint: "Sistema", url: "/backups" },{% endif %}
+    ];
+  </script>
   <script src="/static/app.js"></script>
   {% block scripts %}{% endblock %}
 </body>

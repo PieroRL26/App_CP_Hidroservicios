@@ -19,7 +19,14 @@
   <a href="/rentabilidad" class="btn btn-sm btn-primary text-white">📈 Ir a Rentabilidad por Producto →</a>
 </section>
 
+<nav class="erp-tabs" role="tablist" aria-label="Secciones de Finanzas">
+  <button type="button" role="tab" data-fin-tab="prestamos" onclick="activarTabFin('prestamos')" class="erp-tab-btn active">🏦 Préstamos ({{ prestamos|length }})</button>
+  <button type="button" role="tab" data-fin-tab="personal" onclick="activarTabFin('personal')" class="erp-tab-btn">👷 Planilla / Personal ({{ personal|length }})</button>
+  <button type="button" role="tab" data-fin-tab="docs" onclick="activarTabFin('docs')" class="erp-tab-btn">📎 Archivo Digital ({{ documentos|length }})</button>
+</nav>
+
 <!-- 1. CRÉDITOS, PRÉSTAMOS Y TABLAS DE AMORTIZACIÓN -->
+<div data-fin-panel="prestamos">
 <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
@@ -78,10 +85,10 @@
   </details>
   {% endfor %}
 </section>
+</div>
 
-<!-- 2. GASTOS DE PERSONAL + 3. ARCHIVO DIGITAL -->
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-  <!-- Gastos de Personal -->
+<!-- 2. GASTOS DE PERSONAL -->
+<div data-fin-panel="personal" class="hidden">
   <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
     <div class="flex flex-wrap justify-between items-center gap-2">
       <h2 class="text-sm font-bold text-slate-900">2. Gastos de Personal (Salarios y Bonos)</h2>
@@ -109,8 +116,10 @@
       </table>
     </div>
   </section>
+</div>
 
-  <!-- Archivo Digital -->
+<!-- 3. ARCHIVO DIGITAL -->
+<div data-fin-panel="docs" class="hidden">
   <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
     <div class="flex flex-wrap justify-between items-center gap-2">
       <h2 class="text-sm font-bold text-slate-900">3. Archivo Digital (Facturas y Certificados)</h2>
@@ -139,6 +148,26 @@
     </div>
   </section>
 </div>
+<script>
+function activarTabFin(tab) {
+  const validas = ['prestamos', 'personal', 'docs'];
+  const t = validas.includes(tab) ? tab : 'prestamos';
+  document.querySelectorAll('[data-fin-tab]').forEach(btn => {
+    const ok = btn.dataset.finTab === t;
+    btn.classList.toggle('active', ok);
+    btn.setAttribute('aria-selected', ok ? 'true' : 'false');
+  });
+  document.querySelectorAll('[data-fin-panel]').forEach(panel => {
+    panel.classList.toggle('hidden', panel.dataset.finPanel !== t);
+  });
+  try { localStorage.setItem('acqua_fin_tab', t); } catch (_e) {}
+}
+document.addEventListener('DOMContentLoaded', () => {
+  let t = 'prestamos';
+  try { t = localStorage.getItem('acqua_fin_tab') || 'prestamos'; } catch (_e) {}
+  activarTabFin(t);
+});
+</script>
 <!-- Modales Finanzas: Préstamo, Personal y Documento -->
 <dialog id="modal-nuevo-prestamo" class="modal">
   <div class="modal-box bg-white max-w-lg">

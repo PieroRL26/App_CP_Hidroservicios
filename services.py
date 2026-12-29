@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import prediction_engine
-from database import PRODUCTOS_IMG_DIR, cfg_float, get_config, rows
+from database import PRODUCTOS_IMG_DIR, PRODUCTOS_SDS_DIR, cfg_float, get_config, rows
 from models import (
     BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, ENCARGADOS_CALIDAD,
     ESTADOS_PORTAL_SUNAT, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
@@ -264,6 +264,60 @@ def eliminar_imagen_producto(conn, codigo: str) -> None:
         marcar_sync_web_pendiente(conn, f"Foto web de {cod} eliminada")
 
 
+def _resolver_ruta_sds_producto(nombre_archivo: str) -> Optional[Path]:
+    safe = Path(nombre_archivo or "").name
+    if not safe or safe != (nombre_archivo or "") or not safe.lower().endswith(".pdf"):
+        return None
+    base = PRODUCTOS_SDS_DIR.resolve()
+    target = (base / safe).resolve()
+    if not target.is_relative_to(base):
+        return None
+    return target
+
+
+def _borrar_archivo_sds_producto(nombre_archivo: str) -> None:
+    if not nombre_archivo:
+        return
+    target = _resolver_ruta_sds_producto(nombre_archivo)
+    if target and target.exists() and target.is_file():
+        try:
+            target.unlink()
+        except OSError:
+            pass
+
+
+def guardar_sds_producto(conn, codigo: str, data: bytes) -> Dict[str, str]:
+    cod = "".join(c for c in (codigo or "").upper().strip() if c.isalnum() or c in ("_", "-"))[:16]
+    row = conn.execute("SELECT codigo, sds_filename FROM productos WHERE codigo=?", (cod,)).fetchone()
+    if not row:
+        raise BusinessError(f"Producto no encontrado: {cod}")
+    if not data or not data.startswith(b"%PDF-"):
+        raise BusinessError("El archivo no es un PDF válido.")
+    digest = hashlib.sha256(data).hexdigest()[:10]
+    PRODUCTOS_SDS_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{cod}_sds_{digest}.pdf"
+    target = _resolver_ruta_sds_producto(filename)
+    if not target:
+        raise BusinessError("Ruta de almacenamiento SDS inválida.")
+    anterior = (row["sds_filename"] or "").strip()
+    target.write_bytes(data)
+    if anterior and anterior != filename:
+        _borrar_archivo_sds_producto(anterior)
+    conn.execute("UPDATE productos SET sds_filename=? WHERE codigo=?", (filename, cod))
+    return {"codigo": cod, "sds_filename": filename}
+
+
+def eliminar_sds_producto(conn, codigo: str) -> None:
+    cod = (codigo or "").strip().upper()
+    row = conn.execute("SELECT codigo, sds_filename FROM productos WHERE codigo=?", (cod,)).fetchone()
+    if not row:
+        raise BusinessError(f"Producto no encontrado: {cod}")
+    anterior = (row["sds_filename"] or "").strip()
+    if anterior:
+        _borrar_archivo_sds_producto(anterior)
+    conn.execute("UPDATE productos SET sds_filename='' WHERE codigo=?", (cod,))
+
+
 def productos_map(conn, solo_activos: bool = False) -> Dict[str, Dict]:
     res: Dict[str, Dict] = {}
     q = "SELECT * FROM productos" + (" WHERE activo=1" if solo_activos else "") + " ORDER BY orden, codigo"
@@ -289,6 +343,7 @@ def productos_map(conn, solo_activos: bool = False) -> Dict[str, Dict]:
             "slug_web": slug_web,
             "imagen_web": ((r["imagen_web"] if "imagen_web" in keys else "") or "").strip(),
             "imagen_hash": ((r["imagen_hash"] if "imagen_hash" in keys else "") or "").strip(),
+            "sds_filename": ((r["sds_filename"] if "sds_filename" in keys else "") or "").strip(),
             "litros": float(r["litros"] or 0),
             "producible": bool(r["producible"]),
             "cuenta_bidones": bool(r["cuenta_bidones"]),
@@ -547,9 +602,12 @@ def eliminar_producto(conn, codigo: str) -> str:
         conn.execute("UPDATE productos SET activo=0, publicar_web=0 WHERE codigo=?", (codigo,))
         marcar_sync_web_pendiente(conn, f"Producto {codigo} desactivado")
         return "desactivado"
-    row_img = conn.execute("SELECT imagen_web FROM productos WHERE codigo=?", (codigo,)).fetchone()
-    if row_img and row_img["imagen_web"]:
-        _borrar_archivo_imagen_producto(row_img["imagen_web"])
+    row_img = conn.execute("SELECT imagen_web, sds_filename FROM productos WHERE codigo=?", (codigo,)).fetchone()
+    if row_img:
+        if row_img["imagen_web"]:
+            _borrar_archivo_imagen_producto(row_img["imagen_web"])
+        if "sds_filename" in row_img.keys() and row_img["sds_filename"]:
+            _borrar_archivo_sds_producto(row_img["sds_filename"])
     conn.execute("DELETE FROM tarifas WHERE producto=?", (codigo,))
     conn.execute("DELETE FROM productos WHERE codigo=?", (codigo,))
     marcar_sync_web_pendiente(conn, f"Producto {codigo} eliminado")
@@ -5019,6 +5077,7 @@ def anular_venta_hielo(
     motivo: str = "",
     destino_devolucion: str = "DEVOLVER_STOCK",
     creado_por: str = "",
+    monto_reembolso: float = 0.0,
 ) -> Dict[str, Any]:
     hv = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
     if not hv:
@@ -5033,11 +5092,13 @@ def anular_venta_hielo(
     if destino not in ("DEVOLVER_STOCK", "MERMA"):
         destino = "DEVOLVER_STOCK"
     motivo_clean = (motivo or "").strip()[:240]
+    total_hv = float(hv["total"] or 0.0)
+    reemb = r2(min(max(float(monto_reembolso or 0.0), 0.0), total_hv))
     hoy_iso = date.today().isoformat()
     conn.execute(
-        "UPDATE hielo_ventas SET anulada=1, estado_pago='ANULADA', motivo_anulacion=?, fecha_anulacion=?, destino_devolucion=? "
-        "WHERE id=?",
-        (motivo_clean, hoy_iso, destino, int(venta_id)),
+        "UPDATE hielo_ventas SET anulada=1, estado_pago='ANULADA', motivo_anulacion=?, fecha_anulacion=?, "
+        "destino_devolucion=?, monto_reembolso=? WHERE id=?",
+        (motivo_clean, hoy_iso, destino, reemb, int(venta_id)),
     )
     total_bolsas = int(hv["cantidad"] or 0) + max(0, int(hv["bonificacion"] or 0))
     if destino == "DEVOLVER_STOCK":
@@ -5073,6 +5134,7 @@ def anular_venta_hielo(
         "bolsas": total_bolsas,
         "producto": hv["producto"],
         "cliente_nombre": hv["cliente_nombre"],
+        "monto_reembolso": reemb,
     }
 
 
@@ -5091,8 +5153,8 @@ def reactivar_venta_hielo(conn, venta_id: int, creado_por: str = "") -> None:
     else:
         nuevo_estado = "PENDIENTE"
     conn.execute(
-        "UPDATE hielo_ventas SET anulada=0, estado_pago=?, motivo_anulacion='', fecha_anulacion='', destino_devolucion='' "
-        "WHERE id=?",
+        "UPDATE hielo_ventas SET anulada=0, estado_pago=?, motivo_anulacion='', fecha_anulacion='', "
+        "destino_devolucion='', monto_reembolso=0 WHERE id=?",
         (nuevo_estado, int(venta_id)),
     )
     _sync_kardex_venta_hielo(
@@ -5318,7 +5380,9 @@ def stock_hielo_actual(conn) -> Dict[str, Dict[str, int]]:
     return out
 
 
-def actualizar_estado_portal_sunat(conn, venta_id: int, estado: str, nro_portal: str = "") -> None:
+def actualizar_estado_portal_sunat(
+    conn, venta_id: int, estado: str, nro_portal: str = "", nota_credito: str = ""
+) -> None:
     row = conn.execute("SELECT id FROM ventas WHERE id=?", (int(venta_id),)).fetchone()
     if not row:
         raise BusinessError("Comprobante no encontrado.")
@@ -5326,9 +5390,10 @@ def actualizar_estado_portal_sunat(conn, venta_id: int, estado: str, nro_portal:
     if est not in ESTADOS_PORTAL_SUNAT:
         raise BusinessError(f"Estado de portal SUNAT inválido: {est}")
     nro_clean = (nro_portal or "").strip().upper()[:32]
+    nc_clean = (nota_credito or "").strip().upper()[:32]
     conn.execute(
-        "UPDATE ventas SET sunat_portal_estado=?, sunat_portal_nro=? WHERE id=?",
-        (est, nro_clean, int(venta_id)),
+        "UPDATE ventas SET sunat_portal_estado=?, sunat_portal_nro=?, sunat_nota_credito=? WHERE id=?",
+        (est, nro_clean, nc_clean, int(venta_id)),
     )
 
 

@@ -20,6 +20,7 @@ DB_PATH = Path(os.environ.get("ERP_DB_PATH", BASE_DIR / "erp_acqua.db"))
 PROMOS_DIR = BASE_DIR / "static" / "promos"
 DOCS_DIR = BASE_DIR / "uploads" / "documentos"
 PRODUCTOS_IMG_DIR = BASE_DIR / "uploads" / "productos"
+PRODUCTOS_SDS_DIR = BASE_DIR / "uploads" / "sds"
 BACKUPS_DIR = BASE_DIR / "backups"
 
 SCHEMA = """
@@ -60,6 +61,7 @@ CREATE TABLE IF NOT EXISTS productos (
     slug_web TEXT DEFAULT '',
     imagen_web TEXT DEFAULT '',
     imagen_hash TEXT DEFAULT '',
+    sds_filename TEXT DEFAULT '',
     litros REAL DEFAULT 0,
     producible INTEGER DEFAULT 0,
     cuenta_bidones INTEGER DEFAULT 0,
@@ -279,6 +281,7 @@ CREATE TABLE IF NOT EXISTS ventas (
     costo_total REAL DEFAULT 0,
     sunat_portal_estado TEXT DEFAULT 'PENDIENTE_PORTAL',
     sunat_portal_nro TEXT DEFAULT '',
+    sunat_nota_credito TEXT DEFAULT '',
     observaciones TEXT,
     UNIQUE (serie, numero)
 );
@@ -580,6 +583,7 @@ CREATE TABLE IF NOT EXISTS hielo_ventas (
     motivo_anulacion TEXT DEFAULT '',
     fecha_anulacion TEXT DEFAULT '',
     destino_devolucion TEXT DEFAULT '',
+    monto_reembolso REAL NOT NULL DEFAULT 0,
     observaciones TEXT DEFAULT '',
     creado_por TEXT DEFAULT '',
     creado TEXT DEFAULT CURRENT_TIMESTAMP
@@ -836,6 +840,7 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("productos", "slug_web", "TEXT DEFAULT ''")
     add_col("productos", "imagen_web", "TEXT DEFAULT ''")
     add_col("productos", "imagen_hash", "TEXT DEFAULT ''")
+    add_col("productos", "sds_filename", "TEXT DEFAULT ''")
     add_col("productos", "publicar_web", "INTEGER DEFAULT 0")
     add_col("productos", "en_modulo_paralelo", "INTEGER DEFAULT 0")
     add_col("productos", "stock_actual", "REAL DEFAULT 0")
@@ -871,12 +876,14 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("productos", "es_fiscalizado", "INTEGER DEFAULT 0")
     add_col("ventas", "sunat_portal_estado", "TEXT DEFAULT 'PENDIENTE_PORTAL'")
     add_col("ventas", "sunat_portal_nro", "TEXT DEFAULT ''")
+    add_col("ventas", "sunat_nota_credito", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
     add_col("hielo_ventas", "venta_oficial_id", "INTEGER DEFAULT NULL")
     add_col("hielo_ventas", "anulada", "INTEGER NOT NULL DEFAULT 0")
     add_col("hielo_ventas", "motivo_anulacion", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "fecha_anulacion", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "destino_devolucion", "TEXT DEFAULT ''")
+    add_col("hielo_ventas", "monto_reembolso", "REAL NOT NULL DEFAULT 0")
     add_col("hielo_gastos", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
     add_col("hielo_gastos", "compra_oficial_id", "INTEGER DEFAULT NULL")
     add_col("hielo_stock_mov", "ubicacion", "TEXT DEFAULT 'CAMARA_FRIO'")
@@ -933,7 +940,7 @@ def init_db(db_path: Path | None = None) -> None:
     from models import BOM, ITEMS_DEFAULT, PRODUCTOS, TARIFAS_DEFAULT, ZONAS_ENTREGA_DEFAULT
     import security
 
-    for d in (PROMOS_DIR, DOCS_DIR, PRODUCTOS_IMG_DIR, BACKUPS_DIR, Path(db_path or DB_PATH).parent):
+    for d in (PROMOS_DIR, DOCS_DIR, PRODUCTOS_IMG_DIR, PRODUCTOS_SDS_DIR, BACKUPS_DIR, Path(db_path or DB_PATH).parent):
         d.mkdir(parents=True, exist_ok=True)
 
     with db_session(db_path) as conn:

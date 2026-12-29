@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 import security
-from database import PRODUCTOS_IMG_DIR, db_session, rows
+from database import PRODUCTOS_IMG_DIR, PRODUCTOS_SDS_DIR, db_session, rows
 from routers.deps import base_ctx, read_upload_limited, redir, require_module, safe_mime_for_filename, templates, validate_file_magic
 from services import (
     ALLOWED_PRODUCT_IMG_EXT,
@@ -29,12 +29,14 @@ from services import (
     cambiar_publicar_web,
     eliminar_imagen_producto,
     eliminar_producto,
+    eliminar_sds_producto,
     eliminar_tarifa,
     eliminar_zona_entrega,
     estado_sync_web,
     exportar_catalogo_web,
     guardar_imagen_producto,
     guardar_producto,
+    guardar_sds_producto,
     guardar_tarifa,
     guardar_zona_entrega,
     marcar_sync_web_pendiente,
@@ -51,6 +53,7 @@ logger = logging.getLogger(__name__)
 
 _CATALOGOS_PERMITIDOS = {"ZONA", "TURNO", "TIPO_INSUMO", "UNIDAD_INSUMO", "CAT_ACTIVO", "MEDIO_PAGO", "GRUPO_COMPRA"}
 _MAX_PRODUCT_IMG_BYTES = 5 * 1024 * 1024
+_MAX_SDS_BYTES = 10 * 1024 * 1024
 
 
 def _disparar_sync_web_github(repo: str, token: str) -> Tuple[bool, str]:
@@ -361,6 +364,72 @@ def get_imagen_producto(request: Request, codigo: str):
             raise HTTPException(404, "El producto no tiene imagen personalizada.")
         fname = row["imagen_web"].strip()
     return _servir_imagen_producto_segura(fname, "private, max-age=300")
+
+
+@router.post("/productos/{codigo}/sds")
+async def post_subir_sds_producto(request: Request, codigo: str, archivo: UploadFile = File(...)):
+    with db_session() as conn:
+        user = require_module(request, conn, "productos_admin")
+    ext = Path(archivo.filename or "").suffix.lower()
+    if ext != ".pdf":
+        return redir("/productos", err="La Hoja de Seguridad / Ficha Técnica debe ser un archivo PDF (.pdf).")
+    try:
+        data = await read_upload_limited(archivo, _MAX_SDS_BYTES)
+        validate_file_magic(data, ".pdf")
+    except HTTPException as e:
+        return redir("/productos", err=str(e.detail))
+    except ValueError as e:
+        return redir("/productos", err=str(e))
+    try:
+        with db_session() as conn:
+            info = guardar_sds_producto(conn, codigo, data)
+            security.log_audit(
+                conn, user, "productos", "SDS_PDF", "producto", info["codigo"],
+                f"Subió Hoja de Seguridad / Ficha PDF ({info['sds_filename']})",
+            )
+        return redir("/productos", msg=f"Hoja de Seguridad / Ficha PDF guardada para {info['codigo']}.")
+    except BusinessError as e:
+        return redir("/productos", err=str(e))
+
+
+@router.post("/productos/{codigo}/sds/eliminar")
+def post_eliminar_sds_producto(request: Request, codigo: str):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "productos_admin")
+            cod = codigo.strip().upper()
+            eliminar_sds_producto(conn, cod)
+            security.log_audit(conn, user, "productos", "SDS_PDF_DEL", "producto", cod, f"Eliminó PDF SDS de {cod}")
+        return redir("/productos", msg=f"Hoja de Seguridad PDF eliminada de {cod}.")
+    except BusinessError as e:
+        return redir("/productos", err=str(e))
+
+
+@router.get("/productos/{codigo}/sds")
+def get_sds_producto(request: Request, codigo: str):
+    with db_session() as conn:
+        require_module(request, conn, "productos")
+        cod = codigo.strip().upper()
+        row = conn.execute("SELECT sds_filename FROM productos WHERE codigo=?", (cod,)).fetchone()
+        if not row or not (row["sds_filename"] or "").strip():
+            raise HTTPException(404, "El producto no tiene PDF SDS adjunto.")
+        fname = row["sds_filename"].strip()
+    safe_name = Path(fname).name
+    if not safe_name or safe_name != fname or not safe_name.lower().endswith(".pdf"):
+        raise HTTPException(404, "Archivo no encontrado.")
+    base_dir = PRODUCTOS_SDS_DIR.resolve()
+    target = (base_dir / safe_name).resolve()
+    if not target.is_relative_to(base_dir) or not target.exists() or not target.is_file():
+        raise HTTPException(404, "Archivo no encontrado.")
+    return FileResponse(
+        path=str(target),
+        media_type="application/pdf",
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "private, max-age=300",
+        },
+    )
 
 
 @router.get("/api/public/productos/{codigo}/imagen")

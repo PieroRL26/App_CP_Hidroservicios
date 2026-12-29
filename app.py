@@ -14,6 +14,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import security
@@ -48,6 +49,7 @@ app = FastAPI(
     openapi_url=None if _IS_PROD else "/openapi.json",
     dependencies=[Depends(verify_csrf)],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 _trusted_hosts_env = os.environ.get("ERP_TRUSTED_HOSTS", "").strip()
 if _trusted_hosts_env:

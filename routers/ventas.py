@@ -132,16 +132,17 @@ def post_sunat_portal(
     venta_id: int,
     estado: str = Form("EMITIDO_PORTAL"),
     nro_portal: str = Form(""),
+    nota_credito: str = Form(""),
     next_url: str = Form("/ventas"),
 ):
     dest = safe_next_url(next_url, "/ventas")
     try:
         with db_session() as conn:
             user = require_module(request, conn, "ventas")
-            actualizar_estado_portal_sunat(conn, venta_id, estado, nro_portal)
+            actualizar_estado_portal_sunat(conn, venta_id, estado, nro_portal, nota_credito)
             security.log_audit(
                 conn, user, "ventas", "PORTAL_SUNAT", "venta", venta_id,
-                f"Estado Portal SUNAT -> {estado} ({nro_portal or '-'})",
+                f"Estado Portal SUNAT -> {estado} ({nro_portal or '-'}) NC: {nota_credito or '-'}",
             )
         return redir(dest, msg=f"Estado Portal SUNAT actualizado a {estado}.")
     except BusinessError as e:

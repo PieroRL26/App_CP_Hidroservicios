@@ -215,6 +215,7 @@
         </td>
         <td class="text-right whitespace-nowrap space-x-1">
           {% if can('productos_admin') %}
+          <button type="button" onclick='abrirSdsProducto({{ p|tojson }})' class="btn btn-xs {{ 'btn-outline border-emerald-400 text-emerald-700' if p.sds_filename else 'btn-ghost border border-slate-200 text-slate-500' }}" title="{{ 'Ver/Actualizar Hoja de Seguridad PDF' if p.sds_filename else 'Adjuntar Hoja de Seguridad / Ficha PDF' }}">📄</button>
           <button type="button" onclick='editarProducto({{ p|tojson }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar producto, SKU, slug y descripción web">✏️</button>
           {% if p.codigo not in ('AGUA10', 'BID20C', 'BID20R') %}
           <form method="post" action="/productos/{{ p.codigo }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar o desactivar producto?')">
@@ -340,6 +341,33 @@
     </table>
   </div>
 </details>
+
+<!-- Modal Hoja de Seguridad / Ficha Técnica PDF (SDS) -->
+<dialog id="modal-sds-producto" class="modal">
+  <div class="modal-box bg-white max-w-md space-y-3">
+    <div class="flex justify-between items-center">
+      <h3 class="text-sm font-bold text-slate-900">📄 Hoja de Seguridad / Ficha PDF · <span id="sds-lbl" class="text-sky-700"></span></h3>
+      <button type="button" onclick="closeModal('modal-sds-producto')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <p class="text-[11px] text-slate-500">Adjunta la Hoja de Seguridad (SDS) o Ficha Técnica en formato <strong>PDF</strong> (máx. 10 MB). Se valida la firma binaria real y se sirve en sandbox seguro.</p>
+    <div id="sds-actual-wrap" class="hidden rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex items-center justify-between text-xs">
+      <span class="font-semibold text-emerald-900">✅ PDF SDS adjunto</span>
+      <a id="sds-ver-link" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-success text-white">Ver PDF ↗</a>
+    </div>
+    <form id="sds-form" method="post" action="" enctype="multipart/form-data" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="file" name="archivo" accept="application/pdf,.pdf" required class="file-input file-input-bordered file-input-sm w-full bg-white" />
+      <div class="flex items-center justify-between gap-2">
+        <button type="submit" class="btn btn-primary btn-sm text-white flex-1">📤 Subir PDF SDS</button>
+        <button type="button" onclick="closeModal('modal-sds-producto')" class="btn btn-ghost btn-sm">Cerrar</button>
+      </div>
+    </form>
+    <form id="sds-del-form" method="post" action="" class="hidden border-t border-slate-100 pt-2" onsubmit="return confirm('¿Eliminar el PDF SDS de este producto?')">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <button type="submit" class="btn btn-xs btn-ghost text-red-600 w-full">🗑️ Quitar PDF SDS</button>
+    </form>
+  </div>
+</dialog>
 
 <!-- Modal Foto Web Segura (Laptop o Celular) -->
 <dialog id="modal-foto-producto" class="modal">
@@ -687,6 +715,26 @@ function aplicarFiltroProductos() {
     const okTxt = !q || normalizarTextoFiltro(tr.textContent).includes(q);
     tr.classList.toggle('hidden', !(okCat && okTxt));
   });
+}
+
+function abrirSdsProducto(p) {
+  document.getElementById('sds-lbl').textContent = (p.sku || p.codigo) + ' · ' + p.nombre;
+  const enc = encodeURIComponent(p.codigo);
+  document.getElementById('sds-form').action = '/productos/' + enc + '/sds';
+  document.getElementById('sds-del-form').action = '/productos/' + enc + '/sds/eliminar';
+  const wrap = document.getElementById('sds-actual-wrap');
+  const link = document.getElementById('sds-ver-link');
+  const delF = document.getElementById('sds-del-form');
+  if (p.sds_filename) {
+    link.href = '/productos/' + enc + '/sds';
+    wrap.classList.remove('hidden');
+    delF.classList.remove('hidden');
+  } else {
+    link.href = '#';
+    wrap.classList.add('hidden');
+    delF.classList.add('hidden');
+  }
+  openModal('modal-sds-producto');
 }
 
 function abrirFotoProducto(p) {
