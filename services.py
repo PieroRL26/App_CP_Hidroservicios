@@ -4449,7 +4449,7 @@ def analisis_rentabilidad_productos(
 # MÓDULO INDEPENDIENTE: NEGOCIO HIELO (1.5 KG Y 3 KG)
 # Totalmente aislado de ventas/compras/flujo/tributos de la empresa.
 # =============================================================================
-HIELO_MOV_ENTRADAS = {"PRODUCCION", "COMPRA_STOCK", "AJUSTE_ENTRADA"}
+HIELO_MOV_ENTRADAS = {"PRODUCCION", "COMPRA_STOCK", "AJUSTE_ENTRADA", "DEVOLUCION_VENTA"}
 HIELO_MOV_SALIDAS = {"VENTA", "MERMA", "AJUSTE_SALIDA"}
 
 
@@ -4889,6 +4889,8 @@ def actualizar_venta_hielo(
     prev = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (venta_id,)).fetchone()
     if not prev:
         raise BusinessError("Venta de hielo no encontrada.")
+    if "anulada" in prev.keys() and int(prev["anulada"] or 0) == 1:
+        raise BusinessError("Esta venta está anulada. Reactívala primero si deseas modificarla.")
     parse_date(fecha)
     prod = (producto or "").strip().upper()
     if prod not in productos_paralelos_map(conn):
@@ -4973,6 +4975,8 @@ def cobrar_venta_hielo(
     row = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (venta_id,)).fetchone()
     if not row:
         raise BusinessError("Venta de hielo no encontrada.")
+    if "anulada" in row.keys() and int(row["anulada"] or 0) == 1:
+        raise BusinessError("Esta venta está anulada. Reactívala primero si deseas registrar cobros.")
     m = float(monto)
     if m <= 0:
         raise BusinessError("El monto a cobrar debe ser mayor a 0.")
@@ -5007,6 +5011,96 @@ def eliminar_venta_hielo(conn, venta_id: int) -> None:
         raise BusinessError("Venta no encontrada.")
     if prev:
         _sync_disponible_web_paralelo(conn, prev["producto"])
+
+
+def anular_venta_hielo(
+    conn,
+    venta_id: int,
+    motivo: str = "",
+    destino_devolucion: str = "DEVOLVER_STOCK",
+    creado_por: str = "",
+) -> Dict[str, Any]:
+    hv = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
+    if not hv:
+        raise BusinessError("Venta de hielo no encontrada.")
+    if "anulada" in hv.keys() and int(hv["anulada"] or 0) == 1:
+        raise BusinessError("Esta venta ya se encuentra anulada.")
+    if "venta_oficial_id" in hv.keys() and hv["venta_oficial_id"] is not None:
+        raise BusinessError(
+            f"Esta venta está vinculada al comprobante oficial #{hv['venta_oficial_id']}. Anúlalo primero en /ventas."
+        )
+    destino = (destino_devolucion or "DEVOLVER_STOCK").strip().upper()
+    if destino not in ("DEVOLVER_STOCK", "MERMA"):
+        destino = "DEVOLVER_STOCK"
+    motivo_clean = (motivo or "").strip()[:240]
+    hoy_iso = date.today().isoformat()
+    conn.execute(
+        "UPDATE hielo_ventas SET anulada=1, estado_pago='ANULADA', motivo_anulacion=?, fecha_anulacion=?, destino_devolucion=? "
+        "WHERE id=?",
+        (motivo_clean, hoy_iso, destino, int(venta_id)),
+    )
+    total_bolsas = int(hv["cantidad"] or 0) + max(0, int(hv["bonificacion"] or 0))
+    if destino == "DEVOLVER_STOCK":
+        nota = f"Devolución venta #{venta_id} — {(hv['cliente_nombre'] or '')[:60]}"
+        if motivo_clean:
+            nota += f" ({motivo_clean[:100]})"
+        conn.execute(
+            "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, ubicacion, notas, creado_por) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (hoy_iso, hv["producto"], "DEVOLUCION_VENTA", total_bolsas, int(venta_id), "CAMARA_FRIO", nota[:240], (creado_por or "")[:64]),
+        )
+    else:
+        mov = conn.execute(
+            "SELECT id, notas FROM hielo_stock_mov WHERE venta_id=? AND tipo='VENTA' ORDER BY id DESC LIMIT 1",
+            (int(venta_id),),
+        ).fetchone()
+        suf = f" [Anulada/Merma: {motivo_clean[:90]}]" if motivo_clean else " [Anulada/Merma]"
+        if mov:
+            conn.execute(
+                "UPDATE hielo_stock_mov SET tipo='MERMA', notas=? WHERE id=?",
+                (((mov["notas"] or "") + suf)[:240], mov["id"]),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, ubicacion, notas, creado_por) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (hoy_iso, hv["producto"], "MERMA", total_bolsas, int(venta_id), "CAMARA_FRIO", f"Venta #{venta_id}{suf}"[:240], (creado_por or "")[:64]),
+            )
+    _sync_disponible_web_paralelo(conn, hv["producto"])
+    return {
+        "venta_id": int(venta_id),
+        "destino_devolucion": destino,
+        "bolsas": total_bolsas,
+        "producto": hv["producto"],
+        "cliente_nombre": hv["cliente_nombre"],
+    }
+
+
+def reactivar_venta_hielo(conn, venta_id: int, creado_por: str = "") -> None:
+    hv = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
+    if not hv:
+        raise BusinessError("Venta de hielo no encontrada.")
+    if "anulada" not in hv.keys() or int(hv["anulada"] or 0) != 1:
+        raise BusinessError("Esta venta no está anulada.")
+    total = float(hv["total"] or 0.0)
+    pagado = float(hv["pagado"] or 0.0)
+    if pagado >= total - 0.01:
+        nuevo_estado = "PAGADO"
+    elif pagado > 0:
+        nuevo_estado = "PARCIAL"
+    else:
+        nuevo_estado = "PENDIENTE"
+    conn.execute(
+        "UPDATE hielo_ventas SET anulada=0, estado_pago=?, motivo_anulacion='', fecha_anulacion='', destino_devolucion='' "
+        "WHERE id=?",
+        (nuevo_estado, int(venta_id)),
+    )
+    _sync_kardex_venta_hielo(
+        conn, int(venta_id), str(hv["fecha"])[:10], hv["producto"],
+        int(hv["cantidad"] or 0), int(hv["bonificacion"] or 0),
+        hv["cliente_nombre"] or "Clientes varios", creado_por or (hv["creado_por"] or ""),
+    )
+    _sync_disponible_web_paralelo(conn, hv["producto"])
 
 
 def crear_gasto_hielo(
@@ -5246,6 +5340,8 @@ def pasar_venta_hielo_a_oficial(conn, venta_id: int, tipo_doc: str = "03") -> in
     hv = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
     if not hv:
         raise BusinessError("Venta de hielo no encontrada.")
+    if "anulada" in hv.keys() and int(hv["anulada"] or 0) == 1:
+        raise BusinessError("Esta venta está anulada. Reactívala primero si deseas pasarla a comprobante oficial.")
     fase_v = (hv["periodo_contable"] or "PREOPERATIVO").strip().upper()
     if fase_v != "OPERATIVO":
         raise BusinessError("Las ventas del periodo PREOPERATIVO se mantienen fuera de la contabilidad oficial.")
@@ -5319,12 +5415,12 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
     gastos = rows(conn.execute(sql_g, pr_g))
     gastos_cat = rows(conn.execute(sql_gc, pr_g))
 
-    # Totales históricos separados por fase contable (PREOPERATIVO vs OPERATIVO)
+    # Totales históricos separados por fase contable (PREOPERATIVO vs OPERATIVO, excluye anuladas)
     resumen_fases: Dict[str, Dict[str, Any]] = {}
     for f_nom in ("PREOPERATIVO", "OPERATIVO"):
         rv = conn.execute(
             "SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS tot, COALESCE(SUM(pagado),0) AS cob "
-            "FROM hielo_ventas WHERE COALESCE(periodo_contable,'PREOPERATIVO')=?",
+            "FROM hielo_ventas WHERE COALESCE(periodo_contable,'PREOPERATIVO')=? AND COALESCE(anulada,0)=0",
             (f_nom,),
         ).fetchone()
         rg = conn.execute(
@@ -5343,17 +5439,20 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
             "flujo_neto": r2(cob_f - gas_f),
         }
 
-    ventas_total = r2(sum(float(v["total"] or 0) for v in ventas))
-    cobrado_total = r2(sum(float(v["pagado"] or 0) for v in ventas))
-    delivery_total = r2(sum(float(v["delivery_cobrado"] or 0) for v in ventas))
+    ventas_activas = [v for v in ventas if not int(v.get("anulada") or 0)]
+    ventas_anuladas_count = len(ventas) - len(ventas_activas)
+
+    ventas_total = r2(sum(float(v["total"] or 0) for v in ventas_activas))
+    cobrado_total = r2(sum(float(v["pagado"] or 0) for v in ventas_activas))
+    delivery_total = r2(sum(float(v["delivery_cobrado"] or 0) for v in ventas_activas))
     por_cobrar = r2(max(0.0, ventas_total - cobrado_total))
     gastos_total = r2(sum(float(g["monto"] or 0) for g in gastos))
     flujo_neto = r2(cobrado_total - gastos_total)
     utilidad_devengada = r2(ventas_total - gastos_total)
     margen_caja_pct = round((flujo_neto / cobrado_total) * 100.0, 1) if cobrado_total > 0 else 0.0
 
-    # Saldo acumulado histórico de la caja de hielo (independiente)
-    acum_cob = float(conn.execute("SELECT COALESCE(SUM(pagado), 0) FROM hielo_ventas").fetchone()[0] or 0)
+    # Saldo acumulado histórico de la caja de hielo (independiente, excluye anuladas)
+    acum_cob = float(conn.execute("SELECT COALESCE(SUM(pagado), 0) FROM hielo_ventas WHERE COALESCE(anulada,0)=0").fetchone()[0] or 0)
     acum_gas = float(conn.execute("SELECT COALESCE(SUM(monto), 0) FROM hielo_gastos").fetchone()[0] or 0)
     saldo_acumulado_caja = r2(acum_cob - acum_gas)
 
@@ -5398,9 +5497,9 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
     kardex_desc = list(reversed(kardex_calc))
     stock_actual = stock_hielo_actual(conn)
 
-    # KPIs de ventas del DÍA actual (independiente del filtro de mes)
+    # KPIs de ventas del DÍA actual (independiente del filtro de mes, excluye anuladas)
     hoy_iso = date.today().isoformat()
-    ventas_hoy = rows(conn.execute("SELECT * FROM hielo_ventas WHERE fecha=?", (hoy_iso,)))
+    ventas_hoy = rows(conn.execute("SELECT * FROM hielo_ventas WHERE fecha=? AND COALESCE(anulada,0)=0", (hoy_iso,)))
     hoy_kpi: Dict[str, Dict[str, Any]] = {}
     for code in cods_par:
         sub_h = [v for v in ventas_hoy if v["producto"] == code]
@@ -5420,7 +5519,7 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
 
     por_producto: Dict[str, Dict[str, Any]] = {}
     for code in cods_par:
-        sub = [v for v in ventas if v["producto"] == code]
+        sub = [v for v in ventas_activas if v["producto"] == code]
         ped_p = len(sub)
         uni_p = sum(int(v["cantidad"] or 0) for v in sub)
         tot_p = r2(sum(float(v["total"] or 0) for v in sub))
@@ -5453,7 +5552,7 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
     ing_map = {
         r["p"]: float(r["s"] or 0)
         for r in rows(conn.execute(
-            "SELECT substr(fecha,1,7) AS p, SUM(pagado) AS s FROM hielo_ventas GROUP BY p"
+            "SELECT substr(fecha,1,7) AS p, SUM(pagado) AS s FROM hielo_ventas WHERE COALESCE(anulada,0)=0 GROUP BY p"
         ))
     }
     gas_map = {
@@ -5495,6 +5594,8 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
         "gastos_por_categoria": gastos_cat,
         "serie_6m": serie_6m,
         "ventas": ventas,
+        "ventas_activas_count": len(ventas_activas),
+        "ventas_anuladas_count": ventas_anuladas_count,
         "gastos": gastos,
     }
 

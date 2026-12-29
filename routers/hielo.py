@@ -35,6 +35,7 @@ from services import (
     actualizar_mov_stock_hielo,
     actualizar_venta_hielo,
     analizar_notas_kardex_hielo,
+    anular_venta_hielo,
     cambiar_modulo_paralelo,
     clientes_listado,
     cobrar_venta_hielo,
@@ -46,6 +47,7 @@ from services import (
     eliminar_mov_stock_hielo,
     eliminar_venta_hielo,
     pasar_venta_hielo_a_oficial,
+    reactivar_venta_hielo,
     resumen_hielo,
 )
 
@@ -422,6 +424,62 @@ def post_hielo_cobrar(
         return redir(f"/hielo?periodo={per}", msg=f"Cobro registrado (S/ {info['monto_aplicado']:.2f}). Estado: {info['estado_pago']}.")
     except (BusinessError, ValueError) as exc:
         return redir(f"/hielo?periodo={per}", err=str(exc))
+
+
+@router.post("/hielo/ventas/{venta_id}/anular")
+def post_hielo_venta_anular(
+    request: Request,
+    venta_id: int,
+    motivo: str = Form(""),
+    destino_devolucion: str = Form("DEVOLVER_STOCK"),
+    periodo: str = Form(""),
+    fase: str = Form("TODOS"),
+):
+    per = _periodo_valido(periodo)
+    fase_ok = _fase_valida(fase)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            info = anular_venta_hielo(
+                conn,
+                venta_id=venta_id,
+                motivo=motivo,
+                destino_devolucion=destino_devolucion,
+                creado_por=user.get("usuario", ""),
+            )
+            dest_txt = "reingresó a Cámara de Frío" if info["destino_devolucion"] == "DEVOLVER_STOCK" else "quedó registrada como Merma"
+            security.log_audit(
+                conn, user, "hielo", "ANULAR_VENTA_HIELO", "hielo_venta", venta_id,
+                f"Anuló venta #{venta_id} ({info['cliente_nombre']}, {info['bolsas']}x {info['producto']}) -> {info['destino_devolucion']}. Motivo: {motivo or '-'}",
+            )
+        return redir(
+            f"/hielo?periodo={per}&fase={fase_ok}",
+            msg=f"Venta #{venta_id} anulada y excluida de los KPIs ({info['bolsas']} bol. {dest_txt}).",
+        )
+    except BusinessError as exc:
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}", err=str(exc))
+
+
+@router.post("/hielo/ventas/{venta_id}/reactivar")
+def post_hielo_venta_reactivar(
+    request: Request,
+    venta_id: int,
+    periodo: str = Form(""),
+    fase: str = Form("TODOS"),
+):
+    per = _periodo_valido(periodo)
+    fase_ok = _fase_valida(fase)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            reactivar_venta_hielo(conn, venta_id, creado_por=user.get("usuario", ""))
+            security.log_audit(
+                conn, user, "hielo", "REACTIVAR_VENTA_HIELO", "hielo_venta", venta_id,
+                f"Reactivó venta de hielo #{venta_id}",
+            )
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}", msg=f"Venta #{venta_id} reactivada; KPIs y Kardex actualizados.")
+    except BusinessError as exc:
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}", err=str(exc))
 
 
 @router.post("/hielo/ventas/{venta_id}/eliminar")

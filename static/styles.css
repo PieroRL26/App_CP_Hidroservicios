@@ -33,7 +33,59 @@ body {
 .cat-INSUMOS_TRATAMIENTO { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
 .cat-EQUIPOS { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
 .cat-ACCESORIOS { background: #f8fafc; color: #334155; border-color: #cbd5e1; }
+.cat-SERVICIOS { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
 .cat-OTROS { background: #fefce8; color: #a16207; border-color: #fef08a; }
+
+/* Pestañas compactas instantáneas (v4.1) */
+.erp-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.3rem;
+  background: #e2e8f0;
+  border-radius: 0.85rem;
+}
+.erp-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.42rem 0.85rem;
+  border-radius: 0.65rem;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+.erp-tab-btn:hover {
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.55);
+}
+.erp-tab-btn.active {
+  color: #0c4a6e;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+/* Secciones desplegables limpias (<details class="erp-collapsible">) */
+details.erp-collapsible > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+details.erp-collapsible > summary::-webkit-details-marker {
+  display: none;
+}
+details.erp-collapsible > summary .erp-chevron {
+  transition: transform 0.16s ease;
+  display: inline-block;
+}
+details.erp-collapsible[open] > summary .erp-chevron {
+  transform: rotate(180deg);
+}
 
 /* Cards elevadas con estética ejecutiva */
 .card {

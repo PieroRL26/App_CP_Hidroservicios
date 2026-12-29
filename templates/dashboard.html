@@ -131,8 +131,15 @@
 </div>
 
 <!-- 2. VENTAS OFICIALES, FINANZAS Y EQUILIBRIO (RUC / PORTAL SUNAT) -->
-<section class="space-y-2.5">
-  <h2 class="text-xs font-bold text-amber-700 uppercase tracking-wider">2. Ventas Oficiales, Finanzas y Flujo de Caja (RUC)</h2>
+<details {{ 'open' if modo_operacion == 'OPERATIVO' else '' }} class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs space-y-3">
+  <summary class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-amber-800">
+    <span class="uppercase tracking-wider">2. Ventas Oficiales, Finanzas y Flujo de Caja (RUC) {% if modo_operacion != 'OPERATIVO' %}<span class="pill pill-slate ml-1 normal-case">Se abre al pasar a Operativo</span>{% endif %}</span>
+    <span class="text-[11px] font-semibold text-slate-500 flex items-center gap-2">
+      <span>Ventas: S/ {{ "{:,.2f}".format(kpis.ventas.total) }} · Caja: S/ {{ "{:,.2f}".format(kpis.ventas.caja) }}</span>
+      <span class="erp-chevron">▾</span>
+    </span>
+  </summary>
+  <div class="space-y-2.5 pt-2 border-t border-slate-100">
   <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
     <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
       <div class="text-[11px] text-slate-500">Ventas Totales (inc. IGV)</div>
@@ -186,7 +193,8 @@
       <a href="/rentabilidad" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver Equilibrio y Precios →</a>
     </div>
   </div>
-</section>
+  </div>
+</details>
 
 <!-- 3. PLANTA EMBOTELLADORA OI 300 LPH (COLAPSABLE SI ESTÁ EN PAUSA) -->
 <details {{ 'open' if lineas_activas.planta_agua else '' }} class="bg-slate-50/70 border border-slate-200 rounded-2xl p-4 space-y-4">

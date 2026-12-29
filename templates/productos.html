@@ -229,11 +229,14 @@
   </table>
 </section>
 
-<!-- 2. MOVIMIENTOS RECIENTES DE STOCK DE CATÁLOGO -->
+<!-- 2. MOVIMIENTOS RECIENTES DE STOCK DE CATÁLOGO (COLAPSABLE) -->
 {% if movimientos_stock %}
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-  <h2 class="text-sm font-bold text-slate-900 mb-2">2. Movimientos Recientes de Stock (Filtros, Insumos, Accesorios y Otros)</h2>
-  <table class="table table-xs w-full">
+<details class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+  <summary class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="text-sm font-bold text-slate-900">2. Movimientos Recientes de Stock ({{ movimientos_stock|length }})</h2>
+    <span class="btn btn-xs btn-ghost border border-slate-200">Mostrar / Ocultar <span class="erp-chevron">▾</span></span>
+  </summary>
+  <table class="table table-xs w-full mt-3">
     <thead><tr class="text-slate-500"><th>Fecha</th><th>SKU / Producto</th><th>Tipo</th><th class="text-right">Cantidad</th><th class="text-right">Saldo</th><th>Referencia / Notas</th></tr></thead>
     <tbody>
       {% for m in movimientos_stock %}
@@ -248,7 +251,7 @@
       {% endfor %}
     </tbody>
   </table>
-</section>
+</details>
 {% endif %}
 
 <!-- 3. VISTA CONSOLIDADA DE TARIFARIO (COLAPSABLE) -->
@@ -295,43 +298,48 @@
   </div>
 </details>
 
-<!-- 4. REGLAS DE ENTREGA Y PEDIDOS MÍNIMOS POR DISTRITO -->
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-  <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+<!-- 4. REGLAS DE ENTREGA Y PEDIDOS MÍNIMOS POR DISTRITO (COLAPSABLE) -->
+<details class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
+  <summary class="flex flex-wrap items-center justify-between gap-2">
     <div>
-      <h2 class="text-sm font-bold text-slate-900">4. Reglas de Entrega y Pedidos Mínimos por Distrito</h2>
+      <h2 class="text-sm font-bold text-slate-900 inline">4. Reglas de Entrega y Pedidos Mínimos por Distrito ({{ zonas_entrega_lista|length }})</h2>
       <p class="text-[11px] text-slate-500">Sincronizadas con cotizaciones y <code>/api/public/catalogo.json</code>. Recojo en planta no exige monto mínimo.</p>
     </div>
+    <span class="btn btn-xs btn-ghost border border-slate-200">Mostrar / Ocultar <span class="erp-chevron">▾</span></span>
+  </summary>
+  <div class="mt-3 space-y-2">
     {% if can('productos_admin') %}
-    <button type="button" onclick="abrirNuevaZona()" class="btn btn-primary btn-xs text-white">+ Nuevo Distrito</button>
+    <div class="flex justify-end">
+      <button type="button" onclick="abrirNuevaZona()" class="btn btn-primary btn-xs text-white">+ Nuevo Distrito</button>
+    </div>
     {% endif %}
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Zona</th><th>Distrito / Sector</th><th>Mín. Envío Prog.</th><th>Envío Gratis Desde</th><th>Delivery Aparte</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        {% for z in zonas_entrega_lista %}
+        <tr class="hover">
+          <td class="text-slate-600">{{ z.zona }}</td>
+          <td class="font-semibold">{{ z.distrito }}</td>
+          <td class="tabular-nums font-bold text-sky-700">S/ {{ "%.2f"|format(z.minimo_ruta) }}</td>
+          <td class="tabular-nums font-bold text-emerald-700">S/ {{ "%.2f"|format(z.minimo_inmediato) }}</td>
+          <td class="tabular-nums">S/ {{ "%.2f"|format(z.recargo_movilidad) }}</td>
+          <td><span class="pill {{ 'pill-green' if z.activo else 'pill-slate' }}">{{ 'Activo' if z.activo else 'Inactivo' }}</span></td>
+          <td class="whitespace-nowrap space-x-1">
+            {% if can('productos_admin') %}
+            <button type="button" onclick='editarZonaEntrega({{ z|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
+            <form method="post" action="/productos/zona-entrega/{{ z.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar regla de distrito?')">
+              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center text-slate-400 py-4">No hay distritos configurados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
-  <table class="table table-xs w-full">
-    <thead><tr class="text-slate-500"><th>Zona</th><th>Distrito / Sector</th><th>Mín. Envío Prog.</th><th>Envío Gratis Desde</th><th>Delivery Aparte</th><th>Estado</th><th>Acciones</th></tr></thead>
-    <tbody>
-      {% for z in zonas_entrega_lista %}
-      <tr class="hover">
-        <td class="text-slate-600">{{ z.zona }}</td>
-        <td class="font-semibold">{{ z.distrito }}</td>
-        <td class="tabular-nums font-bold text-sky-700">S/ {{ "%.2f"|format(z.minimo_ruta) }}</td>
-        <td class="tabular-nums font-bold text-emerald-700">S/ {{ "%.2f"|format(z.minimo_inmediato) }}</td>
-        <td class="tabular-nums">S/ {{ "%.2f"|format(z.recargo_movilidad) }}</td>
-        <td><span class="pill {{ 'pill-green' if z.activo else 'pill-slate' }}">{{ 'Activo' if z.activo else 'Inactivo' }}</span></td>
-        <td class="whitespace-nowrap space-x-1">
-          {% if can('productos_admin') %}
-          <button type="button" onclick='editarZonaEntrega({{ z|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
-          <form method="post" action="/productos/zona-entrega/{{ z.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar regla de distrito?')">
-            <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
-          </form>
-          {% endif %}
-        </td>
-      </tr>
-      {% else %}
-      <tr><td colspan="7" class="text-center text-slate-400 py-4">No hay distritos configurados.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
+</details>
 
 <!-- Modal Foto Web Segura (Laptop o Celular) -->
 <dialog id="modal-foto-producto" class="modal">

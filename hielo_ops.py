@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 from database import cfg_float, get_config, rows
 from models import TIPOS_ADQ_EQUIPO, TIPOS_EQUIPO_HIELO, UBICACIONES_HIELO
 
-_ENTRADAS_MOV = {"PRODUCCION", "COMPRA_STOCK", "AJUSTE_ENTRADA"}
+_ENTRADAS_MOV = {"PRODUCCION", "COMPRA_STOCK", "AJUSTE_ENTRADA", "DEVOLUCION_VENTA"}
 _TIPOS_EQUIPO_SET = {c for c, _ in TIPOS_EQUIPO_HIELO}
 _TIPOS_ADQ_SET = {c for c, _ in TIPOS_ADQ_EQUIPO}
 _UBICACIONES_LISTA = [c for c, _ in UBICACIONES_HIELO]
@@ -174,7 +174,7 @@ def calcular_costo_real_bolsa(conn, periodo: str = "", fase: str = "TODOS") -> D
         fase_norm = "TODOS"
 
     wh_g, pr_g = [], []
-    wh_v, pr_v = [], []
+    wh_v, pr_v = ["COALESCE(anulada, 0) = 0"], []
     wh_m, pr_m = ["tipo='PRODUCCION'"], []
     if not es_todos and len(periodo) == 7:
         wh_g.append("substr(fecha,1,7)=?")

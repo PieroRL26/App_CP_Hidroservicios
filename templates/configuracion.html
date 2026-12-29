@@ -141,10 +141,13 @@
   </form>
 </section>
 
-<!-- 2. USUARIOS Y ROLES -->
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h3 class="text-sm font-bold text-slate-900">2. Usuarios y Roles (Admin, Operador, Ventas)</h3>
+<!-- 2. USUARIOS Y ROLES (COLAPSABLE) -->
+<details open class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
+  <summary class="flex flex-wrap items-center justify-between gap-2">
+    <h3 class="text-sm font-bold text-slate-900">2. Usuarios y Roles ({{ usuarios|length }})</h3>
+    <span class="btn btn-xs btn-ghost border border-slate-200">Mostrar / Ocultar <span class="erp-chevron">▾</span></span>
+  </summary>
+  <div class="flex justify-end pt-1">
     <button type="button" onclick="openModal('modal-crear-usuario')" class="btn btn-primary btn-xs text-white">+ Nuevo Usuario</button>
   </div>
   <table class="table table-xs w-full">
@@ -170,7 +173,7 @@
       {% endfor %}
     </tbody>
   </table>
-</section>
+</details>
 
 <!-- Modal Crear Usuario -->
 <dialog id="modal-crear-usuario" class="modal">
@@ -215,10 +218,13 @@
   </div>
 </dialog>
 
-<!-- 3. LOG DE AUDITORÍA -->
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h3 class="text-sm font-bold text-slate-900">3. Log de Auditoría (Trazabilidad de Usuarios)</h3>
+<!-- 3. LOG DE AUDITORÍA (COLAPSABLE POR DEFECTO) -->
+<details class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
+  <summary class="flex flex-wrap items-center justify-between gap-2">
+    <h3 class="text-sm font-bold text-slate-900">3. Log de Auditoría ({{ logs|length }} eventos recientes)</h3>
+    <span class="btn btn-xs btn-ghost border border-slate-200">Mostrar / Ocultar <span class="erp-chevron">▾</span></span>
+  </summary>
+  <div class="flex flex-wrap items-center justify-end gap-2 pt-2">
     <div class="flex flex-wrap items-center gap-2 text-xs">
       <form method="get" action="/configuracion" class="flex gap-2">
         <select name="modulo_filtro" onchange="this.form.submit()" class="select select-bordered select-xs bg-white">
@@ -259,7 +265,7 @@
       {% endfor %}
     </tbody>
   </table>
-</section>
+</details>
 {% endblock %}
 
 {% block scripts %}

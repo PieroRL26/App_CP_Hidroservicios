@@ -573,9 +573,13 @@ CREATE TABLE IF NOT EXISTS hielo_ventas (
     total REAL NOT NULL,
     medio_pago TEXT NOT NULL DEFAULT 'EFECTIVO',
     pagado REAL NOT NULL DEFAULT 0,
-    estado_pago TEXT NOT NULL DEFAULT 'PAGADO', -- PAGADO | PARCIAL | PENDIENTE
+    estado_pago TEXT NOT NULL DEFAULT 'PAGADO', -- PAGADO | PARCIAL | PENDIENTE | ANULADA
     periodo_contable TEXT DEFAULT 'PREOPERATIVO',
     venta_oficial_id INTEGER DEFAULT NULL,
+    anulada INTEGER NOT NULL DEFAULT 0,
+    motivo_anulacion TEXT DEFAULT '',
+    fecha_anulacion TEXT DEFAULT '',
+    destino_devolucion TEXT DEFAULT '',
     observaciones TEXT DEFAULT '',
     creado_por TEXT DEFAULT '',
     creado TEXT DEFAULT CURRENT_TIMESTAMP
@@ -869,6 +873,10 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("ventas", "sunat_portal_nro", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
     add_col("hielo_ventas", "venta_oficial_id", "INTEGER DEFAULT NULL")
+    add_col("hielo_ventas", "anulada", "INTEGER NOT NULL DEFAULT 0")
+    add_col("hielo_ventas", "motivo_anulacion", "TEXT DEFAULT ''")
+    add_col("hielo_ventas", "fecha_anulacion", "TEXT DEFAULT ''")
+    add_col("hielo_ventas", "destino_devolucion", "TEXT DEFAULT ''")
     add_col("hielo_gastos", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
     add_col("hielo_gastos", "compra_oficial_id", "INTEGER DEFAULT NULL")
     add_col("hielo_stock_mov", "ubicacion", "TEXT DEFAULT 'CAMARA_FRIO'")

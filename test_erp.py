@@ -2611,9 +2611,9 @@ def test_v216_clientes_auto_hielo_kpis_madrugada_y_modulos(seeded_env):
             assert resp.status_code == 200, f"Falló {ruta}: {resp.status_code}"
             assert not _re.search(r"filtrarTabla\([^)]*this\.value", resp.text), f"filtrarTabla roto en {ruta}"
         r_hielo_html = client.get(f"/hielo?periodo={per}")
-        assert "Ventas del Día · Hielo 1.5 kg" in r_hielo_html.text
-        assert "Ventas del Día · Hielo 3 kg" in r_hielo_html.text
-        assert "Promedio por venta (hoy)" in r_hielo_html.text
+        assert "Hoy 1.5 kg" in r_hielo_html.text
+        assert "Hoy 3 kg" in r_hielo_html.text
+        assert "Prom " in r_hielo_html.text
         assert "Analizar notas" in r_hielo_html.text
         assert "filtrarTabla('tbl-hielo-kardex', this.value)" not in r_hielo_html.text
         assert "filtrarTabla('tbl-hielo-ventas', this.value)" not in r_hielo_html.text
@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "4.0.0"
+    assert APP_VERSION == "4.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.0.0"
+    assert APP_VERSION == "4.1.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "4.0.0"
+    assert APP_VERSION == "4.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3051,6 +3051,122 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
         assert "Simulador de Inversión" in client.get("/hielo").text
         assert "Modo de Operación y Líneas de Negocio" in client.get("/configuracion").text
         assert "EB01-000015" in client.get("/ventas").text
+
+
+def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
+    """Valida v4.1.0:
+    - Anular venta de hielo con devolución a Cámara de Frío (reingresa stock + excluye KPIs).
+    - Bloqueo de edición/cobro sobre venta anulada.
+    - Reactivación de venta anulada (restaura KPIs y descuenta stock).
+    - Anulación como MERMA (no regresa stock vendible, sí excluye ingresos/flujo).
+    - Presencia de pestañas compactas y modal de anulación en /hielo y secciones desplegables en /, /productos, /configuracion.
+    """
+    import app as erp_app
+    import database
+    from models import APP_VERSION
+    from services import resumen_hielo, stock_hielo_actual
+
+    assert APP_VERSION == "4.1.0"
+    hoy = date.today()
+    per = f"{hoy.year:04d}-{hoy.month:02d}"
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+
+        # Producción inicial 30 bol + 2 ventas (Camila 10x = S/ 25.00, Bodega Sol 5x = S/ 17.50)
+        assert client.post("/hielo/stock", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "tipo": "PRODUCCION",
+            "cantidad": "30", "ubicacion": "CAMARA_FRIO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "10",
+            "precio_unit": "2.50", "delivery_cobrado": "0", "bonificacion": "0",
+            "modo_cliente": "nuevo", "cliente_nombre": "Camila", "distrito": "Ancón",
+            "medio_pago": "EFECTIVO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "5",
+            "precio_unit": "3.50", "delivery_cobrado": "0", "bonificacion": "0",
+            "modo_cliente": "nuevo", "cliente_nombre": "Bodega Sol", "distrito": "Ancón",
+            "medio_pago": "YAPE_PLIN", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            cam_id = conn.execute("SELECT id FROM hielo_ventas WHERE cliente_nombre='Camila'").fetchone()[0]
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_actual"] == 15
+            res0 = resumen_hielo(conn, per)
+            assert res0["ventas_total"] == pytest.approx(42.50)
+            assert res0["cobrado_total"] == pytest.approx(42.50)
+            assert res0["hoy_kpi"]["ICE15KG"]["bolsas_hoy"] == 15
+
+        # 1) Anular Camila -> DEVOLVER_STOCK (reingresa 10 bol a Cámara de Frío)
+        r_an1 = client.post(f"/hielo/ventas/{cam_id}/anular", data={
+            "destino_devolucion": "DEVOLVER_STOCK",
+            "motivo": "Devolución tolerada en etapa preoperativa",
+            "periodo": per, "fase": "TODOS",
+        }, follow_redirects=False)
+        assert r_an1.status_code == 303 and "msg=" in r_an1.headers["location"]
+
+        with database.db_session(seeded_env) as conn:
+            row_c = conn.execute("SELECT anulada, estado_pago, destino_devolucion, motivo_anulacion FROM hielo_ventas WHERE id=?", (cam_id,)).fetchone()
+            assert row_c["anulada"] == 1 and row_c["estado_pago"] == "ANULADA"
+            assert row_c["destino_devolucion"] == "DEVOLVER_STOCK"
+            assert "preoperativa" in row_c["motivo_anulacion"]
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_actual"] == 25
+            res1 = resumen_hielo(conn, per)
+            assert res1["ventas_total"] == pytest.approx(17.50)
+            assert res1["cobrado_total"] == pytest.approx(17.50)
+            assert res1["flujo_neto"] == pytest.approx(17.50)
+            assert res1["saldo_acumulado_caja"] == pytest.approx(17.50)
+            assert res1["hoy_kpi"]["ICE15KG"]["bolsas_hoy"] == 5
+            assert res1["ventas_activas_count"] == 1 and res1["ventas_anuladas_count"] == 1
+            mov_dev = conn.execute("SELECT tipo, cantidad FROM hielo_stock_mov WHERE venta_id=? AND tipo='DEVOLUCION_VENTA'", (cam_id,)).fetchone()
+            assert mov_dev is not None and mov_dev["cantidad"] == 10
+
+        # No permitir editar ni cobrar venta anulada
+        r_ed_blk = client.post(f"/hielo/ventas/{cam_id}/editar", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "10",
+            "precio_unit": "2.50", "cliente_nombre": "Camila", "periodo": per,
+        }, follow_redirects=False)
+        assert r_ed_blk.status_code == 303 and "err=" in r_ed_blk.headers["location"]
+        r_cob_blk = client.post(f"/hielo/ventas/{cam_id}/cobrar", data={"monto": "10", "periodo": per}, follow_redirects=False)
+        assert r_cob_blk.status_code == 303 and "err=" in r_cob_blk.headers["location"]
+
+        # 2) Reactivar Camila -> vuelve a descontar stock y sumar KPIs
+        r_re = client.post(f"/hielo/ventas/{cam_id}/reactivar", data={"periodo": per, "fase": "TODOS"}, follow_redirects=False)
+        assert r_re.status_code == 303 and "msg=" in r_re.headers["location"]
+        with database.db_session(seeded_env) as conn:
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_actual"] == 15
+            assert resumen_hielo(conn, per)["ventas_total"] == pytest.approx(42.50)
+
+        # 3) Anular Camila -> MERMA (no regresa stock vendible, sí excluye ingresos)
+        r_an2 = client.post(f"/hielo/ventas/{cam_id}/anular", data={
+            "destino_devolucion": "MERMA",
+            "motivo": "Bolsas abiertas/derretidas",
+            "periodo": per, "fase": "TODOS",
+        }, follow_redirects=False)
+        assert r_an2.status_code == 303 and "msg=" in r_an2.headers["location"]
+        with database.db_session(seeded_env) as conn:
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_actual"] == 15
+            mov_m = conn.execute("SELECT tipo, notas FROM hielo_stock_mov WHERE venta_id=? AND tipo='MERMA'", (cam_id,)).fetchone()
+            assert mov_m is not None and "Merma" in mov_m["notas"]
+            res2 = resumen_hielo(conn, per)
+            assert res2["ventas_total"] == pytest.approx(17.50)
+            assert res2["hoy_kpi"]["ICE15KG"]["bolsas_hoy"] == 5
+
+        # 4) Vistas compactas v4.1
+        html_h = client.get("/hielo").text
+        assert 'data-hielo-tab="operacion"' in html_h
+        assert 'data-hielo-tab="kardex"' in html_h
+        assert 'data-hielo-tab="equipos"' in html_h
+        assert 'data-hielo-tab="simulador"' in html_h
+        assert 'id="modal-anular-venta-hielo"' in html_h
+        assert "Devolución tolerada" in html_h or "derretidas" in html_h
+        for ruta in ("/", "/productos", "/configuracion"):
+            rv = client.get(ruta)
+            assert rv.status_code == 200 and "erp-collapsible" in rv.text
+
 
 
 
