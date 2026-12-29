@@ -49,6 +49,7 @@ from services import (
     eliminar_gasto_hielo,
     eliminar_mov_stock_hielo,
     eliminar_venta_hielo,
+    entregar_venta_hielo,
     pasar_venta_hielo_a_oficial,
     reactivar_venta_hielo,
     resumen_hielo,
@@ -312,6 +313,9 @@ def post_hielo_venta(
     ubicacion_maps: str = Form(""),
     medio_pago: str = Form("EFECTIVO"),
     pagado: Optional[str] = Form(None),
+    estado_entrega: str = Form("ENTREGADO"),
+    fecha_entrega_programada: str = Form(""),
+    hora_entrega_programada: str = Form(""),
     observaciones: str = Form(""),
     periodo: str = Form(""),
 ):
@@ -338,14 +342,23 @@ def post_hielo_venta(
                 medio_pago=medio_pago,
                 pagado=to_float(pagado),
                 bonificacion=bono_val,
+                estado_entrega=estado_entrega,
+                fecha_entrega_programada=fecha_entrega_programada,
+                hora_entrega_programada=hora_entrega_programada,
                 observaciones=observaciones,
                 creado_por=user.get("usuario", ""),
             )
+            es_prog = (estado_entrega or "").strip().upper() == "PROGRAMADO"
             security.log_audit(
                 conn, user, "hielo", "CREAR_VENTA_HIELO", "hielo_venta", vid,
-                f"Venta hielo #{vid}: {cantidad}x {producto} ({cliente_nombre})",
+                f"{'Pedido programado' if es_prog else 'Venta hielo'} #{vid}: {cantidad}x {producto} ({cliente_nombre})",
             )
-        return redir(f"/hielo?periodo={per}", msg="Venta de hielo registrada, cliente sincronizado y descontada del Kardex.")
+        msg_ok = (
+            "Pedido programado registrado (stock reservado hasta su entrega)."
+            if (estado_entrega or "").strip().upper() == "PROGRAMADO"
+            else "Venta de hielo registrada, cliente sincronizado y descontada del Kardex."
+        )
+        return redir(f"/hielo?periodo={per}", msg=msg_ok)
     except (BusinessError, ValueError) as exc:
         return redir(f"/hielo?periodo={per}", err=str(exc))
 
@@ -369,6 +382,9 @@ def post_hielo_venta_editar(
     ubicacion_maps: str = Form(""),
     medio_pago: str = Form("EFECTIVO"),
     pagado: Optional[str] = Form(None),
+    estado_entrega: Optional[str] = Form(None),
+    fecha_entrega_programada: Optional[str] = Form(None),
+    hora_entrega_programada: Optional[str] = Form(None),
     observaciones: str = Form(""),
     periodo: str = Form(""),
 ):
@@ -395,6 +411,9 @@ def post_hielo_venta_editar(
                 medio_pago=medio_pago,
                 pagado=to_float(pagado),
                 bonificacion=int(bonificacion or 0),
+                estado_entrega=estado_entrega,
+                fecha_entrega_programada=fecha_entrega_programada,
+                hora_entrega_programada=hora_entrega_programada,
                 observaciones=observaciones,
                 creado_por=user.get("usuario", ""),
             )
@@ -407,19 +426,61 @@ def post_hielo_venta_editar(
         return redir(f"/hielo?periodo={per}", err=str(exc))
 
 
+@router.post("/hielo/ventas/{venta_id}/entregar")
+def post_hielo_entregar(
+    request: Request,
+    venta_id: int,
+    fecha_entrega: str = Form(""),
+    monto_cobrar: str = Form("0"),
+    medio_pago: str = Form(""),
+    observaciones: str = Form(""),
+    periodo: str = Form(""),
+    fase: str = Form("TODOS"),
+):
+    per = _periodo_valido(periodo)
+    fase_ok = _fase_valida(fase)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            info = entregar_venta_hielo(
+                conn,
+                venta_id=venta_id,
+                fecha_entrega=fecha_entrega,
+                monto_cobrar=float(to_float(monto_cobrar) or 0.0),
+                medio_pago=medio_pago or None,
+                observaciones=observaciones,
+                creado_por=user.get("usuario", ""),
+            )
+            security.log_audit(
+                conn, user, "hielo", "ENTREGAR_VENTA_HIELO", "hielo_venta", venta_id,
+                f"Entregó pedido #{venta_id} ({info['bolsas_descontadas']} bol.) el {info['fecha_entrega_real']}, cobró S/ {info['monto_cobrado']:.2f}",
+            )
+        extra = f" · Cobrado S/ {info['monto_cobrado']:.2f}" if info["monto_cobrado"] > 0 else ""
+        return redir(
+            f"/hielo?periodo={per}&fase={fase_ok}",
+            msg=f"Pedido #{venta_id} entregado ({info['bolsas_descontadas']} bolsas descontadas del Kardex{extra}).",
+        )
+    except (BusinessError, ValueError) as exc:
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}", err=str(exc))
+
+
 @router.post("/hielo/ventas/{venta_id}/cobrar")
 def post_hielo_cobrar(
     request: Request,
     venta_id: int,
     monto: str = Form(...),
     medio_pago: Optional[str] = Form(None),
+    fecha_cobro: str = Form(""),
     periodo: str = Form(""),
 ):
     per = _periodo_valido(periodo)
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
-            info = cobrar_venta_hielo(conn, venta_id, float(to_float(monto) or 0.0), medio_pago or None)
+            info = cobrar_venta_hielo(
+                conn, venta_id, float(to_float(monto) or 0.0),
+                medio_pago or None, fecha_cobro=fecha_cobro, creado_por=user.get("usuario", ""),
+            )
             security.log_audit(
                 conn, user, "hielo", "COBRAR_VENTA_HIELO", "hielo_venta", venta_id,
                 f"Cobro S/ {info['monto_aplicado']:.2f} en venta hielo #{venta_id} ({info['estado_pago']})",
@@ -468,7 +529,8 @@ def export_hielo_csv(
         w.writerow([
             "ID", "Fecha", "Fase", "Cliente", "DNI_RUC", "Telefono", "Distrito",
             "Producto", "Cantidad", "Bono", "PrecioUnit", "Delivery", "Total",
-            "Cobrado", "MedioPago", "Estado", "Anulada", "DestinoDevolucion",
+            "Cobrado", "MedioPago", "Estado", "EstadoEntrega", "FechaEntregaProgramada",
+            "HoraEntrega", "FechaEntregaReal", "Anulada", "DestinoDevolucion",
             "Reembolso", "MotivoAnulacion", "Observaciones",
         ])
         for v in res["ventas"]:
@@ -480,6 +542,10 @@ def export_hielo_csv(
                 f"{float(v['precio_unit'] or 0):.2f}", f"{float(v.get('delivery_cobrado') or 0):.2f}",
                 f"{float(v['total'] or 0):.2f}", f"{float(v.get('pagado') or 0):.2f}",
                 _csv_safe(v.get("medio_pago", "")), _csv_safe(v.get("estado_pago", "")),
+                _csv_safe(v.get("estado_entrega", "ENTREGADO")),
+                _csv_safe(v.get("fecha_entrega_programada", "")),
+                _csv_safe(v.get("hora_entrega_programada", "")),
+                _csv_safe(v.get("fecha_entrega_real", "")),
                 "SI" if int(v.get("anulada") or 0) else "NO",
                 _csv_safe(v.get("destino_devolucion", "")),
                 f"{float(v.get('monto_reembolso') or 0):.2f}",

@@ -3050,6 +3050,25 @@ def alertas_sistema(conn) -> List[Dict[str, str]]:
             "url": f"/inventario?item_id={it['id']}", "accion": "Reponer Stock",
         })
     try:
+        hoy_iso = date.today().isoformat()
+        prog_rows = conn.execute(
+            "SELECT COUNT(*) c, SUM(CASE WHEN COALESCE(NULLIF(fecha_entrega_programada,''), fecha) < ? THEN 1 ELSE 0 END) atras "
+            "FROM hielo_ventas WHERE COALESCE(anulada, 0)=0 AND COALESCE(estado_entrega, 'ENTREGADO')='PROGRAMADO' "
+            "AND COALESCE(NULLIF(fecha_entrega_programada,''), fecha) <= ?",
+            (hoy_iso, hoy_iso),
+        ).fetchone()
+        if prog_rows and int(prog_rows["c"] or 0) > 0:
+            n_prog = int(prog_rows["c"] or 0)
+            n_atr = int(prog_rows["atras"] or 0)
+            al.append({
+                "nivel": "rojo" if n_atr > 0 else "ambar",
+                "modulo": "Hielo · Entregas", "icono": "📅",
+                "texto": f"{n_prog} pedido(s) de hielo por entregar hoy/atrasados ({n_atr} atrasado(s)).",
+                "url": "/hielo", "accion": "Ver Entregas",
+            })
+    except Exception:
+        pass
+    try:
         radar = prediction_engine.calcular_radar(conn)
         rojos = radar["kpis"]["clientes_rojo"]
         if rojos > 0:
@@ -4756,8 +4775,11 @@ def _sync_kardex_venta_hielo(
     bonificacion: int,
     cliente_nombre: str,
     creado_por: str = "",
+    estado_entrega: str = "ENTREGADO",
 ) -> None:
     conn.execute("DELETE FROM hielo_stock_mov WHERE venta_id=?", (venta_id,))
+    if (estado_entrega or "ENTREGADO").strip().upper() == "PROGRAMADO":
+        return
     total_bolsas = int(cantidad) + max(0, int(bonificacion or 0))
     nota_bono = f" (+{int(bonificacion)} bono)" if int(bonificacion or 0) > 0 else ""
     conn.execute(
@@ -4834,6 +4856,9 @@ def crear_venta_hielo(
     ubicacion_maps: str = "",
     cliente_id: Optional[int] = None,
     modo_cliente: str = "",
+    estado_entrega: str = "ENTREGADO",
+    fecha_entrega_programada: str = "",
+    hora_entrega_programada: str = "",
 ) -> int:
     parse_date(fecha)
     prod = (producto or "").strip().upper()
@@ -4915,6 +4940,18 @@ def crear_venta_hielo(
                 comentario="Auto-guardado desde Ventas Hielo",
             )
 
+    est_ent = "PROGRAMADO" if (estado_entrega or "").strip().upper() == "PROGRAMADO" else "ENTREGADO"
+    f_ent_prog = (fecha_entrega_programada or "").strip()[:10]
+    h_ent_prog = (hora_entrega_programada or "").strip()[:32]
+    if f_ent_prog:
+        parse_date(f_ent_prog)
+    if est_ent == "PROGRAMADO":
+        if not f_ent_prog:
+            f_ent_prog = fecha[:10]
+        f_ent_real = ""
+    else:
+        f_ent_real = fecha[:10]
+
     cfg_op = get_config(conn)
     fase_op = (cfg_op.get("modo_operacion") or "PREOPERATIVO").strip().upper()
     if fase_op not in ("PREOPERATIVO", "OPERATIVO"):
@@ -4923,16 +4960,32 @@ def crear_venta_hielo(
         "INSERT INTO hielo_ventas("
         "fecha, cliente_id, cliente_nombre, dni, telefono, distrito, ubicacion_maps, producto, cantidad, bonificacion, "
         "precio_unit, delivery_cobrado, subtotal, total, medio_pago, pagado, estado_pago, "
-        "periodo_contable, observaciones, creado_por"
-        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "periodo_contable, estado_entrega, fecha_entrega_programada, hora_entrega_programada, fecha_entrega_real, "
+        "observaciones, creado_por"
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             fecha[:10], cli_id_final, cli[:120], dni_clean, tel_clean,
             dist_clean, maps_clean,
             prod, qty, bono_val, r2(p_unit), r2(deliv), subtotal, total,
-            medio, pagado_real, estado_pago, fase_op, (observaciones or "").strip()[:300], creado_por[:64],
+            medio, pagado_real, estado_pago, fase_op,
+            est_ent, f_ent_prog, h_ent_prog, f_ent_real,
+            (observaciones or "").strip()[:300], creado_por[:64],
         ),
     ).lastrowid)
-    _sync_kardex_venta_hielo(conn, vid, fecha, prod, qty, bono_val, cli, creado_por)
+    if pagado_real > 0:
+        tipo_cobro = "ADELANTO" if est_ent == "PROGRAMADO" else "CONTADO"
+        conn.execute(
+            "INSERT INTO hielo_cobros(venta_id, fecha, monto, medio_pago, tipo, notas, creado_por) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (
+                vid, fecha[:10], pagado_real, medio, tipo_cobro,
+                "Adelanto al programar pedido" if est_ent == "PROGRAMADO" else "Pago al registrar venta",
+                creado_por[:64],
+            ),
+        )
+    _sync_kardex_venta_hielo(
+        conn, vid, f_ent_real or fecha, prod, qty, bono_val, cli, creado_por, estado_entrega=est_ent
+    )
     _sync_disponible_web_paralelo(conn, prod)
     return vid
 
@@ -4957,6 +5010,9 @@ def actualizar_venta_hielo(
     creado_por: str = "",
     cliente_id: Optional[int] = None,
     modo_cliente: str = "",
+    estado_entrega: Optional[str] = None,
+    fecha_entrega_programada: Optional[str] = None,
+    hora_entrega_programada: Optional[str] = None,
 ) -> Dict[str, Any]:
     prev = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (venta_id,)).fetchone()
     if not prev:
@@ -5017,25 +5073,136 @@ def actualizar_venta_hielo(
             comentario="Auto-guardado desde Ventas Hielo",
         )
 
+    prev_keys = prev.keys()
+    est_ent_prev = (prev["estado_entrega"] if "estado_entrega" in prev_keys and prev["estado_entrega"] else "ENTREGADO")
+    f_prog_prev = (prev["fecha_entrega_programada"] if "fecha_entrega_programada" in prev_keys else "") or ""
+    h_prog_prev = (prev["hora_entrega_programada"] if "hora_entrega_programada" in prev_keys else "") or ""
+    f_real_prev = (prev["fecha_entrega_real"] if "fecha_entrega_real" in prev_keys else "") or ""
+
+    est_ent = est_ent_prev if estado_entrega is None else (
+        "PROGRAMADO" if (estado_entrega or "").strip().upper() == "PROGRAMADO" else "ENTREGADO"
+    )
+    f_ent_prog = f_prog_prev if fecha_entrega_programada is None else (fecha_entrega_programada or "").strip()[:10]
+    h_ent_prog = h_prog_prev if hora_entrega_programada is None else (hora_entrega_programada or "").strip()[:32]
+    if f_ent_prog:
+        parse_date(f_ent_prog)
+    if est_ent == "PROGRAMADO":
+        if not f_ent_prog:
+            f_ent_prog = fecha[:10]
+        f_ent_real = ""
+    else:
+        f_ent_real = f_real_prev or date.today().isoformat() if est_ent_prev == "PROGRAMADO" else (f_real_prev or fecha[:10])
+
     conn.execute(
         "UPDATE hielo_ventas SET "
         "fecha=?, cliente_id=?, cliente_nombre=?, dni=?, telefono=?, distrito=?, ubicacion_maps=?, "
         "producto=?, cantidad=?, bonificacion=?, precio_unit=?, delivery_cobrado=?, "
-        "subtotal=?, total=?, medio_pago=?, pagado=?, estado_pago=?, observaciones=? "
-        "WHERE id=?",
+        "subtotal=?, total=?, medio_pago=?, pagado=?, estado_pago=?, "
+        "estado_entrega=?, fecha_entrega_programada=?, hora_entrega_programada=?, fecha_entrega_real=?, "
+        "observaciones=? WHERE id=?",
         (
             fecha[:10], cli_id_final, cli[:120], dni_clean, tel_clean,
             dist_clean, maps_clean,
             prod, qty, bono_val, r2(p_unit), r2(deliv),
             subtotal, total, medio, pagado_real, estado_pago,
+            est_ent, f_ent_prog, h_ent_prog, f_ent_real,
             (observaciones or "").strip()[:300], venta_id,
         ),
     )
-    _sync_kardex_venta_hielo(conn, venta_id, fecha, prod, qty, bono_val, cli, creado_por or prev["creado_por"])
+    cobros_rows = rows(conn.execute("SELECT id FROM hielo_cobros WHERE venta_id=? ORDER BY id ASC", (venta_id,)))
+    if len(cobros_rows) == 1:
+        if pagado_real > 0:
+            conn.execute(
+                "UPDATE hielo_cobros SET fecha=?, monto=?, medio_pago=? WHERE id=?",
+                (fecha[:10], pagado_real, medio, cobros_rows[0]["id"]),
+            )
+        else:
+            conn.execute("DELETE FROM hielo_cobros WHERE id=?", (cobros_rows[0]["id"],))
+    elif len(cobros_rows) == 0 and pagado_real > 0:
+        tipo_cobro = "ADELANTO" if est_ent == "PROGRAMADO" else "CONTADO"
+        conn.execute(
+            "INSERT INTO hielo_cobros(venta_id, fecha, monto, medio_pago, tipo, notas, creado_por) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (venta_id, fecha[:10], pagado_real, medio, tipo_cobro, "Actualizado desde edición", (creado_por or prev["creado_por"] or "")[:64]),
+        )
+    _sync_kardex_venta_hielo(
+        conn, venta_id, f_ent_real or fecha, prod, qty, bono_val, cli,
+        creado_por or prev["creado_por"], estado_entrega=est_ent,
+    )
     _sync_disponible_web_paralelo(conn, prev["producto"])
     if prod != prev["producto"]:
         _sync_disponible_web_paralelo(conn, prod)
-    return {"venta_id": venta_id, "total": total, "pagado": pagado_real, "estado_pago": estado_pago}
+    return {
+        "venta_id": venta_id, "total": total, "pagado": pagado_real,
+        "estado_pago": estado_pago, "estado_entrega": est_ent,
+    }
+
+
+def entregar_venta_hielo(
+    conn,
+    venta_id: int,
+    fecha_entrega: str = "",
+    monto_cobrar: float = 0.0,
+    medio_pago: Optional[str] = None,
+    observaciones: str = "",
+    creado_por: str = "",
+) -> Dict[str, Any]:
+    """Confirma la entrega física de un pedido programado, descuenta Kardex y cobra el saldo opcional."""
+    hv = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
+    if not hv:
+        raise BusinessError("Pedido de hielo no encontrado.")
+    if "anulada" in hv.keys() and int(hv["anulada"] or 0) == 1:
+        raise BusinessError("Este pedido está anulado. Reactívalo primero si deseas entregarlo.")
+
+    f_ent = (fecha_entrega or "").strip()[:10] or date.today().isoformat()
+    parse_date(f_ent)
+
+    total = float(hv["total"] or 0.0)
+    pagado_act = float(hv["pagado"] or 0.0)
+    saldo = max(0.0, r2(total - pagado_act))
+    m_cob = max(0.0, float(monto_cobrar or 0.0))
+    aplicado = r2(min(m_cob, saldo)) if (m_cob > 0 and saldo > 0) else 0.0
+    nuevo_pagado = r2(min(total, pagado_act + aplicado))
+    if nuevo_pagado >= total - 0.01:
+        nuevo_estado = "PAGADO"
+        nuevo_pagado = r2(total)
+    elif nuevo_pagado > 0:
+        nuevo_estado = "PARCIAL"
+    else:
+        nuevo_estado = "PENDIENTE"
+
+    medio_final = (medio_pago or hv["medio_pago"] or "EFECTIVO").strip().upper()
+    obs_prev = (hv["observaciones"] or "").strip()
+    obs_add = (observaciones or "").strip()
+    obs_final = f"{obs_prev} | {obs_add}".strip(" |")[:300] if obs_add else obs_prev
+
+    conn.execute(
+        "UPDATE hielo_ventas SET estado_entrega='ENTREGADO', fecha_entrega_real=?, "
+        "pagado=?, estado_pago=?, medio_pago=?, observaciones=? WHERE id=?",
+        (f_ent, nuevo_pagado, nuevo_estado, medio_final, obs_final, int(venta_id)),
+    )
+    if aplicado > 0:
+        conn.execute(
+            "INSERT INTO hielo_cobros(venta_id, fecha, monto, medio_pago, tipo, notas, creado_por) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (int(venta_id), f_ent, aplicado, medio_final, "SALDO", "Cobro al entregar pedido", creado_por[:64]),
+        )
+    qty = int(hv["cantidad"] or 0)
+    bono = max(0, int(hv["bonificacion"] or 0))
+    _sync_kardex_venta_hielo(
+        conn, int(venta_id), f_ent, hv["producto"], qty, bono,
+        hv["cliente_nombre"] or "Clientes varios", creado_por or (hv["creado_por"] or ""),
+        estado_entrega="ENTREGADO",
+    )
+    _sync_disponible_web_paralelo(conn, hv["producto"])
+    return {
+        "venta_id": int(venta_id),
+        "fecha_entrega_real": f_ent,
+        "monto_cobrado": aplicado,
+        "pagado_total": nuevo_pagado,
+        "estado_pago": nuevo_estado,
+        "bolsas_descontadas": qty + bono,
+    }
 
 
 def cobrar_venta_hielo(
@@ -5043,6 +5210,8 @@ def cobrar_venta_hielo(
     venta_id: int,
     monto: float,
     medio_pago: Optional[str] = None,
+    fecha_cobro: str = "",
+    creado_por: str = "",
 ) -> Dict[str, Any]:
     row = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (venta_id,)).fetchone()
     if not row:
@@ -5052,6 +5221,8 @@ def cobrar_venta_hielo(
     m = float(monto)
     if m <= 0:
         raise BusinessError("El monto a cobrar debe ser mayor a 0.")
+    f_cobro = (fecha_cobro or "").strip()[:10] or date.today().isoformat()
+    parse_date(f_cobro)
     total = float(row["total"] or 0.0)
     pagado_act = float(row["pagado"] or 0.0)
     saldo = max(0.0, r2(total - pagado_act))
@@ -5066,6 +5237,16 @@ def cobrar_venta_hielo(
     conn.execute(
         "UPDATE hielo_ventas SET pagado=?, estado_pago=?, medio_pago=? WHERE id=?",
         (nuevo_pagado, nuevo_estado, medio_final, venta_id),
+    )
+    est_ent = (row["estado_entrega"] if "estado_entrega" in row.keys() and row["estado_entrega"] else "ENTREGADO")
+    conn.execute(
+        "INSERT INTO hielo_cobros(venta_id, fecha, monto, medio_pago, tipo, notas, creado_por) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (
+            venta_id, f_cobro, aplicado, medio_final,
+            "ADELANTO" if est_ent == "PROGRAMADO" else "SALDO",
+            "Cobro parcial / saldo", creado_por[:64],
+        ),
     )
     return {
         "venta_id": venta_id,
@@ -5109,38 +5290,49 @@ def anular_venta_hielo(
     total_hv = float(hv["total"] or 0.0)
     reemb = r2(min(max(float(monto_reembolso or 0.0), 0.0), total_hv))
     hoy_iso = date.today().isoformat()
-    conn.execute(
-        "UPDATE hielo_ventas SET anulada=1, estado_pago='ANULADA', motivo_anulacion=?, fecha_anulacion=?, "
-        "destino_devolucion=?, monto_reembolso=? WHERE id=?",
-        (motivo_clean, hoy_iso, destino, reemb, int(venta_id)),
-    )
+    est_ent_hv = (hv["estado_entrega"] if "estado_entrega" in hv.keys() and hv["estado_entrega"] else "ENTREGADO")
     total_bolsas = int(hv["cantidad"] or 0) + max(0, int(hv["bonificacion"] or 0))
-    if destino == "DEVOLVER_STOCK":
-        nota = f"Devolución venta #{venta_id} — {(hv['cliente_nombre'] or '')[:60]}"
-        if motivo_clean:
-            nota += f" ({motivo_clean[:100]})"
+    if est_ent_hv == "PROGRAMADO":
+        # El hielo nunca salió de cámara: no crear devolución ni merma en Kardex
+        destino = "NO_ENTREGADO"
+        conn.execute("DELETE FROM hielo_stock_mov WHERE venta_id=?", (int(venta_id),))
         conn.execute(
-            "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, ubicacion, notas, creado_por) "
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (hoy_iso, hv["producto"], "DEVOLUCION_VENTA", total_bolsas, int(venta_id), "CAMARA_FRIO", nota[:240], (creado_por or "")[:64]),
+            "UPDATE hielo_ventas SET anulada=1, estado_pago='ANULADA', motivo_anulacion=?, fecha_anulacion=?, "
+            "destino_devolucion=?, monto_reembolso=? WHERE id=?",
+            (motivo_clean, hoy_iso, destino, reemb, int(venta_id)),
         )
     else:
-        mov = conn.execute(
-            "SELECT id, notas FROM hielo_stock_mov WHERE venta_id=? AND tipo='VENTA' ORDER BY id DESC LIMIT 1",
-            (int(venta_id),),
-        ).fetchone()
-        suf = f" [Anulada/Merma: {motivo_clean[:90]}]" if motivo_clean else " [Anulada/Merma]"
-        if mov:
-            conn.execute(
-                "UPDATE hielo_stock_mov SET tipo='MERMA', notas=? WHERE id=?",
-                (((mov["notas"] or "") + suf)[:240], mov["id"]),
-            )
-        else:
+        conn.execute(
+            "UPDATE hielo_ventas SET anulada=1, estado_pago='ANULADA', motivo_anulacion=?, fecha_anulacion=?, "
+            "destino_devolucion=?, monto_reembolso=? WHERE id=?",
+            (motivo_clean, hoy_iso, destino, reemb, int(venta_id)),
+        )
+        if destino == "DEVOLVER_STOCK":
+            nota = f"Devolución venta #{venta_id} — {(hv['cliente_nombre'] or '')[:60]}"
+            if motivo_clean:
+                nota += f" ({motivo_clean[:100]})"
             conn.execute(
                 "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, ubicacion, notas, creado_por) "
                 "VALUES (?,?,?,?,?,?,?,?)",
-                (hoy_iso, hv["producto"], "MERMA", total_bolsas, int(venta_id), "CAMARA_FRIO", f"Venta #{venta_id}{suf}"[:240], (creado_por or "")[:64]),
+                (hoy_iso, hv["producto"], "DEVOLUCION_VENTA", total_bolsas, int(venta_id), "CAMARA_FRIO", nota[:240], (creado_por or "")[:64]),
             )
+        else:
+            mov = conn.execute(
+                "SELECT id, notas FROM hielo_stock_mov WHERE venta_id=? AND tipo='VENTA' ORDER BY id DESC LIMIT 1",
+                (int(venta_id),),
+            ).fetchone()
+            suf = f" [Anulada/Merma: {motivo_clean[:90]}]" if motivo_clean else " [Anulada/Merma]"
+            if mov:
+                conn.execute(
+                    "UPDATE hielo_stock_mov SET tipo='MERMA', notas=? WHERE id=?",
+                    (((mov["notas"] or "") + suf)[:240], mov["id"]),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, venta_id, ubicacion, notas, creado_por) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (hoy_iso, hv["producto"], "MERMA", total_bolsas, int(venta_id), "CAMARA_FRIO", f"Venta #{venta_id}{suf}"[:240], (creado_por or "")[:64]),
+                )
     _sync_disponible_web_paralelo(conn, hv["producto"])
     return {
         "venta_id": int(venta_id),
@@ -5171,10 +5363,13 @@ def reactivar_venta_hielo(conn, venta_id: int, creado_por: str = "") -> None:
         "destino_devolucion='', monto_reembolso=0 WHERE id=?",
         (nuevo_estado, int(venta_id)),
     )
+    est_ent_hv = (hv["estado_entrega"] if "estado_entrega" in hv.keys() and hv["estado_entrega"] else "ENTREGADO")
+    f_ref_hv = (hv["fecha_entrega_real"] if "fecha_entrega_real" in hv.keys() and hv["fecha_entrega_real"] else hv["fecha"])
     _sync_kardex_venta_hielo(
-        conn, int(venta_id), str(hv["fecha"])[:10], hv["producto"],
+        conn, int(venta_id), str(f_ref_hv)[:10], hv["producto"],
         int(hv["cantidad"] or 0), int(hv["bonificacion"] or 0),
         hv["cliente_nombre"] or "Clientes varios", creado_por or (hv["creado_por"] or ""),
+        estado_entrega=est_ent_hv,
     )
     _sync_disponible_web_paralelo(conn, hv["producto"])
 
@@ -5391,6 +5586,23 @@ def stock_hielo_actual(conn) -> Dict[str, Dict[str, int]]:
             out[prod]["salidas"] += cant
     for c in out:
         out[c]["stock_actual"] = out[c]["entradas"] - out[c]["salidas"]
+        out[c]["stock_reservado"] = 0
+        out[c]["stock_disponible"] = out[c]["stock_actual"]
+    try:
+        for r in conn.execute(
+            "SELECT producto, SUM(cantidad + COALESCE(bonificacion, 0)) AS res "
+            "FROM hielo_ventas "
+            "WHERE COALESCE(anulada, 0)=0 AND COALESCE(estado_entrega, 'ENTREGADO')='PROGRAMADO' "
+            "GROUP BY producto"
+        ):
+            prod = r["producto"]
+            if prod not in out:
+                out[prod] = {"entradas": 0, "salidas": 0, "stock_actual": 0, "stock_reservado": 0, "stock_disponible": 0}
+            res_q = int(r["res"] or 0)
+            out[prod]["stock_reservado"] = res_q
+            out[prod]["stock_disponible"] = out[prod]["stock_actual"] - res_q
+    except sqlite3.OperationalError:
+        pass
     return out
 
 
@@ -5651,6 +5863,50 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
             "flujo_neto": r2(ing - gas),
         })
 
+    # Pedidos programados pendientes (sin restricción de mes para no perder fin de mes -> mes siguiente)
+    wh_prog = ["COALESCE(anulada, 0)=0", "COALESCE(estado_entrega, 'ENTREGADO')='PROGRAMADO'"]
+    pr_prog: List[Any] = []
+    if fase_norm in ("PREOPERATIVO", "OPERATIVO"):
+        wh_prog.append("COALESCE(periodo_contable,'PREOPERATIVO')=?")
+        pr_prog.append(fase_norm)
+    pedidos_programados = rows(conn.execute(
+        "SELECT * FROM hielo_ventas WHERE " + " AND ".join(wh_prog)
+        + " ORDER BY COALESCE(NULLIF(fecha_entrega_programada,''), fecha) ASC, hora_entrega_programada ASC, id ASC",
+        pr_prog,
+    ))
+    prog_hoy = prog_atr = prog_prox = 0
+    prog_b15 = prog_b30 = 0
+    prog_adelantos = prog_por_cobrar = 0.0
+    for p in pedidos_programados:
+        f_eff = (p.get("fecha_entrega_programada") or p.get("fecha") or "")[:10]
+        p["fecha_ent_eff"] = f_eff
+        p["saldo"] = r2(max(0.0, float(p.get("total") or 0.0) - float(p.get("pagado") or 0.0)))
+        if f_eff and f_eff < hoy_iso:
+            p["urgencia"] = "ATRASADO"
+            prog_atr += 1
+        elif f_eff == hoy_iso:
+            p["urgencia"] = "HOY"
+            prog_hoy += 1
+        else:
+            p["urgencia"] = "PROXIMO"
+            prog_prox += 1
+        if p.get("producto") == "ICE15KG":
+            prog_b15 += int(p.get("cantidad") or 0) + int(p.get("bonificacion") or 0)
+        elif p.get("producto") == "ICE3KG":
+            prog_b30 += int(p.get("cantidad") or 0) + int(p.get("bonificacion") or 0)
+        prog_adelantos += float(p.get("pagado") or 0.0)
+        prog_por_cobrar += p["saldo"]
+    programados_resumen = {
+        "total": len(pedidos_programados),
+        "hoy": prog_hoy,
+        "atrasados": prog_atr,
+        "proximos": prog_prox,
+        "bolsas_15": prog_b15,
+        "bolsas_30": prog_b30,
+        "adelantos_cobrados": r2(prog_adelantos),
+        "por_cobrar": r2(prog_por_cobrar),
+    }
+
     return {
         "periodo": periodo,
         "fase": fase_norm,
@@ -5675,6 +5931,8 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
         "ventas": ventas,
         "ventas_activas_count": len(ventas_activas),
         "ventas_anuladas_count": ventas_anuladas_count,
+        "pedidos_programados": pedidos_programados,
+        "programados_resumen": programados_resumen,
         "gastos": gastos,
     }
 

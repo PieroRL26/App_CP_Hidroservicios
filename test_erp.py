@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "4.3.0"
+    assert APP_VERSION == "4.4.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.3.0"
+    assert APP_VERSION == "4.4.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "4.3.0"
+    assert APP_VERSION == "4.4.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.3.0"
+    assert APP_VERSION == "4.4.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.3.0"
+    assert APP_VERSION == "4.4.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "4.3.0"
+    assert APP_VERSION == "4.4.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3446,6 +3446,178 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
         assert "Historial de Compras de Hielo" in ficha_html
         assert "ICE15KG" in ficha_html
         assert "ANULADA" in ficha_html
+
+
+def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
+    """Valida v4.4.0: Pedidos y entregas programadas de hielo con pago total, adelanto parcial o contra entrega."""
+    from datetime import timedelta
+    import app as erp_app
+    from hielo_ops import cierre_caja_diario_hielo
+    from models import APP_VERSION
+    from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
+
+    assert APP_VERSION == "4.4.0"
+    hoy = date.today()
+    ayer = hoy - timedelta(days=1)
+    per = hoy.strftime("%Y-%m")
+
+    with database.db_session(seeded_env) as conn:
+        # Stock inicial: 40 bolsas ICE15KG en cámara de frío
+        crear_mov_stock_hielo(conn, ayer.isoformat(), "ICE15KG", "PRODUCCION", 40, notas="Stock base")
+        st0 = stock_hielo_actual(conn)["ICE15KG"]
+        assert st0["stock_actual"] == 40
+        assert st0["stock_reservado"] == 0
+        assert st0["stock_disponible"] == 40
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        # 1) Caso Sra. Guillermina: paga 100% ayer (S/ 25.00) por 10 bolsas ICE15KG, entrega HOY
+        r_g = client.post("/hielo/ventas", data={
+            "fecha": ayer.isoformat(),
+            "producto": "ICE15KG",
+            "cantidad": "10",
+            "precio_unit": "2.50",
+            "bonificacion": "0",
+            "delivery_cobrado": "0",
+            "modo_cliente": "nuevo",
+            "cliente_nombre": "Señora Guillermina",
+            "telefono": "981223344",
+            "distrito": "Ancón",
+            "medio_pago": "YAPE_PLIN",
+            "pagado": "25.00",
+            "estado_entrega": "PROGRAMADO",
+            "fecha_entrega_programada": hoy.isoformat(),
+            "hora_entrega_programada": "10:00 AM",
+            "periodo": per,
+        }, follow_redirects=False)
+        assert r_g.status_code == 303 and "reservado" in r_g.headers["location"].lower()
+
+        with database.db_session(seeded_env) as conn:
+            vg_id = conn.execute("SELECT id FROM hielo_ventas WHERE cliente_nombre='Señora Guillermina'").fetchone()[0]
+            st1 = stock_hielo_actual(conn)["ICE15KG"]
+            # Sigue habiendo 40 bolsas físicas, pero 10 reservadas => 30 libres
+            assert st1["stock_actual"] == 40
+            assert st1["stock_reservado"] == 10
+            assert st1["stock_disponible"] == 30
+            # No existe movimiento VENTA en Kardex todavía
+            assert conn.execute("SELECT COUNT(*) FROM hielo_stock_mov WHERE venta_id=?", (vg_id,)).fetchone()[0] == 0
+            # Caja de ayer sí tiene los S/ 25.00 pagados por Guillermina
+            cd_ayer_1 = cierre_caja_diario_hielo(conn, ayer.isoformat())
+            assert cd_ayer_1["cobrado_total"] == pytest.approx(25.00)
+            assert cd_ayer_1["ingresos_por_medio"]["YAPE_PLIN"] == pytest.approx(25.00)
+            # Aparece en alertas del sistema y en resumen_hielo.pedidos_programados
+            als = alertas_sistema(conn)
+            assert any("Hielo" in a["modulo"] and "entregar" in a["texto"].lower() for a in als)
+            res = resumen_hielo(conn, per)
+            assert res["programados_resumen"]["total"] == 1
+            assert res["programados_resumen"]["hoy"] == 1
+            assert res["programados_resumen"]["bolsas_15"] == 10
+
+        # 2) Confirmar entrega HOY de la Sra. Guillermina (sin cobro adicional porque ya pagó todo)
+        r_ent_g = client.post(f"/hielo/ventas/{vg_id}/entregar", data={
+            "fecha_entrega": hoy.isoformat(),
+            "monto_cobrar": "0",
+            "medio_pago": "YAPE_PLIN",
+            "observaciones": "Entregado conforme",
+            "periodo": per,
+            "fase": "TODOS",
+        }, follow_redirects=False)
+        assert r_ent_g.status_code == 303 and "msg=" in r_ent_g.headers["location"]
+
+        with database.db_session(seeded_env) as conn:
+            vg = conn.execute("SELECT estado_entrega, fecha_entrega_real, pagado, estado_pago FROM hielo_ventas WHERE id=?", (vg_id,)).fetchone()
+            assert vg["estado_entrega"] == "ENTREGADO"
+            assert vg["fecha_entrega_real"] == hoy.isoformat()
+            assert vg["pagado"] == pytest.approx(25.00)
+            assert vg["estado_pago"] == "PAGADO"
+            st2 = stock_hielo_actual(conn)["ICE15KG"]
+            assert st2["stock_actual"] == 30
+            assert st2["stock_reservado"] == 0
+            assert st2["stock_disponible"] == 30
+            mov_g = conn.execute("SELECT fecha, tipo, cantidad FROM hielo_stock_mov WHERE venta_id=?", (vg_id,)).fetchone()
+            assert mov_g["fecha"] == hoy.isoformat() and mov_g["tipo"] == "VENTA" and mov_g["cantidad"] == 10
+            # La caja de hoy NO duplica los S/ 25.00 de ayer
+            cd_hoy_1 = cierre_caja_diario_hielo(conn, hoy.isoformat())
+            assert cd_hoy_1["cobrado_total"] == pytest.approx(0.00)
+
+        # 3) Pedido con adelanto parcial (50% ayer + 50% al entregar hoy)
+        r_p = client.post("/hielo/ventas", data={
+            "fecha": ayer.isoformat(),
+            "producto": "ICE15KG",
+            "cantidad": "10",
+            "precio_unit": "3.00",
+            "bonificacion": "0",
+            "delivery_cobrado": "0",
+            "modo_cliente": "nuevo",
+            "cliente_nombre": "Pedido Adelanto 50",
+            "distrito": "Santa Rosa",
+            "medio_pago": "EFECTIVO",
+            "pagado": "15.00",
+            "estado_entrega": "PROGRAMADO",
+            "fecha_entrega_programada": hoy.isoformat(),
+            "periodo": per,
+        }, follow_redirects=False)
+        assert r_p.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            vp_id = conn.execute("SELECT id FROM hielo_ventas WHERE cliente_nombre='Pedido Adelanto 50'").fetchone()[0]
+            assert cierre_caja_diario_hielo(conn, ayer.isoformat())["cobrado_total"] == pytest.approx(40.00)  # 25 + 15
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_reservado"] == 10
+
+        assert client.post(f"/hielo/ventas/{vp_id}/entregar", data={
+            "fecha_entrega": hoy.isoformat(),
+            "monto_cobrar": "15.00",
+            "medio_pago": "EFECTIVO",
+            "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            assert cierre_caja_diario_hielo(conn, ayer.isoformat())["cobrado_total"] == pytest.approx(40.00)
+            assert cierre_caja_diario_hielo(conn, hoy.isoformat())["cobrado_total"] == pytest.approx(15.00)
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_actual"] == 20
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_reservado"] == 0
+
+        # 4) Anular pedido programado antes de entregar -> NO crea merma ni devolución fantasma en Kardex
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(),
+            "producto": "ICE15KG",
+            "cantidad": "5",
+            "precio_unit": "3.00",
+            "bonificacion": "0",
+            "modo_cliente": "nuevo",
+            "cliente_nombre": "Pedido Cancelado",
+            "distrito": "Ancón",
+            "medio_pago": "EFECTIVO",
+            "pagado": "10.00",
+            "estado_entrega": "PROGRAMADO",
+            "fecha_entrega_programada": (hoy + timedelta(days=1)).isoformat(),
+            "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            vc_id = conn.execute("SELECT id FROM hielo_ventas WHERE cliente_nombre='Pedido Cancelado'").fetchone()[0]
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_reservado"] == 5
+
+        assert client.post(f"/hielo/ventas/{vc_id}/anular", data={
+            "motivo": "Canceló antes de entrega",
+            "destino_devolucion": "DEVOLVER_STOCK",
+            "monto_reembolso": "10.00",
+            "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            vc = conn.execute("SELECT destino_devolucion, monto_reembolso FROM hielo_ventas WHERE id=?", (vc_id,)).fetchone()
+            assert vc["destino_devolucion"] == "NO_ENTREGADO"
+            assert vc["monto_reembolso"] == pytest.approx(10.00)
+            assert conn.execute("SELECT COUNT(*) FROM hielo_stock_mov WHERE venta_id=?", (vc_id,)).fetchone()[0] == 0
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_actual"] == 20
+            assert stock_hielo_actual(conn)["ICE15KG"]["stock_reservado"] == 0
+
+        # 5) Smoke UI + CSV con columnas de entrega programada
+        html_h = client.get(f"/hielo?periodo={per}").text
+        assert 'id="modal-entregar-hielo"' in html_h
+        assert "Pedido Programado" in html_h
+        assert "Sin entrega (no salió stock)" in html_h
+
+        csv_v = client.get(f"/hielo/export/csv?tipo=ventas&periodo={per}").text
+        assert "EstadoEntrega" in csv_v and "FechaEntregaProgramada" in csv_v and "FechaEntregaReal" in csv_v
 
 
 

@@ -374,11 +374,31 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
     anuladas = [v for v in ventas_all if int(v.get("anulada") or 0)]
 
     ingresos_medio = {"EFECTIVO": 0.0, "YAPE_PLIN": 0.0, "TRANSFERENCIA": 0.0, "CREDITO": 0.0}
-    for v in activas:
+    cobrado_por_cobros = 0.0
+    # 1) Cobros trazados por fecha exacta en hielo_cobros (adelantos, contados y saldos)
+    try:
+        cobros_dia = rows(conn.execute(
+            "SELECT hc.monto, hc.medio_pago FROM hielo_cobros hc "
+            "JOIN hielo_ventas hv ON hv.id = hc.venta_id "
+            "WHERE hc.fecha=? AND COALESCE(hv.anulada, 0)=0",
+            (f,),
+        ))
+        for c in cobros_dia:
+            mp = (c.get("medio_pago") or "EFECTIVO").strip().upper()
+            ingresos_medio[mp] = _r2(ingresos_medio.get(mp, 0.0) + float(c.get("monto") or 0.0))
+            cobrado_por_cobros = _r2(cobrado_por_cobros + float(c.get("monto") or 0.0))
+    except Exception:
+        pass
+    # 2) Ventas históricas sin registros en hielo_cobros (compatibilidad con datos previos / tests SQL directos)
+    ventas_sin_cobros = [
+        v for v in activas
+        if conn.execute("SELECT COUNT(*) FROM hielo_cobros WHERE venta_id=?", (v["id"],)).fetchone()[0] == 0
+    ]
+    cobrado_legacy = 0.0
+    for v in ventas_sin_cobros:
         mp = (v.get("medio_pago") or "EFECTIVO").strip().upper()
-        if mp not in ingresos_medio:
-            ingresos_medio[mp] = 0.0
-        ingresos_medio[mp] = _r2(ingresos_medio[mp] + float(v.get("pagado") or 0.0))
+        ingresos_medio[mp] = _r2(ingresos_medio.get(mp, 0.0) + float(v.get("pagado") or 0.0))
+        cobrado_legacy = _r2(cobrado_legacy + float(v.get("pagado") or 0.0))
 
     gastos_medio = {"EFECTIVO": 0.0, "YAPE_PLIN": 0.0, "TRANSFERENCIA": 0.0, "TARJETA": 0.0}
     for g in gastos_all:
@@ -388,12 +408,24 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
         gastos_medio[mp] = _r2(gastos_medio[mp] + float(g.get("monto") or 0.0))
 
     vendido_total = _r2(sum(float(v.get("total") or 0.0) for v in activas))
-    cobrado_total = _r2(sum(float(v.get("pagado") or 0.0) for v in activas))
-    por_cobrar = _r2(max(0.0, vendido_total - cobrado_total))
+    cobrado_total = _r2(cobrado_por_cobros + cobrado_legacy)
+    por_cobrar = _r2(sum(max(0.0, float(v.get("total") or 0.0) - float(v.get("pagado") or 0.0)) for v in activas))
     gastos_total = _r2(sum(float(g.get("monto") or 0.0) for g in gastos_all))
     reembolsos_total = _r2(sum(float(v.get("monto_reembolso") or 0.0) for v in anuladas))
     caja_neta = _r2(cobrado_total - gastos_total - reembolsos_total)
     efectivo_en_mano = _r2(ingresos_medio.get("EFECTIVO", 0.0) - gastos_medio.get("EFECTIVO", 0.0) - reembolsos_total)
+
+    entregas_realizadas_dia = int(conn.execute(
+        "SELECT COUNT(*) FROM hielo_ventas WHERE COALESCE(anulada,0)=0 "
+        "AND COALESCE(estado_entrega,'ENTREGADO')='ENTREGADO' AND fecha_entrega_real=?",
+        (f,),
+    ).fetchone()[0] or 0)
+    entregas_pendientes_hoy = int(conn.execute(
+        "SELECT COUNT(*) FROM hielo_ventas WHERE COALESCE(anulada,0)=0 "
+        "AND COALESCE(estado_entrega,'ENTREGADO')='PROGRAMADO' "
+        "AND COALESCE(NULLIF(fecha_entrega_programada,''), fecha) <= ?",
+        (f,),
+    ).fetchone()[0] or 0)
 
     bolsas_15 = sum(int(v.get("cantidad") or 0) for v in activas if v.get("producto") == "ICE15KG")
     bonos_15 = sum(int(v.get("bonificacion") or 0) for v in activas if v.get("producto") == "ICE15KG")
@@ -404,19 +436,25 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
         f"*CIERRE DE CAJA HIELO — {marca}*",
         f"Fecha: {f}",
         "",
-        f"• Ventas activas: {len(activas)} (anuladas: {len(anuladas)})",
+        f"• Ventas registradas: {len(activas)} (anuladas: {len(anuladas)})",
         f"• Bolsas 1.5 kg: {bolsas_15}" + (f" (+{bonos_15} bono)" if bonos_15 else ""),
         f"• Bolsas 3 kg: {bolsas_30}" + (f" (+{bonos_30} bono)" if bonos_30 else ""),
+    ]
+    if entregas_realizadas_dia > 0 or entregas_pendientes_hoy > 0:
+        lineas_wa.append(
+            f"• Entregas del día: {entregas_realizadas_dia} realizadas / {entregas_pendientes_hoy} pendientes"
+        )
+    lineas_wa.extend([
         "",
-        "*Ingresos cobrados:*",
+        "*Ingresos cobrados en la fecha:*",
         f"  - Efectivo: S/ {ingresos_medio['EFECTIVO']:.2f}",
         f"  - Yape/Plin: S/ {ingresos_medio['YAPE_PLIN']:.2f}",
         f"  - Transferencia: S/ {ingresos_medio['TRANSFERENCIA']:.2f}",
-        f"• Total vendido: S/ {vendido_total:.2f}",
-        f"• Total cobrado: S/ {cobrado_total:.2f}",
+        f"• Total vendido (pedidos del día): S/ {vendido_total:.2f}",
+        f"• Total cobrado (incl. adelantos/saldos): S/ {cobrado_total:.2f}",
         f"• Por cobrar (CxC): S/ {por_cobrar:.2f}",
         f"• Gastos del día: S/ {gastos_total:.2f}",
-    ]
+    ])
     if reembolsos_total > 0:
         lineas_wa.append(f"• Reembolsos (anuladas): S/ {reembolsos_total:.2f}")
     lineas_wa.extend([
@@ -433,6 +471,8 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
         "bonos_15kg": bonos_15,
         "bolsas_3kg": bolsas_30,
         "bonos_30kg": bonos_30,
+        "entregas_realizadas_dia": entregas_realizadas_dia,
+        "entregas_pendientes_hoy": entregas_pendientes_hoy,
         "vendido_total": vendido_total,
         "cobrado_total": cobrado_total,
         "por_cobrar": por_cobrar,

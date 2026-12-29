@@ -584,7 +584,23 @@ CREATE TABLE IF NOT EXISTS hielo_ventas (
     fecha_anulacion TEXT DEFAULT '',
     destino_devolucion TEXT DEFAULT '',
     monto_reembolso REAL NOT NULL DEFAULT 0,
+    estado_entrega TEXT NOT NULL DEFAULT 'ENTREGADO', -- ENTREGADO | PROGRAMADO
+    fecha_entrega_programada TEXT DEFAULT '',
+    hora_entrega_programada TEXT DEFAULT '',
+    fecha_entrega_real TEXT DEFAULT '',
     observaciones TEXT DEFAULT '',
+    creado_por TEXT DEFAULT '',
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hielo_cobros (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    venta_id INTEGER NOT NULL REFERENCES hielo_ventas(id) ON DELETE CASCADE,
+    fecha TEXT NOT NULL,
+    monto REAL NOT NULL,
+    medio_pago TEXT NOT NULL DEFAULT 'EFECTIVO',
+    tipo TEXT NOT NULL DEFAULT 'CONTADO', -- CONTADO | ADELANTO | SALDO
+    notas TEXT DEFAULT '',
     creado_por TEXT DEFAULT '',
     creado TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -884,6 +900,24 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("hielo_ventas", "fecha_anulacion", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "destino_devolucion", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "monto_reembolso", "REAL NOT NULL DEFAULT 0")
+    add_col("hielo_ventas", "estado_entrega", "TEXT NOT NULL DEFAULT 'ENTREGADO'")
+    add_col("hielo_ventas", "fecha_entrega_programada", "TEXT DEFAULT ''")
+    add_col("hielo_ventas", "hora_entrega_programada", "TEXT DEFAULT ''")
+    add_col("hielo_ventas", "fecha_entrega_real", "TEXT DEFAULT ''")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS hielo_cobros (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            venta_id INTEGER NOT NULL REFERENCES hielo_ventas(id) ON DELETE CASCADE,
+            fecha TEXT NOT NULL,
+            monto REAL NOT NULL,
+            medio_pago TEXT NOT NULL DEFAULT 'EFECTIVO',
+            tipo TEXT NOT NULL DEFAULT 'CONTADO',
+            notas TEXT DEFAULT '',
+            creado_por TEXT DEFAULT '',
+            creado TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_hielo_cobros_fecha ON hielo_cobros(fecha)")
     add_col("hielo_gastos", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
     add_col("hielo_gastos", "compra_oficial_id", "INTEGER DEFAULT NULL")
     add_col("hielo_stock_mov", "ubicacion", "TEXT DEFAULT 'CAMARA_FRIO'")

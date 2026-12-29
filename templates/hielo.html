@@ -51,7 +51,8 @@
         {% endif %}
       </form>
       <button type="button" onclick="openModal('modal-habilitar-paralelo')" class="btn btn-xs btn-outline border-cyan-500 text-cyan-800 bg-white">+ Habilitar prod.</button>
-      <button type="button" onclick="openModal('modal-nueva-venta-hielo'); cotizarHielo();" class="btn btn-xs btn-primary text-white">+ Venta</button>
+      <button type="button" onclick="abrirNuevaVentaHielo('PROGRAMADO')" class="btn btn-xs btn-outline border-indigo-400 text-indigo-800 bg-white">📅 + Pedido Programado</button>
+      <button type="button" onclick="abrirNuevaVentaHielo('ENTREGADO')" class="btn btn-xs btn-primary text-white">+ Venta</button>
       <button type="button" onclick="openModal('modal-nuevo-gasto-hielo')" class="btn btn-xs bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">+ Gasto</button>
       <button type="button" onclick="abrirNuevoStockHielo()" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Stock / Prod.</button>
       <button type="button" onclick="abrirCierreDiaHielo()" class="btn btn-xs btn-outline border-emerald-500 text-emerald-800 bg-white">📊 Cierre día</button>
@@ -165,6 +166,9 @@
           <span class="pill {{ 'pill-green' if s15.stock_actual >= 10 else ('pill-amber' if s15.stock_actual > 0 else 'pill-red') }}">
             Stock: {{ s15.stock_actual }} bol.
           </span>
+          {% if (s15.stock_reservado or 0) > 0 %}
+          <span class="pill bg-indigo-50 text-indigo-800 border border-indigo-200">Reserv.: {{ s15.stock_reservado }} · Libre: {{ s15.stock_disponible }}</span>
+          {% endif %}
         </div>
         <div class="text-xs text-slate-500">
           {{ p15.pedidos }} pedido(s) · {{ p15.bonificacion }} bono · Ingresado: +{{ p15.producido_periodo }} bol.
@@ -187,6 +191,9 @@
           <span class="pill {{ 'pill-green' if s30.stock_actual >= 10 else ('pill-amber' if s30.stock_actual > 0 else 'pill-red') }}">
             Stock: {{ s30.stock_actual }} bol.
           </span>
+          {% if (s30.stock_reservado or 0) > 0 %}
+          <span class="pill bg-indigo-50 text-indigo-800 border border-indigo-200">Reserv.: {{ s30.stock_reservado }} · Libre: {{ s30.stock_disponible }}</span>
+          {% endif %}
         </div>
         <div class="text-xs text-slate-500">
           {{ p30.pedidos }} pedido(s) · {{ p30.bonificacion }} bono · Ingresado: +{{ p30.producido_periodo }} bol.
@@ -399,6 +406,82 @@
 </div><!-- /hielo-panel-equipos-graficos -->
 
 <div id="hielo-panel-operacion" data-hielo-panel="operacion" class="space-y-4">
+{% if res.pedidos_programados %}
+<!-- Agenda de Pedidos Programados por Entregar -->
+<section class="card bg-gradient-to-r from-indigo-50/90 via-white to-cyan-50/70 border border-indigo-200 shadow-2xs">
+  <div class="card-body p-4 space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="font-bold text-sm text-indigo-950">📅 Pedidos Programados por Entregar ({{ res.programados_resumen.total }})</h2>
+        {% if res.programados_resumen.atrasados %}<span class="pill pill-red">🔴 {{ res.programados_resumen.atrasados }} atrasado(s)</span>{% endif %}
+        {% if res.programados_resumen.hoy %}<span class="pill pill-amber">🟠 {{ res.programados_resumen.hoy }} para HOY</span>{% endif %}
+        <span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200">Reserv.: {{ res.programados_resumen.bolsas_15 }} (1.5kg) · {{ res.programados_resumen.bolsas_30 }} (3kg)</span>
+      </div>
+      <div class="text-[11px] text-slate-600 tabular-nums">
+        Adelantos: <strong class="text-emerald-700">S/ {{ '%.2f'|format(res.programados_resumen.adelantos_cobrados) }}</strong> ·
+        Saldo al entregar: <strong class="text-amber-700">S/ {{ '%.2f'|format(res.programados_resumen.por_cobrar) }}</strong>
+      </div>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="table table-xs w-full">
+        <thead>
+          <tr class="text-slate-500">
+            <th>Entrega Prog.</th>
+            <th>Cliente / Contacto</th>
+            <th>Pedido</th>
+            <th class="text-right">Total</th>
+            <th>Pago / Adelanto</th>
+            <th class="text-right no-print">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in res.pedidos_programados %}
+          <tr class="{{ 'bg-red-50/50' if p.urgencia == 'ATRASADO' else ('bg-amber-50/50' if p.urgencia == 'HOY' else 'hover') }}">
+            <td class="whitespace-nowrap tabular-nums">
+              <div class="flex items-center gap-1.5">
+                {% if p.urgencia == 'ATRASADO' %}<span class="pill pill-red">Atrasado</span>
+                {% elif p.urgencia == 'HOY' %}<span class="pill pill-amber">HOY</span>
+                {% else %}<span class="pill pill-sky">Próximo</span>{% endif %}
+                <strong>{{ p.fecha_ent_eff }}</strong>
+              </div>
+              <div class="text-[10px] text-slate-500">{% if p.hora_entrega_programada %}⏰ {{ p.hora_entrega_programada }} · {% endif %}Pedido: {{ p.fecha }}</div>
+            </td>
+            <td>
+              <div class="font-bold text-slate-900">{{ p.cliente_nombre }}</div>
+              <div class="text-[10px] text-slate-500">
+                {{ p.distrito }}{% if p.telefono %} · 📱 {{ p.telefono }}{% endif %}
+                {% if p.ubicacion_maps and p.ubicacion_maps.startswith(('http://', 'https://')) %} · <a href="{{ p.ubicacion_maps }}" target="_blank" rel="noopener noreferrer" class="text-sky-600 font-semibold hover:underline">📍 Maps</a>{% endif %}
+              </div>
+            </td>
+            <td class="whitespace-nowrap">
+              <span class="font-bold text-slate-800">{{ p.cantidad }}x</span>
+              <span class="pill {{ 'pill-sky' if p.producto == 'ICE15KG' else ('pill-purple' if p.producto == 'ICE3KG' else 'pill-slate') }}">{{ '1.5 kg' if p.producto == 'ICE15KG' else ('3 kg' if p.producto == 'ICE3KG' else p.producto) }}</span>
+              {% if p.bonificacion > 0 %}<span class="text-[10px] font-bold text-emerald-700">+{{ p.bonificacion }}</span>{% endif %}
+            </td>
+            <td class="text-right tabular-nums font-bold text-slate-900">S/ {{ '%.2f'|format(p.total) }}</td>
+            <td class="whitespace-nowrap">
+              {% if p.estado_pago == 'PAGADO' %}
+              <span class="pill pill-green">✅ PAGADO</span>
+              {% elif p.estado_pago == 'PARCIAL' %}
+              <span class="pill pill-amber">Adel. S/ {{ '%.2f'|format(p.pagado) }} · Falta S/ {{ '%.2f'|format(p.saldo) }}</span>
+              {% else %}
+              <span class="pill pill-slate">Contra entrega (S/ {{ '%.2f'|format(p.saldo) }})</span>
+              {% endif %}
+            </td>
+            <td class="text-right whitespace-nowrap no-print">
+              <button type="button" onclick="abrirModalEntregarHielo({{ p.id }})" class="btn btn-xs btn-success text-white">✅ Entregar</button>
+              <button type="button" onclick="abrirEditarVentaHielo({{ p.id }})" class="btn btn-xs btn-ghost text-sky-700" title="Editar pedido">✏️</button>
+              <button type="button" onclick="abrirAnularVentaHielo({{ p.id }})" class="btn btn-xs btn-ghost text-amber-700" title="Cancelar pedido">🚫</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endif %}
+
 <!-- Tabla Ventas de Hielo -->
 <div class="card bg-white border border-slate-200 shadow-2xs">
   <div class="card-body p-4 space-y-3">
@@ -412,6 +495,7 @@
       <div class="flex flex-wrap items-center gap-1.5 no-print">
         <div class="flex flex-wrap gap-1" id="hv-estado-bar">
           <button type="button" data-hv-filtro="TODAS" onclick="setFiltroVentasHielo('TODAS')" class="btn btn-xs btn-primary text-white hv-tab">Todas</button>
+          <button type="button" data-hv-filtro="PROGRAMADAS" onclick="setFiltroVentasHielo('PROGRAMADAS')" class="btn btn-xs btn-ghost border border-indigo-200 bg-white text-indigo-800 hv-tab">📅 Programados ({{ res.programados_resumen.total }})</button>
           <button type="button" data-hv-filtro="ACTIVAS" onclick="setFiltroVentasHielo('ACTIVAS')" class="btn btn-xs btn-ghost border border-slate-200 bg-white hv-tab">Activas</button>
           <button type="button" data-hv-filtro="POR_COBRAR" onclick="setFiltroVentasHielo('POR_COBRAR')" class="btn btn-xs btn-ghost border border-slate-200 bg-white hv-tab">Por cobrar</button>
           <button type="button" data-hv-filtro="ANULADAS" onclick="setFiltroVentasHielo('ANULADAS')" class="btn btn-xs btn-ghost border border-slate-200 bg-white hv-tab">Anuladas</button>
@@ -438,9 +522,17 @@
         <tbody id="tbody-hielo-ventas">
           {% for v in res.ventas %}
           {% set es_anul = (v.anulada == 1) %}
+          {% set es_prog = (not es_anul and (v.estado_entrega or 'ENTREGADO') == 'PROGRAMADO') %}
           {% set saldo = (0.0 if es_anul else (v.total - v.pagado)|round(2)) %}
-          <tr class="hv-row {{ 'opacity-65 bg-rose-50/40' if es_anul else '' }}" data-anulada="{{ '1' if es_anul else '0' }}" data-saldo="{{ saldo }}">
-            <td class="whitespace-nowrap tabular-nums text-slate-600">{{ v.fecha }}</td>
+          <tr class="hv-row {{ 'opacity-65 bg-rose-50/40' if es_anul else ('bg-indigo-50/40' if es_prog else '') }}" data-anulada="{{ '1' if es_anul else '0' }}" data-entrega="{{ v.estado_entrega or 'ENTREGADO' }}" data-saldo="{{ saldo }}">
+            <td class="whitespace-nowrap tabular-nums text-slate-600">
+              <div>{{ v.fecha }}</div>
+              {% if es_prog %}
+              <div class="text-[10px] font-bold text-indigo-700">📅 Ent.: {{ v.fecha_entrega_programada or v.fecha }}{% if v.hora_entrega_programada %} {{ v.hora_entrega_programada }}{% endif %}</div>
+              {% elif v.fecha_entrega_real and v.fecha_entrega_real != v.fecha %}
+              <div class="text-[10px] text-emerald-700 font-semibold">✅ Ent.: {{ v.fecha_entrega_real }}</div>
+              {% endif %}
+            </td>
             <td>
               <div class="font-semibold {{ 'line-through text-slate-500' if es_anul else 'text-slate-800' }}">{{ v.cliente_nombre }}</div>
               <div class="text-[10px] text-slate-400 flex flex-wrap items-center gap-1.5 mt-0.5">
@@ -471,8 +563,8 @@
             <td>
               {% if es_anul %}
               <span class="pill pill-red">🚫 ANULADA</span>
-              <div class="text-[10px] mt-0.5 font-semibold {{ 'text-cyan-700' if v.destino_devolucion == 'DEVOLVER_STOCK' else 'text-amber-700' }}">
-                {{ '↩ Reingresó stock' if v.destino_devolucion == 'DEVOLVER_STOCK' else '💧 Merma' }}
+              <div class="text-[10px] mt-0.5 font-semibold {{ 'text-cyan-700' if v.destino_devolucion == 'DEVOLVER_STOCK' else ('text-slate-600' if v.destino_devolucion == 'NO_ENTREGADO' else 'text-amber-700') }}">
+                {{ '↩ Reingresó stock' if v.destino_devolucion == 'DEVOLVER_STOCK' else ('Sin entrega (no salió stock)' if v.destino_devolucion == 'NO_ENTREGADO' else '💧 Merma') }}
               </div>
               {% if (v.monto_reembolso or 0) > 0 %}
               <div class="text-[10px] font-bold text-rose-700 tabular-nums">Reemb.: S/ {{ '%.2f'|format(v.monto_reembolso) }}</div>
@@ -512,8 +604,11 @@
                     <button type="submit" class="btn btn-xs btn-outline border-sky-400 text-sky-800" title="Pasar a Comprobante Oficial (Portal SUNAT SOL)">🏛️ Oficial</button>
                   </form>
                   {% endif %}
+                  {% if es_prog %}
+                  <button type="button" onclick="abrirModalEntregarHielo({{ v.id }})" class="btn btn-xs btn-success text-white" title="Confirmar entrega y descontar Kardex">✅ Entregar</button>
+                  {% endif %}
                   {% if saldo > 0.01 %}
-                  <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-xs btn-success text-white">Cobrar</button>
+                  <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700">Cobrar</button>
                   {% endif %}
                   <button type="button" onclick="abrirEditarVentaHielo({{ v.id }})" class="btn btn-xs btn-ghost text-sky-700 hover:bg-sky-50" title="Editar venta">✏️</button>
                   <button type="button" onclick="abrirAnularVentaHielo({{ v.id }})" class="btn btn-xs btn-ghost text-amber-700 hover:bg-amber-50" title="Anular / Devolver hielo">🚫</button>
@@ -918,12 +1013,42 @@
         </div>
         <p id="hv-cli-autonote" class="hidden text-[10px] text-sky-700 font-medium">✓ Al guardar la venta, este cliente también se guarda automáticamente en el módulo Clientes.</p>
       </div>
+      <div class="rounded-xl border border-indigo-200 bg-indigo-50/70 p-2.5 space-y-2">
+        <div class="flex flex-wrap items-center gap-3 text-xs">
+          <span class="font-bold text-indigo-950">Entrega:</span>
+          <label class="flex items-center gap-1 cursor-pointer font-semibold text-emerald-800">
+            <input type="radio" name="estado_entrega" value="ENTREGADO" checked onchange="toggleHieloEntrega()" class="radio radio-xs radio-success" /> ⚡ Entrega inmediata
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer font-semibold text-indigo-800">
+            <input type="radio" name="estado_entrega" value="PROGRAMADO" onchange="toggleHieloEntrega()" class="radio radio-xs radio-primary" /> 📅 Entrega programada (reserva stock)
+          </label>
+        </div>
+        <div id="hv-entrega-wrap" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="label py-0.5 text-[10px] font-semibold text-indigo-900">Fecha de entrega programada</label>
+            <input type="date" id="hv-fecha-entrega" name="fecha_entrega_programada" value="{{ hoy }}" class="input input-bordered input-xs w-full bg-white" />
+          </div>
+          <div>
+            <label class="label py-0.5 text-[10px] font-semibold text-indigo-900">Hora / Franja (opcional)</label>
+            <input type="text" id="hv-hora-entrega" name="hora_entrega_programada" maxlength="32" placeholder="Ej. 10:00 AM / Mañana" class="input input-bordered input-xs w-full bg-white" />
+          </div>
+          <p class="sm:col-span-2 text-[10px] text-indigo-800">El hielo queda <strong>reservado</strong> y recién se descuenta del Kardex al presionar <strong>Entregar</strong>. El adelanto entra en la caja de la fecha del pedido.</p>
+        </div>
+      </div>
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         <div>
           <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Medio de pago</label>
           <select id="hv-medio" name="medio_pago" onchange="syncHieloPagado()" class="select select-bordered select-sm w-full bg-white">{% for m in MEDIOS_PAGO_HIELO %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select>
         </div>
-        <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Monto cobrado (S/)</label><input type="number" id="hv-pagado" name="pagado" min="0" step="0.01" placeholder="Auto = Total" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div>
+          <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Monto cobrado / Adelanto (S/)</label>
+          <input type="number" id="hv-pagado" name="pagado" min="0" step="0.01" placeholder="Auto = Total" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+          <div class="flex flex-wrap gap-1 mt-1">
+            <button type="button" onclick="setAdelantoRapido(0)" class="btn btn-ghost btn-xs h-5 min-h-0 px-1.5 text-[10px] border border-slate-200">S/ 0</button>
+            <button type="button" onclick="setAdelantoRapido(0.5)" class="btn btn-ghost btn-xs h-5 min-h-0 px-1.5 text-[10px] border border-amber-300 text-amber-800">50%</button>
+            <button type="button" onclick="setAdelantoRapido(1)" class="btn btn-ghost btn-xs h-5 min-h-0 px-1.5 text-[10px] border border-emerald-300 text-emerald-800">100%</button>
+          </div>
+        </div>
         <div class="col-span-2 sm:col-span-1"><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Notas</label><input type="text" name="observaciones" placeholder="Opcional" class="input input-bordered input-sm w-full bg-white" /></div>
       </div>
       <div class="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
@@ -1110,6 +1235,23 @@
         </div>
         <div><label class="label py-0.5 font-semibold text-slate-600">Ubicación Maps (opc.)</label><input type="text" id="ev-maps" name="ubicacion_maps" maxlength="300" class="input input-bordered input-sm w-full bg-white" /></div>
       </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 p-2.5">
+        <div>
+          <label class="label py-0.5 text-[10px] font-semibold text-indigo-900">Estado Entrega</label>
+          <select id="ev-estado-entrega" name="estado_entrega" class="select select-bordered select-xs w-full bg-white">
+            <option value="ENTREGADO">✅ Entregado</option>
+            <option value="PROGRAMADO">📅 Programado</option>
+          </select>
+        </div>
+        <div>
+          <label class="label py-0.5 text-[10px] font-semibold text-indigo-900">Fecha Prog.</label>
+          <input type="date" id="ev-fecha-entrega" name="fecha_entrega_programada" class="input input-bordered input-xs w-full bg-white" />
+        </div>
+        <div>
+          <label class="label py-0.5 text-[10px] font-semibold text-indigo-900">Hora / Franja</label>
+          <input type="text" id="ev-hora-entrega" name="hora_entrega_programada" maxlength="32" class="input input-bordered input-xs w-full bg-white" />
+        </div>
+      </div>
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         <div>
           <label class="label py-0.5 font-semibold text-slate-600">Medio</label>
@@ -1130,6 +1272,52 @@
       </div>
     </form>
   </div>
+</dialog>
+
+<!-- Modal Confirmar Entrega de Pedido Programado -->
+<dialog id="modal-entregar-hielo" class="modal">
+  <div class="modal-box bg-white max-w-md space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <h3 class="font-bold text-sm text-slate-900">✅ Confirmar Entrega Pedido #<span id="ent-id-lbl"></span></h3>
+      <button type="button" onclick="closeModal('modal-entregar-hielo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <div class="rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-2 text-xs space-y-0.5 text-indigo-950">
+      <div id="ent-resumen" class="font-bold"></div>
+      <div id="ent-pago-info" class="text-[11px] text-indigo-800 tabular-nums"></div>
+    </div>
+    <form id="ent-form" method="post" action="" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <input type="hidden" name="fase" value="{{ fase }}" />
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Fecha de entrega real</label>
+          <input type="date" id="ent-fecha" name="fecha_entrega" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" />
+        </div>
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Cobrar saldo hoy (S/)</label>
+          <input type="number" id="ent-monto" name="monto_cobrar" min="0" step="0.01" value="0.00" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Medio de pago del saldo</label>
+          <select id="ent-medio" name="medio_pago" class="select select-bordered select-sm w-full bg-white">
+            {% for m in MEDIOS_PAGO_HIELO %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Nota de entrega (opc.)</label>
+          <input type="text" id="ent-obs" name="observaciones" maxlength="120" placeholder="Ej. Recibió titular" class="input input-bordered input-sm w-full bg-white" />
+        </div>
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-entregar-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-success btn-sm text-white font-bold">Confirmar Entrega y Descontar Stock</button>
+      </div>
+    </form>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
 </dialog>
 
 <!-- Modal Editar Gasto Hielo -->
@@ -1477,6 +1665,47 @@
     document.getElementById('ev-total-lbl').textContent = `S/ ${(qty * p + del).toFixed(2)}`;
   }
 
+  function abrirNuevaVentaHielo(modoEntrega) {
+    const target = modoEntrega === 'PROGRAMADO' ? 'PROGRAMADO' : 'ENTREGADO';
+    const r = document.querySelector(`#modal-nueva-venta-hielo input[name="estado_entrega"][value="${target}"]`);
+    if (r) r.checked = true;
+    toggleHieloEntrega();
+    openModal('modal-nueva-venta-hielo');
+    cotizarHielo();
+  }
+
+  function toggleHieloEntrega() {
+    const chk = document.querySelector('#modal-nueva-venta-hielo input[name="estado_entrega"]:checked');
+    const esProg = chk && chk.value === 'PROGRAMADO';
+    const wrap = document.getElementById('hv-entrega-wrap');
+    if (wrap) wrap.classList.toggle('hidden', !esProg);
+  }
+
+  function setAdelantoRapido(ratio) {
+    const qty = Math.max(0, parseInt(document.getElementById('hv-cantidad').value || '0', 10));
+    const p = Math.max(0, parseFloat(document.getElementById('hv-precio').value || '0'));
+    const del = Math.max(0, parseFloat(document.getElementById('hv-delivery').value || '0'));
+    const tot = qty * p + del;
+    const inp = document.getElementById('hv-pagado');
+    if (inp) inp.value = (tot * ratio).toFixed(2);
+  }
+
+  function abrirModalEntregarHielo(id) {
+    const v = HIELO_VENTAS_MAP[id];
+    if (!v) return;
+    const saldo = Math.max(0, Number(v.total || 0) - Number(v.pagado || 0));
+    const prodTxt = v.producto === 'ICE15KG' ? 'Hielo 1.5 kg' : (v.producto === 'ICE3KG' ? 'Hielo 3 kg' : v.producto);
+    document.getElementById('ent-id-lbl').textContent = id;
+    document.getElementById('ent-form').action = `/hielo/ventas/${id}/entregar`;
+    document.getElementById('ent-resumen').textContent = `${v.cliente_nombre} · ${v.cantidad}x ${prodTxt}` + (v.bonificacion > 0 ? ` (+${v.bonificacion} bono)` : '');
+    document.getElementById('ent-pago-info').textContent =
+      `Total: S/ ${Number(v.total || 0).toFixed(2)} · Adelantado: S/ ${Number(v.pagado || 0).toFixed(2)} · Saldo pendiente: S/ ${saldo.toFixed(2)}`;
+    document.getElementById('ent-monto').value = saldo.toFixed(2);
+    document.getElementById('ent-medio').value = v.medio_pago || 'EFECTIVO';
+    document.getElementById('ent-obs').value = '';
+    openModal('modal-entregar-hielo');
+  }
+
   function syncHieloPagado() {
     const medio = document.getElementById('hv-medio').value;
     const input = document.getElementById('hv-pagado');
@@ -1516,6 +1745,12 @@
     document.getElementById('ev-maps').value = v.ubicacion_maps || '';
     document.getElementById('ev-medio').value = v.medio_pago || 'EFECTIVO';
     document.getElementById('ev-pagado').value = Number(v.pagado || 0).toFixed(2);
+    const evEnt = document.getElementById('ev-estado-entrega');
+    if (evEnt) evEnt.value = v.estado_entrega || 'ENTREGADO';
+    const evFe = document.getElementById('ev-fecha-entrega');
+    if (evFe) evFe.value = v.fecha_entrega_programada || '';
+    const evHe = document.getElementById('ev-hora-entrega');
+    if (evHe) evHe.value = v.hora_entrega_programada || '';
     document.getElementById('ev-obs').value = v.observaciones || '';
     recalcEditVenta();
     openModal('modal-editar-venta-hielo');
@@ -1708,9 +1943,11 @@
     const q = normalizarTextoFiltro((document.getElementById('buscar-hielo-ventas')?.value || '').trim());
     document.querySelectorAll('#tbody-hielo-ventas tr.hv-row').forEach((tr) => {
       const anulada = tr.dataset.anulada === '1';
+      const entrega = tr.dataset.entrega || 'ENTREGADO';
       const saldo = parseFloat(tr.dataset.saldo || '0');
       const okEst =
         HV_FILTRO_ACT === 'TODAS' ||
+        (HV_FILTRO_ACT === 'PROGRAMADAS' && !anulada && entrega === 'PROGRAMADO') ||
         (HV_FILTRO_ACT === 'ACTIVAS' && !anulada) ||
         (HV_FILTRO_ACT === 'POR_COBRAR' && !anulada && saldo > 0.01) ||
         (HV_FILTRO_ACT === 'ANULADAS' && anulada);
