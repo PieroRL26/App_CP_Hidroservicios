@@ -193,6 +193,40 @@ table.table td {
   vertical-align: middle;
 }
 
+/* Densidad Compacta opcional */
+body.erp-compact main { padding: 0.75rem 1rem !important; }
+body.erp-compact table.table th,
+body.erp-compact table.table td { padding: 0.25rem 0.45rem !important; font-size: 11px !important; }
+body.erp-compact .card-body { padding: 0.85rem !important; }
+
+/* Modo Oscuro Ejecutivo opcional (ideal para turnos de madrugada) */
+body.erp-dark { background-color: #0b1220 !important; color: #e2e8f0 !important; }
+body.erp-dark header { background-color: rgba(15, 23, 42, 0.92) !important; border-color: #1e293b !important; }
+body.erp-dark .bg-white { background-color: #111c2e !important; color: #e2e8f0 !important; }
+body.erp-dark .bg-slate-50,
+body.erp-dark .bg-slate-50\/70,
+body.erp-dark .bg-slate-50\/80 { background-color: #0f172a !important; }
+body.erp-dark .border-slate-200,
+body.erp-dark .border-slate-100,
+body.erp-dark .border-slate-200\/80 { border-color: #1e293b !important; }
+body.erp-dark .text-slate-900,
+body.erp-dark .text-slate-800 { color: #f1f5f9 !important; }
+body.erp-dark .text-slate-700,
+body.erp-dark .text-slate-600 { color: #cbd5e1 !important; }
+body.erp-dark .text-slate-500 { color: #94a3b8 !important; }
+body.erp-dark table.table thead th { background-color: #0f172a !important; color: #94a3b8 !important; border-color: #1e293b !important; }
+body.erp-dark table.table tbody tr { border-color: #1e293b !important; }
+body.erp-dark table.table tbody tr:hover { background-color: rgba(56, 189, 248, 0.08) !important; }
+body.erp-dark .input,
+body.erp-dark .select,
+body.erp-dark .textarea { background-color: #0f172a !important; color: #f1f5f9 !important; border-color: #334155 !important; }
+body.erp-dark .erp-tabs { background: #1e293b !important; }
+body.erp-dark .erp-tab-btn { color: #cbd5e1 !important; }
+body.erp-dark .erp-tab-btn.active { background: #0f172a !important; color: #38bdf8 !important; }
+body.erp-dark .modal-box { background-color: #111c2e !important; color: #e2e8f0 !important; border: 1px solid #334155 !important; }
+body.erp-dark .btn-ghost.bg-white,
+body.erp-dark .btn-outline.bg-white { background-color: #1e293b !important; color: #e2e8f0 !important; border-color: #334155 !important; }
+
 @media print {
   aside, header, .no-print { display: none !important; }
   #main-wrap { margin: 0 !important; }

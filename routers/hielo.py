@@ -464,6 +464,46 @@ def post_hielo_entregar(
         return redir(f"/hielo?periodo={per}&fase={fase_ok}", err=str(exc))
 
 
+@router.get("/hielo/ventas/{venta_id}/ticket", response_class=HTMLResponse)
+def hielo_ticket_page(request: Request, venta_id: int):
+    import re
+    from urllib.parse import quote
+    with db_session() as conn:
+        user = require_module(request, conn, "hielo")
+        row = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
+        if not row:
+            return redir("/hielo", err="Pedido de hielo no encontrado.")
+        v = dict(row)
+        ctx = base_ctx(request, "hielo", f"Nota de Pedido #{venta_id:05d}", conn, user)
+        tel_d = re.sub(r"\D", "", v.get("telefono") or "")
+        wa_url = ""
+        if tel_d:
+            if len(tel_d) == 9:
+                tel_d = "51" + tel_d
+            prod_lbl = "Hielo bolsa 1.5 kg" if v["producto"] == "ICE15KG" else ("Hielo bolsa 3 kg" if v["producto"] == "ICE3KG" else v["producto"])
+            saldo = max(0.0, float(v["total"] or 0.0) - float(v["pagado"] or 0.0))
+            es_prog = (v.get("estado_entrega") or "ENTREGADO") == "PROGRAMADO" and not int(v.get("anulada") or 0)
+            est_txt = (
+                f"Entrega programada: {v.get('fecha_entrega_programada') or v['fecha']} {v.get('hora_entrega_programada') or ''}".strip()
+                if es_prog else f"Entregado el: {v.get('fecha_entrega_real') or v['fecha']}"
+            )
+            msg_wa = (
+                f"Hola {v['cliente_nombre']}, te enviamos el resumen de tu pedido #{v['id']:05d} en {ctx['cfg']['nombre_comercial']}:\n"
+                f"• {v['cantidad']}x {prod_lbl}" + (f" (+{v['bonificacion']} gratis)" if v.get("bonificacion") else "") + "\n"
+                f"• Total: S/ {float(v['total']):.2f} | Pagado: S/ {float(v['pagado']):.2f}"
+                + (f" | Saldo: S/ {saldo:.2f}" if saldo > 0.01 else " (Cancelado)") + "\n"
+                f"• {est_txt}"
+            )
+            wa_url = f"https://wa.me/{tel_d}?text={quote(msg_wa, safe='')}"
+        ctx.update({"v": v, "wa_url": wa_url})
+        return templates.TemplateResponse(request, "hielo_ticket.html", ctx)
+
+
+@router.get("/hielo/ventas/{venta_id}/cobrar")
+def _cobrar_get_noop():
+    return redir("/hielo")
+
+
 @router.post("/hielo/ventas/{venta_id}/cobrar")
 def post_hielo_cobrar(
     request: Request,

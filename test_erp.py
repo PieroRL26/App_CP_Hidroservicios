@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "4.5.0"
+    assert APP_VERSION == "4.6.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.5.0"
+    assert APP_VERSION == "4.6.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "4.5.0"
+    assert APP_VERSION == "4.6.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.5.0"
+    assert APP_VERSION == "4.6.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.5.0"
+    assert APP_VERSION == "4.6.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "4.5.0"
+    assert APP_VERSION == "4.6.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.5.0"
+    assert APP_VERSION == "4.6.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "4.5.0"
+    assert APP_VERSION == "4.6.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3696,6 +3696,167 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
         txt = Path(rel_p).read_text(encoding="utf-8")
         for m in re.finditer(r'<a\b[^>]*target="_blank"[^>]*>', txt):
             assert "noopener" in m.group(0), f"Enlace sin noopener en {rel_p}: {m.group(0)}"
+
+
+def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkeypatch):
+    """Valida v4.6.0:
+    1) Pedidos PROGRAMADO (Guillermina y Deyvis) NO aparecen como vendidos en ventas_total,
+       por_producto ni hoy_kpi; SÍ cuentan en adelantos, cobrado_total, stock_reservado y pedidos_programados.
+    2) Al entregar, pasan a ventas_total y hoy_kpi.
+    3) Alerta de déficit stock en cámara vs pedidos programados (+ horas máquina) y en alertas_sistema.
+    4) Serie de tendencia diaria 30d.
+    5) Ticket imprimible /hielo/ventas/{id}/ticket y PWA (manifest.json / icon.svg / toggles).
+    6) Backup automático Google Drive (mocked API v3): compresión, validación file_id, subida, listado y restauración segura.
+    """
+    import json
+    from unittest.mock import patch
+    import app as erp_app
+    import backup_cloud
+    from models import APP_VERSION
+    from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
+
+    assert APP_VERSION == "4.6.0"
+    hoy = date.today()
+    per = hoy.strftime("%Y-%m")
+
+    with database.db_session(seeded_env) as conn:
+        # Solo 5 bolsas en cámara para forzar déficit cuando reservemos 18
+        crear_mov_stock_hielo(conn, hoy.isoformat(), "ICE15KG", "PRODUCCION", 5, notas="Stock corto")
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        # 1) Guillermina (10 bol. pagó 100%) y Deyvis (8 bol. pagó adelanto) — SIN ENTREGAR
+        for nom, qty, pag in [("Guillermina", 10, "25.00"), ("Deyvis", 8, "10.00")]:
+            r = client.post("/hielo/ventas", data={
+                "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": str(qty),
+                "precio_unit": "2.50", "bonificacion": "0", "delivery_cobrado": "0",
+                "modo_cliente": "nuevo", "cliente_nombre": nom, "telefono": "981333444",
+                "distrito": "Ancón", "medio_pago": "YAPE_PLIN", "pagado": pag,
+                "estado_entrega": "PROGRAMADO", "fecha_entrega_programada": hoy.isoformat(),
+                "hora_entrega_programada": "11:00 AM", "periodo": per,
+            }, follow_redirects=False)
+            assert r.status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            res = resumen_hielo(conn, per)
+            # NO deben aparecer como vendidos todavía
+            assert res["ventas_total"] == pytest.approx(0.00)
+            assert res["ventas_entregadas_count"] == 0
+            assert res["ventas_programadas_count"] == 2
+            assert res["por_producto"]["ICE15KG"]["unidades"] == 0
+            assert res["hoy_kpi"]["ICE15KG"]["bolsas_hoy"] == 0
+            assert res["hoy_kpi"]["ICE15KG"]["pendientes_entrega_hoy"] == 18
+            # SÍ deben aparecer en efectivo cobrado (adelantos) y en reservas
+            assert res["adelantos_programados_periodo"] == pytest.approx(35.00)
+            assert res["cobrado_total"] == pytest.approx(35.00)
+            assert res["por_cobrar"] == pytest.approx(0.00)
+            assert res["programados_resumen"]["por_cobrar"] == pytest.approx(10.00)
+            assert res["stock"]["ICE15KG"]["stock_actual"] == 5
+            assert res["stock"]["ICE15KG"]["stock_reservado"] == 18
+            assert res["stock"]["ICE15KG"]["stock_disponible"] == -13
+            # Alerta déficit stock + horas máquina + campana alertas_sistema
+            assert res["tiene_deficit_stock"] is True
+            assert res["alertas_stock_programado"][0]["nivel"] == "rojo"
+            assert res["alertas_stock_programado"][0]["deficit"] == 13
+            assert res["alertas_stock_programado"][0]["horas_prod"] > 0
+            assert any("Déficit" in a["texto"] for a in alertas_sistema(conn))
+            # Tendencia diaria 30d
+            assert len(res["serie_diaria_30d"]) == 30
+            assert res["serie_diaria_30d"][-1]["fecha"] == hoy.isoformat()
+            assert res["serie_diaria_30d"][-1]["cobrado"] == pytest.approx(35.00)
+
+            gid = conn.execute("SELECT id FROM hielo_ventas WHERE cliente_nombre='Guillermina'").fetchone()[0]
+
+        # 2) Ticket imprimible de pedido programado
+        r_tk = client.get(f"/hielo/ventas/{gid}/ticket")
+        assert r_tk.status_code == 200
+        assert "Guillermina" in r_tk.text
+        assert "PEDIDO PROGRAMADO" in r_tk.text
+        assert "https://wa.me/51981333444" in r_tk.text
+
+        # 3) UI Hielo muestra alerta déficit, filtro Entregadas, gráfico diario y PWA/Tema
+        html_h = client.get(f"/hielo?periodo={per}").text
+        assert "Déficit de Stock vs Pedidos" in html_h
+        assert "chartHieloDiario" in html_h
+        assert "Sin entregar" in html_h or "sin entregar" in html_h
+        assert 'data-hv-filtro="ENTREGADAS"' in html_h
+        assert "manifest.json" in html_h
+        assert "toggleDarkMode" in html_h
+        assert client.get("/static/manifest.json").status_code == 200
+        assert client.get("/static/icon.svg").status_code == 200
+
+        # 4) Entregar Guillermina -> ahora SÍ cuenta como vendido (S/ 25.00, 10 bolsas)
+        assert client.post(f"/hielo/ventas/{gid}/entregar", data={
+            "fecha_entrega": hoy.isoformat(), "monto_cobrar": "0", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        with database.db_session(seeded_env) as conn:
+            res2 = resumen_hielo(conn, per)
+            assert res2["ventas_total"] == pytest.approx(25.00)
+            assert res2["ventas_entregadas_count"] == 1
+            assert res2["por_producto"]["ICE15KG"]["unidades"] == 10
+            assert res2["hoy_kpi"]["ICE15KG"]["bolsas_hoy"] == 10
+
+        # 5) Google Drive Cloud Backup & Restore (con mock de API v3)
+        with pytest.raises(ValueError):
+            backup_cloud.validar_gdrive_file_id("../etc/passwd")
+        fname, payload, enc, sha = backup_cloud.preparar_payload_backup(seeded_env, "test")
+        assert fname.endswith(".db.gz") and enc is False and len(sha) == 64
+        extracted = backup_cloud.extraer_payload_backup(payload, fname)
+        assert extracted.startswith(b"SQLite format 3\x00")
+
+        monkeypatch.setenv("ERP_GDRIVE_CLIENT_ID", "cid-test")
+        monkeypatch.setenv("ERP_GDRIVE_CLIENT_SECRET", "sec-test")
+        monkeypatch.setenv("ERP_GDRIVE_REFRESH_TOKEN", "ref-test")
+        fake_store = {}
+
+        def fake_token():
+            return "fake-access-token"
+
+        from urllib.parse import unquote_plus
+
+        def fake_request(url, token, method="GET", data=None, content_type="", timeout=45):
+            if method == "POST" and "uploadType=multipart" in url:
+                bnd = content_type.split("boundary=")[1].encode("utf-8")
+                sections = data.split(b"--" + bnd)
+                meta_part = sections[1].split(b"\r\n\r\n", 1)[1].rstrip(b"\r\n")
+                bin_part = sections[2].split(b"\r\n\r\n", 1)[1].rstrip(b"\r\n")
+                meta = json.loads(meta_part.decode("utf-8"))
+                fake_store["abc123456789"] = {"name": meta["name"], "bytes": bin_part}
+                return json.dumps({
+                    "id": "abc123456789", "name": meta["name"], "size": len(bin_part),
+                    "createdTime": "2026-12-29T12:00:00Z",
+                }).encode("utf-8")
+            if method == "GET" and "alt=media" in url:
+                return fake_store["abc123456789"]["bytes"]
+            if method == "GET" and "fields=name" in url:
+                return json.dumps({"name": fake_store["abc123456789"]["name"]}).encode("utf-8")
+            if method == "GET":
+                files = [
+                    {"id": k, "name": v["name"], "size": len(v["bytes"]), "createdTime": "2026-12-29T12:00:00Z"}
+                    for k, v in fake_store.items()
+                ]
+                return json.dumps({"files": files}).encode("utf-8")
+            return b"{}"
+
+        with patch.object(backup_cloud, "_gdrive_access_token", side_effect=fake_token), \
+             patch.object(backup_cloud, "_gdrive_request", side_effect=fake_request):
+            r_up = client.post("/backups/cloud/subir", data={"etiqueta": "prueba"}, follow_redirects=False)
+            assert r_up.status_code == 303 and "subido a Google Drive" in unquote_plus(r_up.headers["location"])
+            r_bk = client.get("/backups")
+            assert r_bk.status_code == 200 and "Restaurar desde Drive" in r_bk.text
+            assert "abc123456789" in r_bk.text
+
+            # Borrar registro temporalmente y restaurar desde Drive
+            with database.db_session(seeded_env) as conn:
+                conn.execute("DELETE FROM hielo_ventas WHERE cliente_nombre='Deyvis'")
+                assert conn.execute("SELECT COUNT(*) FROM hielo_ventas WHERE cliente_nombre='Deyvis'").fetchone()[0] == 0
+
+            r_res = client.post("/backups/cloud/restaurar", data={
+                "file_id": "abc123456789",
+                "filename": fake_store["abc123456789"]["name"],
+            }, follow_redirects=False)
+            assert r_res.status_code == 303 and "restaurada desde Google Drive" in unquote_plus(r_res.headers["location"])
+            with database.db_session(seeded_env) as conn:
+                assert conn.execute("SELECT COUNT(*) FROM hielo_ventas WHERE cliente_nombre='Deyvis'").fetchone()[0] == 1
 
 
 

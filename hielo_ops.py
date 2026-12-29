@@ -414,7 +414,13 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
             gastos_medio[mp] = 0.0
         gastos_medio[mp] = _r2(gastos_medio[mp] + float(g.get("monto") or 0.0))
 
-    vendido_total = _r2(sum(float(v.get("total") or 0.0) for v in activas))
+    entregadas_dia = rows(conn.execute(
+        "SELECT * FROM hielo_ventas WHERE COALESCE(anulada,0)=0 "
+        "AND COALESCE(estado_entrega,'ENTREGADO')='ENTREGADO' "
+        "AND COALESCE(NULLIF(fecha_entrega_real,''), fecha)=?",
+        (f,),
+    ))
+    vendido_total = _r2(sum(float(v.get("total") or 0.0) for v in entregadas_dia))
     cobrado_total = _r2(cobrado_por_cobros + cobrado_legacy)
     por_cobrar = _r2(sum(max(0.0, float(v.get("total") or 0.0) - float(v.get("pagado") or 0.0)) for v in activas))
     gastos_total = _r2(sum(float(g.get("monto") or 0.0) for g in gastos_all))
@@ -422,11 +428,7 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
     caja_neta = _r2(cobrado_total - gastos_total - reembolsos_total)
     efectivo_en_mano = _r2(ingresos_medio.get("EFECTIVO", 0.0) - gastos_medio.get("EFECTIVO", 0.0) - reembolsos_total)
 
-    entregas_realizadas_dia = int(conn.execute(
-        "SELECT COUNT(*) FROM hielo_ventas WHERE COALESCE(anulada,0)=0 "
-        "AND COALESCE(estado_entrega,'ENTREGADO')='ENTREGADO' AND fecha_entrega_real=?",
-        (f,),
-    ).fetchone()[0] or 0)
+    entregas_realizadas_dia = len(entregadas_dia)
     entregas_pendientes_hoy = int(conn.execute(
         "SELECT COUNT(*) FROM hielo_ventas WHERE COALESCE(anulada,0)=0 "
         "AND COALESCE(estado_entrega,'ENTREGADO')='PROGRAMADO' "
@@ -434,10 +436,10 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
         (f,),
     ).fetchone()[0] or 0)
 
-    bolsas_15 = sum(int(v.get("cantidad") or 0) for v in activas if v.get("producto") == "ICE15KG")
-    bonos_15 = sum(int(v.get("bonificacion") or 0) for v in activas if v.get("producto") == "ICE15KG")
-    bolsas_30 = sum(int(v.get("cantidad") or 0) for v in activas if v.get("producto") == "ICE3KG")
-    bonos_30 = sum(int(v.get("bonificacion") or 0) for v in activas if v.get("producto") == "ICE3KG")
+    bolsas_15 = sum(int(v.get("cantidad") or 0) for v in entregadas_dia if v.get("producto") == "ICE15KG")
+    bonos_15 = sum(int(v.get("bonificacion") or 0) for v in entregadas_dia if v.get("producto") == "ICE15KG")
+    bolsas_30 = sum(int(v.get("cantidad") or 0) for v in entregadas_dia if v.get("producto") == "ICE3KG")
+    bonos_30 = sum(int(v.get("bonificacion") or 0) for v in entregadas_dia if v.get("producto") == "ICE3KG")
 
     lineas_wa = [
         f"*CIERRE DE CAJA HIELO — {marca}*",

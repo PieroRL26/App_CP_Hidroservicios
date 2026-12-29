@@ -101,7 +101,9 @@
   <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Cobrado</div>
     <div class="text-lg font-extrabold tabular-nums text-sky-700 mt-0.5">S/ {{ '%.2f'|format(res.cobrado_total) }}</div>
-    <div class="text-[10px] text-slate-400">Vendido: S/ {{ '%.0f'|format(res.ventas_total) }}</div>
+    <div class="text-[10px] text-slate-400">
+      Entreg.: S/ {{ '%.0f'|format(res.ventas_total) }}{% if (res.adelantos_programados_periodo or 0) > 0 %} · Adel.: S/ {{ '%.0f'|format(res.adelantos_programados_periodo) }}{% endif %}
+    </div>
   </div>
   <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Gastos</div>
@@ -119,14 +121,14 @@
     <div class="text-[10px] text-slate-300">Hist. total</div>
   </div>
   <div class="bg-gradient-to-br from-sky-50 to-cyan-50 border border-cyan-200 rounded-xl p-3 shadow-2xs">
-    <div class="text-[10px] font-bold uppercase tracking-wider text-cyan-800">❄️ Hoy 1.5 kg</div>
+    <div class="text-[10px] font-bold uppercase tracking-wider text-cyan-800">❄️ Entreg. Hoy 1.5 kg</div>
     <div class="text-lg font-extrabold tabular-nums text-slate-900 mt-0.5">{{ hk15.bolsas_hoy }} bol.</div>
-    <div class="text-[10px] text-cyan-800 tabular-nums">Prom {{ '%.1f'|format(hk15.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.0f'|format(hk15.monto_hoy) }}</div>
+    <div class="text-[10px] text-cyan-800 tabular-nums">Prom {{ '%.1f'|format(hk15.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.0f'|format(hk15.monto_hoy) }}{% if (hk15.pendientes_entrega_hoy or 0) > 0 %} · <strong>Pend.: {{ hk15.pendientes_entrega_hoy }}</strong>{% endif %}</div>
   </div>
   <div class="bg-gradient-to-br from-indigo-50 to-sky-50 border border-indigo-200 rounded-xl p-3 shadow-2xs">
-    <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-800">🧊 Hoy 3 kg</div>
+    <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-800">🧊 Entreg. Hoy 3 kg</div>
     <div class="text-lg font-extrabold tabular-nums text-slate-900 mt-0.5">{{ hk30.bolsas_hoy }} bol.</div>
-    <div class="text-[10px] text-indigo-800 tabular-nums">Prom {{ '%.1f'|format(hk30.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.0f'|format(hk30.monto_hoy) }}</div>
+    <div class="text-[10px] text-indigo-800 tabular-nums">Prom {{ '%.1f'|format(hk30.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.0f'|format(hk30.monto_hoy) }}{% if (hk30.pendientes_entrega_hoy or 0) > 0 %} · <strong>Pend.: {{ hk30.pendientes_entrega_hoy }}</strong>{% endif %}</div>
   </div>
 </div>
 
@@ -407,6 +409,16 @@
 </div><!-- /hielo-panel-equipos-graficos -->
 
 <div id="hielo-panel-operacion" data-hielo-panel="operacion" class="space-y-4">
+{% if res.alertas_stock_programado %}
+<div class="space-y-1.5">
+  {% for al_s in res.alertas_stock_programado %}
+  <div class="rounded-xl border {{ 'border-red-300 bg-red-50 text-red-900' if al_s.nivel == 'rojo' else 'border-amber-300 bg-amber-50 text-amber-900' }} px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
+    <span><strong>{{ '🚨 Déficit de Stock vs Pedidos:' if al_s.nivel == 'rojo' else '⚠️ Stock Ajustado:' }}</strong> {{ al_s.mensaje }}</span>
+    <button type="button" onclick="abrirNuevoStockHielo()" class="btn btn-xs {{ 'btn-error text-white' if al_s.nivel == 'rojo' else 'btn-warning text-amber-950' }}">+ Registrar Producción</button>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
 {% if res.pedidos_programados %}
 <!-- Agenda de Pedidos Programados por Entregar -->
 <section class="card bg-gradient-to-r from-indigo-50/90 via-white to-cyan-50/70 border border-indigo-200 shadow-2xs">
@@ -475,6 +487,7 @@
               {% if tel_d.startswith('51') and tel_d|length >= 11 %}{% set wa_num = tel_d %}{% else %}{% set wa_num = '51' ~ tel_d %}{% endif %}
               <a href="https://wa.me/{{ wa_num }}?text={{ ('Hola ' ~ p.cliente_nombre ~ ', confirmamos tu pedido de ' ~ p.cantidad ~ ' bolsa(s) de hielo (' ~ ('1.5 kg' if p.producto == 'ICE15KG' else ('3 kg' if p.producto == 'ICE3KG' else p.producto)) ~ ') programado para el ' ~ p.fecha_ent_eff ~ (', ' ~ p.hora_entrega_programada if p.hora_entrega_programada else '') ~ '.')|urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700" title="Confirmar entrega por WhatsApp">💬 WA</a>
               {% endif %}
+              <a href="/hielo/ventas/{{ p.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-ghost border border-slate-200" title="Ticket / Nota de Pedido">🧾</a>
               <button type="button" onclick="abrirModalEntregarHielo({{ p.id }})" class="btn btn-xs btn-success text-white">✅ Entregar</button>
               <button type="button" onclick="abrirEditarVentaHielo({{ p.id }})" class="btn btn-xs btn-ghost text-sky-700" title="Editar pedido">✏️</button>
               <button type="button" onclick="abrirAnularVentaHielo({{ p.id }})" class="btn btn-xs btn-ghost text-amber-700" title="Cancelar pedido">🚫</button>
@@ -487,6 +500,29 @@
   </div>
 </section>
 {% endif %}
+
+<!-- Gráfico de Tendencia Diaria (14 / 30 días) -->
+<details class="erp-collapsible card bg-white border border-slate-200 shadow-2xs p-4">
+  <summary class="flex flex-wrap items-center justify-between gap-2">
+    <span class="font-bold text-sm text-slate-900">📈 Tendencia Diaria (Últimos 14 / 30 días)</span>
+    <span class="text-[11px] font-semibold text-sky-700 flex items-center gap-1.5">Ver gráfico diario <span class="erp-chevron">▾</span></span>
+  </summary>
+  <div class="pt-3 mt-2 border-t border-slate-100 space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs no-print">
+      <div class="flex gap-1">
+        <button type="button" id="hd-r14" onclick="renderTendenciaDiaria(14)" class="btn btn-xs btn-primary text-white">14 días</button>
+        <button type="button" id="hd-r30" onclick="renderTendenciaDiaria(30)" class="btn btn-xs btn-ghost border border-slate-200 bg-white">30 días</button>
+      </div>
+      <div class="flex gap-1">
+        <button type="button" id="hd-mbol" onclick="setModoTendenciaDiaria('bolsas')" class="btn btn-xs btn-primary text-white">Bolsas Entreg. vs Prod.</button>
+        <button type="button" id="hd-mcaja" onclick="setModoTendenciaDiaria('caja')" class="btn btn-xs btn-ghost border border-slate-200 bg-white">Caja Diaria (S/)</button>
+      </div>
+    </div>
+    <div class="h-56">
+      <canvas id="chartHieloDiario"></canvas>
+    </div>
+  </div>
+</details>
 
 <!-- Tabla Ventas de Hielo -->
 <div class="card bg-white border border-slate-200 shadow-2xs">
@@ -501,6 +537,7 @@
       <div class="flex flex-wrap items-center gap-1.5 no-print">
         <div class="flex flex-wrap gap-1" id="hv-estado-bar">
           <button type="button" data-hv-filtro="TODAS" onclick="setFiltroVentasHielo('TODAS')" class="btn btn-xs btn-primary text-white hv-tab">Todas</button>
+          <button type="button" data-hv-filtro="ENTREGADAS" onclick="setFiltroVentasHielo('ENTREGADAS')" class="btn btn-xs btn-ghost border border-emerald-200 bg-white text-emerald-800 hv-tab">✅ Entregadas ({{ res.ventas_entregadas_count }})</button>
           <button type="button" data-hv-filtro="PROGRAMADAS" onclick="setFiltroVentasHielo('PROGRAMADAS')" class="btn btn-xs btn-ghost border border-indigo-200 bg-white text-indigo-800 hv-tab">📅 Programados ({{ res.programados_resumen.total }})</button>
           <button type="button" data-hv-filtro="ACTIVAS" onclick="setFiltroVentasHielo('ACTIVAS')" class="btn btn-xs btn-ghost border border-slate-200 bg-white hv-tab">Activas</button>
           <button type="button" data-hv-filtro="POR_COBRAR" onclick="setFiltroVentasHielo('POR_COBRAR')" class="btn btn-xs btn-ghost border border-slate-200 bg-white hv-tab">Por cobrar</button>
@@ -575,6 +612,12 @@
               {% if (v.monto_reembolso or 0) > 0 %}
               <div class="text-[10px] font-bold text-rose-700 tabular-nums">Reemb.: S/ {{ '%.2f'|format(v.monto_reembolso) }}</div>
               {% endif %}
+              {% elif es_prog %}
+                <span class="pill bg-indigo-50 text-indigo-800 border border-indigo-200">📅 PEDIDO</span>
+                <div class="text-[10px] font-bold mt-0.5 {{ 'text-emerald-700' if v.estado_pago == 'PAGADO' else ('text-amber-700' if v.estado_pago == 'PARCIAL' else 'text-slate-600') }}">
+                  {{ 'Pagó 100% (sin entregar)' if v.estado_pago == 'PAGADO' else ('Adelanto (sin entregar)' if v.estado_pago == 'PARCIAL' else 'Contra entrega') }}
+                </div>
+                <div class="text-[10px] text-slate-400">{{ v.medio_pago }}{{ ' · Oper.' if v.periodo_contable == 'OPERATIVO' else ' · Preop.' }}</div>
               {% else %}
                 {% if v.estado_pago == 'PAGADO' %}
                 <span class="pill pill-green">PAGADO</span>
@@ -616,6 +659,7 @@
                   {% if saldo > 0.01 %}
                   <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700">Cobrar</button>
                   {% endif %}
+                  <a href="/hielo/ventas/{{ v.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-ghost text-slate-600 hover:bg-slate-100" title="Imprimir Ticket / Nota de Pedido">🧾</a>
                   <button type="button" onclick="abrirEditarVentaHielo({{ v.id }})" class="btn btn-xs btn-ghost text-sky-700 hover:bg-sky-50" title="Editar venta">✏️</button>
                   <button type="button" onclick="abrirAnularVentaHielo({{ v.id }})" class="btn btn-xs btn-ghost text-amber-700 hover:bg-amber-50" title="Anular / Devolver hielo">🚫</button>
                 {% endif %}
@@ -1552,6 +1596,52 @@
 {% block scripts %}
 <script>
   const HIELO_SERIE = {{ res.serie_6m | tojson }};
+  const HIELO_SERIE_DIARIA = {{ res.serie_diaria_30d | tojson }};
+  let HIELO_DIARIO_CHART = null;
+  let HIELO_DIARIO_DIAS = 14;
+  let HIELO_DIARIO_MODO = 'bolsas';
+
+  function setModoTendenciaDiaria(modo) {
+    HIELO_DIARIO_MODO = modo === 'caja' ? 'caja' : 'bolsas';
+    const bBol = document.getElementById('hd-mbol');
+    const bCaj = document.getElementById('hd-mcaja');
+    if (bBol) { bBol.classList.toggle('btn-primary', HIELO_DIARIO_MODO === 'bolsas'); bBol.classList.toggle('text-white', HIELO_DIARIO_MODO === 'bolsas'); bBol.classList.toggle('btn-ghost', HIELO_DIARIO_MODO !== 'bolsas'); }
+    if (bCaj) { bCaj.classList.toggle('btn-primary', HIELO_DIARIO_MODO === 'caja'); bCaj.classList.toggle('text-white', HIELO_DIARIO_MODO === 'caja'); bCaj.classList.toggle('btn-ghost', HIELO_DIARIO_MODO !== 'caja'); }
+    renderTendenciaDiaria(HIELO_DIARIO_DIAS);
+  }
+
+  function renderTendenciaDiaria(dias) {
+    HIELO_DIARIO_DIAS = dias === 30 ? 30 : 14;
+    const b14 = document.getElementById('hd-r14');
+    const b30 = document.getElementById('hd-r30');
+    if (b14) { b14.classList.toggle('btn-primary', HIELO_DIARIO_DIAS === 14); b14.classList.toggle('text-white', HIELO_DIARIO_DIAS === 14); b14.classList.toggle('btn-ghost', HIELO_DIARIO_DIAS !== 14); }
+    if (b30) { b30.classList.toggle('btn-primary', HIELO_DIARIO_DIAS === 30); b30.classList.toggle('text-white', HIELO_DIARIO_DIAS === 30); b30.classList.toggle('btn-ghost', HIELO_DIARIO_DIAS !== 30); }
+    const ctx = document.getElementById('chartHieloDiario');
+    if (!ctx || typeof Chart === 'undefined' || !Array.isArray(HIELO_SERIE_DIARIA)) return;
+    const slice = HIELO_SERIE_DIARIA.slice(-HIELO_DIARIO_DIAS);
+    const labels = slice.map(x => x.etiqueta);
+    const datasets = HIELO_DIARIO_MODO === 'caja'
+      ? [
+          { label: 'Cobrado (S/)', data: slice.map(x => x.cobrado), backgroundColor: 'rgba(2, 132, 199, 0.8)', borderRadius: 4 },
+          { label: 'Gastos (S/)', data: slice.map(x => x.gastos), backgroundColor: 'rgba(225, 29, 72, 0.72)', borderRadius: 4 },
+          { label: 'Flujo neto (S/)', data: slice.map(x => x.flujo), type: 'line', borderColor: '#059669', borderWidth: 2, tension: 0.25, fill: false, pointRadius: 3 },
+        ]
+      : [
+          { label: 'Eq. 1.5 kg Entregadas', data: slice.map(x => x.eq_15_entregadas), backgroundColor: 'rgba(2, 132, 199, 0.82)', borderRadius: 4 },
+          { label: 'Eq. 1.5 kg Producidas', data: slice.map(x => x.eq_15_producidas), backgroundColor: 'rgba(16, 185, 129, 0.65)', borderRadius: 4 },
+        ];
+    if (HIELO_DIARIO_CHART) HIELO_DIARIO_CHART.destroy();
+    HIELO_DIARIO_CHART = new Chart(ctx, {
+      type: 'bar',
+      data: { labels, datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+        scales: { y: { beginAtZero: true } },
+      },
+    });
+  }
   const HIELO_VENTAS_MAP = Object.fromEntries(({{ res.ventas | tojson }}).map(x => [x.id, x]));
   const HIELO_GASTOS_MAP = Object.fromEntries(({{ res.gastos | tojson }}).map(x => [x.id, x]));
   const HIELO_KARDEX_MAP = Object.fromEntries(({{ res.kardex | tojson }}).map(x => [x.id, x]));
@@ -1956,6 +2046,7 @@
       const saldo = parseFloat(tr.dataset.saldo || '0');
       const okEst =
         HV_FILTRO_ACT === 'TODAS' ||
+        (HV_FILTRO_ACT === 'ENTREGADAS' && !anulada && entrega === 'ENTREGADO') ||
         (HV_FILTRO_ACT === 'PROGRAMADAS' && !anulada && entrega === 'PROGRAMADO') ||
         (HV_FILTRO_ACT === 'ACTIVAS' && !anulada) ||
         (HV_FILTRO_ACT === 'POR_COBRAR' && !anulada && saldo > 0.01) ||
@@ -2022,6 +2113,7 @@
       activarTabHielo(saved);
     }
     cotizarHielo();
+    renderTendenciaDiaria(14);
     const ctx = document.getElementById('chartHieloFlujo');
     if (ctx && typeof Chart !== 'undefined') {
       HIELO_CHART_INST = new Chart(ctx, {

@@ -10,8 +10,10 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from starlette.background import BackgroundTask
 
+import backup_cloud
 import database
 import security
+from datetime import datetime
 from database import crear_backup, db_session, eliminar_backup, listar_backups, reiniciar_datos_operativos, restaurar_backup
 from routers.deps import base_ctx, read_upload_limited, redir, require_module, templates
 
@@ -35,12 +37,97 @@ def backups_page(request: Request):
         user = require_module(request, conn, "backups")
         ctx = base_ctx(request, "backups", "Gestor de Base de Datos y Backups", conn, user)
         db_file = Path(database.DB_PATH)
+        cloud_status = backup_cloud.gdrive_status()
+        cloud_backups = []
+        cloud_error = ""
+        if cloud_status["configured"]:
+            try:
+                cloud_backups = backup_cloud.listar_backups_gdrive(limit=30)
+            except Exception as exc:
+                cloud_error = str(exc)[:220]
         ctx.update({
             "backups": listar_backups(),
             "db_size_kb": round(db_file.stat().st_size / 1024, 1) if db_file.exists() else 0.0,
             "db_name": db_file.name,
+            "cloud_status": cloud_status,
+            "cloud_backups": cloud_backups,
+            "cloud_error": cloud_error,
         })
         return templates.TemplateResponse(request, "backups.html", ctx)
+
+
+@router.post("/backups/cloud/config")
+def post_config_cloud_backup(
+    request: Request,
+    backup_cloud_auto: Optional[str] = Form(None),
+):
+    with db_session() as conn:
+        user = require_module(request, conn, "backups")
+        conn.execute(
+            "INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_cloud_auto', ?)",
+            ("1" if backup_cloud_auto else "0",),
+        )
+        security.log_audit(
+            conn, user, "backups", "EDITAR", "cloud_backup", "gdrive",
+            f"Subida automática a Google Drive: {'ACTIVA' if backup_cloud_auto else 'INACTIVA'}",
+        )
+    return redir("/backups", msg="Configuración de backup en Google Drive guardada.")
+
+
+@router.post("/backups/cloud/subir")
+def post_subir_backup_cloud(request: Request, etiqueta: str = Form("manual")):
+    with db_session() as conn:
+        user = require_module(request, conn, "backups")
+    try:
+        info = backup_cloud.subir_backup_gdrive(label=etiqueta)
+        ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with db_session() as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_cloud_ultimo_ok', ?)", (ahora,))
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_cloud_ultimo_archivo', ?)", (info["name"],))
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_cloud_ultimo_error', '')")
+            security.log_audit(
+                conn, user, "backups", "BACKUP_CLOUD", "gdrive", info["name"],
+                f"Subió respaldo {info['name']} ({info['size_kb']} KB, cifrado={info['encrypted']})",
+            )
+        extra = " (cifrado AES)" if info["encrypted"] else ""
+        return redir("/backups", msg=f"Respaldo subido a Google Drive: {info['name']}{extra}.")
+    except Exception as exc:
+        err_txt = str(exc)[:220]
+        logger.warning("Error subiendo backup a Drive: %s", err_txt)
+        with db_session() as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('backup_cloud_ultimo_error', ?)", (err_txt,))
+        return redir("/backups", err=f"No se pudo subir a Google Drive: {err_txt}")
+
+
+@router.post("/backups/cloud/restaurar")
+def post_restaurar_backup_cloud(
+    request: Request,
+    file_id: str = Form(...),
+    filename: str = Form(""),
+):
+    with db_session() as conn:
+        user = require_module(request, conn, "backups")
+    try:
+        raw_db = backup_cloud.descargar_backup_gdrive(file_id, filename=filename)
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".db") as tmp:
+            tmp.write(raw_db)
+            tmp_path = Path(tmp.name)
+        try:
+            pre = restaurar_backup(tmp_path)
+        finally:
+            _unlink_quiet(tmp_path)
+        label_src = Path(filename).name if filename else file_id
+        with db_session() as conn:
+            security.log_audit(
+                conn, user, "backups", "RESTAURAR_CLOUD", "gdrive", label_src,
+                f"Restauró BD desde Google Drive ({label_src}, backup previo: {pre.name})",
+            )
+        return redir("/backups", msg=f"Base de datos restaurada desde Google Drive ({label_src}). Respaldo previo local: {pre.name}.")
+    except ValueError as exc:
+        return redir("/backups", err=f"Respaldo inválido: {exc}")
+    except Exception as exc:
+        logger.exception("Error restaurando backup desde Google Drive")
+        return redir("/backups", err=f"No se pudo restaurar desde Google Drive: {str(exc)[:180]}")
 
 
 @router.post("/backups/crear")

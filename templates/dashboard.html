@@ -73,6 +73,16 @@
       <div class="text-[11px] text-emerald-700 mt-0.5">Mg min: {{ costo_hielo.bolsa_15kg.margen_minorista.pct }}% · may: {{ costo_hielo.bolsa_15kg.margen_mayorista.pct }}%</div>
     </div>
   </div>
+  {% if res_hielo.alertas_stock_programado %}
+  <div class="space-y-1.5">
+    {% for al_s in res_hielo.alertas_stock_programado %}
+    <div class="rounded-xl border {{ 'border-red-300 bg-red-50 text-red-900' if al_s.nivel == 'rojo' else 'border-amber-300 bg-amber-50 text-amber-900' }} px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <span><strong>{{ '🚨 Déficit de Hielo:' if al_s.nivel == 'rojo' else '⚠️ Stock Ajustado:' }}</strong> {{ al_s.mensaje }}</span>
+      <a href="/hielo#kardex" class="btn btn-xs {{ 'btn-error text-white' if al_s.nivel == 'rojo' else 'btn-warning text-amber-950' }}">Ver Cámara →</a>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
   {% if res_hielo.programados_resumen and res_hielo.programados_resumen.total > 0 %}
   {% set pr = res_hielo.programados_resumen %}
   <div class="rounded-xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">

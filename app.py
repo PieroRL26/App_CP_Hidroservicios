@@ -6,6 +6,7 @@ CSRF, OpenAPI (desactivado en producción) y TrustedHostMiddleware.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -17,15 +18,26 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+import backup_cloud
 import security
 import seed
-from database import PROMOS_DIR, db_session, get_config, init_db, verificar_auto_backup
+from database import PROMOS_DIR, db_session, get_config, init_db
 from models import APP_VERSION
 from routers import activos, admin, backups, comprobantes, cotizaciones, crm, dashboard, finanzas, hielo, produccion, productos, tributario, ventas
 from routers.deps import AuthRequiredRedirect, templates, verify_csrf
 
 BASE_DIR = Path(__file__).resolve().parent
 _IS_PROD = security.is_production()
+
+
+async def _auto_backup_loop() -> None:
+    """Ejecuta verificación periódica de auto-backup local y en Google Drive cada 30 min."""
+    while True:
+        await asyncio.sleep(1800)
+        try:
+            await asyncio.to_thread(backup_cloud.ejecutar_auto_backup_programado)
+        except Exception:
+            pass
 
 
 @asynccontextmanager
@@ -36,8 +48,23 @@ async def lifespan(_app: FastAPI):
     should_seed = (auto_seed_raw == "1") if auto_seed_raw is not None else (erp_env != "production")
     if should_seed:
         seed.seed_data()
-    verificar_auto_backup()
-    yield
+    if os.environ.get("ERP_DISABLE_BG_TASKS") != "1":
+        try:
+            backup_cloud.ejecutar_auto_backup_programado()
+        except Exception:
+            pass
+    bg_task = None
+    if os.environ.get("ERP_DISABLE_BG_TASKS") != "1":
+        bg_task = asyncio.create_task(_auto_backup_loop())
+    try:
+        yield
+    finally:
+        if bg_task is not None:
+            bg_task.cancel()
+            try:
+                await bg_task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(

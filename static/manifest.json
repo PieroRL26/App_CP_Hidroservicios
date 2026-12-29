@@ -1,0 +1,18 @@
+{
+  "name": "ACQUA Nova ERP",
+  "short_name": "ACQUA ERP",
+  "description": "Sistema de gestión de Hielo, Agua e Hidroservicios — ACQUA Nova",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B172A",
+  "theme_color": "#0284C7",
+  "lang": "es-PE",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

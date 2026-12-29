@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nota de Pedido Hielo #{{ '%05d'|format(v.id) }} · {{ cfg.nombre_comercial }}</title>
+  <link rel="stylesheet" href="/static/styles.css?v={{ APP_VERSION }}" />
+  <style>
+    body { background: #eef2f7; color: #0f172a; margin: 0; padding: 16px; }
+    .ticket {
+      max-width: 420px; margin: 0 auto; background: #fff;
+      border: 1px solid #cbd5e1; border-radius: 14px; padding: 18px;
+      box-shadow: 0 4px 14px rgba(15,23,42,.06); font-size: 12px;
+    }
+    .row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+    .sep { border-top: 1px dashed #cbd5e1; margin: 10px 0; }
+    .tbl { width: 100%; border-collapse: collapse; margin-top: 6px; }
+    .tbl th, .tbl td { padding: 5px 4px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+    .tbl th.r, .tbl td.r { text-align: right; font-variant-numeric: tabular-nums; }
+    .actions { max-width: 420px; margin: 12px auto 0; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+    .act-btn {
+      padding: 8px 14px; border-radius: 8px; font-weight: 700; font-size: 12px;
+      border: 1px solid #cbd5e1; background: #fff; color: #0f172a; text-decoration: none; cursor: pointer;
+    }
+    .act-btn.primary { background: #0284c7; border-color: #0284c7; color: #fff; }
+    .act-btn.wa { background: #16a34a; border-color: #16a34a; color: #fff; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .ticket { border: none; box-shadow: none; max-width: 80mm; padding: 6px; }
+      .actions { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  {% set es_anul = (v.anulada == 1) %}
+  {% set es_prog = (not es_anul and (v.estado_entrega or 'ENTREGADO') == 'PROGRAMADO') %}
+  {% set prod_lbl = 'Hielo bolsa 1.5 kg' if v.producto == 'ICE15KG' else ('Hielo bolsa 3 kg' if v.producto == 'ICE3KG' else v.producto) %}
+  {% set saldo = 0.0 if es_anul else (v.total - v.pagado) %}
+  <div class="ticket">
+    <div style="text-align:center;">
+      <div style="font-size:16px;font-weight:900;letter-spacing:-.02em;">{{ cfg.nombre_comercial }}</div>
+      <div style="font-size:11px;color:#475569;">{{ cfg.razon_social }}</div>
+      <div style="font-size:11px;color:#475569;">RUC: {{ cfg.ruc }} · WhatsApp: {{ cfg.whatsapp_empresa or '981190707' }}</div>
+      <div style="margin-top:8px;font-weight:800;font-size:13px;">NOTA DE PEDIDO HIELO #{{ '%05d'|format(v.id) }}</div>
+      <div style="margin-top:4px;">
+        {% if es_anul %}
+        <span class="pill pill-red">🚫 ANULADA</span>
+        {% elif es_prog %}
+        <span class="pill pill-amber">📅 PEDIDO PROGRAMADO (SIN ENTREGAR)</span>
+        {% else %}
+        <span class="pill pill-green">✅ ENTREGADO</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="sep"></div>
+    <div class="row"><span><strong>Cliente:</strong></span><span>{{ v.cliente_nombre }}</span></div>
+    {% if v.dni %}<div class="row"><span><strong>DNI/RUC:</strong></span><span>{{ v.dni }}</span></div>{% endif %}
+    {% if v.telefono %}<div class="row"><span><strong>Teléfono:</strong></span><span>{{ v.telefono }}</span></div>{% endif %}
+    <div class="row"><span><strong>Distrito:</strong></span><span>{{ v.distrito }}</span></div>
+    <div class="row"><span><strong>Fecha pedido:</strong></span><span>{{ v.fecha }}</span></div>
+    {% if es_prog %}
+    <div class="row"><span><strong>Entrega prog.:</strong></span><span><strong>{{ v.fecha_entrega_programada or v.fecha }}{% if v.hora_entrega_programada %} · {{ v.hora_entrega_programada }}{% endif %}</strong></span></div>
+    {% else %}
+    <div class="row"><span><strong>Entregado el:</strong></span><span>{{ v.fecha_entrega_real or v.fecha }}</span></div>
+    {% endif %}
+
+    <div class="sep"></div>
+    <table class="tbl">
+      <thead>
+        <tr><th>Detalle</th><th class="r">Cant.</th><th class="r">P.U.</th><th class="r">Importe</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            {{ prod_lbl }}
+            {% if v.bonificacion > 0 %}<div style="font-size:10px;color:#047857;font-weight:700;">+ {{ v.bonificacion }} bolsa(s) gratis</div>{% endif %}
+          </td>
+          <td class="r">{{ v.cantidad }}</td>
+          <td class="r">{{ '%.2f'|format(v.precio_unit) }}</td>
+          <td class="r">{{ '%.2f'|format(v.subtotal) }}</td>
+        </tr>
+        {% if (v.delivery_cobrado or 0) > 0 %}
+        <tr>
+          <td colspan="3">Delivery</td>
+          <td class="r">{{ '%.2f'|format(v.delivery_cobrado) }}</td>
+        </tr>
+        {% endif %}
+      </tbody>
+    </table>
+
+    <div class="sep"></div>
+    <div class="row" style="font-size:14px;font-weight:900;"><span>TOTAL:</span><span>S/ {{ '%.2f'|format(v.total) }}</span></div>
+    <div class="row"><span>{{ 'Adelanto pagado' if es_prog else 'Pagado' }} ({{ v.medio_pago }}):</span><span>S/ {{ '%.2f'|format(v.pagado) }}</span></div>
+    <div class="row" style="font-weight:800;color:{{ '#b91c1c' if saldo > 0.01 else '#047857' }};">
+      <span>{{ 'SALDO PENDIENTE:' if saldo > 0.01 else 'ESTADO:' }}</span>
+      <span>{{ ('S/ %.2f'|format(saldo)) if saldo > 0.01 else 'CANCELADO' }}</span>
+    </div>
+    {% if v.observaciones %}
+    <div class="sep"></div>
+    <div style="font-size:11px;color:#475569;"><strong>Notas:</strong> {{ v.observaciones }}</div>
+    {% endif %}
+    <div class="sep"></div>
+    <div style="text-align:center;font-size:10px;color:#64748b;">
+      Documento interno de control · {{ cfg.nombre_comercial }}<br/>
+      ¡Gracias por su preferencia!
+    </div>
+  </div>
+
+  <div class="actions">
+    <button type="button" onclick="window.print()" class="act-btn primary">🖨️ Imprimir Ticket / PDF</button>
+    {% if wa_url %}
+    <a href="{{ wa_url }}" target="_blank" rel="noopener noreferrer" class="act-btn wa">💬 Enviar por WhatsApp</a>
+    {% endif %}
+    <a href="/hielo" class="act-btn">← Volver a Hielo</a>
+  </div>
+</body>
+</html>

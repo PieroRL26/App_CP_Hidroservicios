@@ -3066,6 +3066,25 @@ def alertas_sistema(conn, radar_data: Optional[Dict[str, Any]] = None) -> List[D
                 "texto": f"{n_prog} pedido(s) de hielo por entregar hoy/atrasados ({n_atr} atrasado(s)).",
                 "url": "/hielo", "accion": "Ver Entregas",
             })
+        # Alerta si el stock físico en cámara no alcanza para cubrir los pedidos programados
+        st_h = stock_hielo_actual(conn)
+        for cod_h, lbl_h in (("ICE15KG", "1.5 kg"), ("ICE3KG", "3 kg")):
+            info_h = st_h.get(cod_h, {})
+            if int(info_h.get("stock_reservado") or 0) > 0 and int(info_h.get("stock_disponible") or 0) < 0:
+                deficit_h = abs(int(info_h.get("stock_disponible") or 0))
+                al.append({
+                    "nivel": "rojo", "modulo": "Hielo · Stock", "icono": "❄️",
+                    "texto": f"Déficit de {deficit_h} bol. de hielo {lbl_h} para cubrir pedidos programados.",
+                    "url": "/hielo", "accion": "Producir Hielo",
+                })
+        cfg_al = get_config(conn)
+        err_cloud = (cfg_al.get("backup_cloud_ultimo_error") or "").strip()
+        if err_cloud:
+            al.append({
+                "nivel": "ambar", "modulo": "Backup Cloud", "icono": "☁️",
+                "texto": f"Último respaldo automático a Google Drive falló: {err_cloud[:90]}",
+                "url": "/backups", "accion": "Revisar Backup",
+            })
     except Exception:
         pass
     try:
@@ -5706,11 +5725,16 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
     gastos = rows(conn.execute(sql_g, pr_g))
     gastos_cat = rows(conn.execute(sql_gc, pr_g))
 
-    # Totales históricos separados por fase contable (PREOPERATIVO vs OPERATIVO, excluye anuladas)
+    # Totales históricos separados por fase contable:
+    # 'ventas_total' y 'pedidos' cuentan SOLO ventas entregadas;
+    # 'cobrado_total' incluye todo efectivo cobrado (entregadas + adelantos de programados).
     resumen_fases: Dict[str, Dict[str, Any]] = {}
     for f_nom in ("PREOPERATIVO", "OPERATIVO"):
         rv = conn.execute(
-            "SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS tot, COALESCE(SUM(pagado),0) AS cob "
+            "SELECT "
+            "SUM(CASE WHEN COALESCE(estado_entrega,'ENTREGADO')='ENTREGADO' THEN 1 ELSE 0 END) AS n, "
+            "COALESCE(SUM(CASE WHEN COALESCE(estado_entrega,'ENTREGADO')='ENTREGADO' THEN total ELSE 0 END),0) AS tot, "
+            "COALESCE(SUM(pagado),0) AS cob "
             "FROM hielo_ventas WHERE COALESCE(periodo_contable,'PREOPERATIVO')=? AND COALESCE(anulada,0)=0",
             (f_nom,),
         ).fetchone()
@@ -5731,12 +5755,17 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
         }
 
     ventas_activas = [v for v in ventas if not int(v.get("anulada") or 0)]
+    ventas_entregadas = [v for v in ventas_activas if (v.get("estado_entrega") or "ENTREGADO").upper() == "ENTREGADO"]
+    ventas_programadas_periodo = [v for v in ventas_activas if (v.get("estado_entrega") or "ENTREGADO").upper() == "PROGRAMADO"]
     ventas_anuladas_count = len(ventas) - len(ventas_activas)
 
-    ventas_total = r2(sum(float(v["total"] or 0) for v in ventas_activas))
-    cobrado_total = r2(sum(float(v["pagado"] or 0) for v in ventas_activas))
-    delivery_total = r2(sum(float(v["delivery_cobrado"] or 0) for v in ventas_activas))
-    por_cobrar = r2(max(0.0, ventas_total - cobrado_total))
+    # Ventas entregadas (solo estas se consideran "vendidas" / entregadas)
+    ventas_total = r2(sum(float(v["total"] or 0) for v in ventas_entregadas))
+    cobrado_entregadas = r2(sum(float(v["pagado"] or 0) for v in ventas_entregadas))
+    adelantos_programados_periodo = r2(sum(float(v["pagado"] or 0) for v in ventas_programadas_periodo))
+    cobrado_total = r2(cobrado_entregadas + adelantos_programados_periodo)
+    delivery_total = r2(sum(float(v["delivery_cobrado"] or 0) for v in ventas_entregadas))
+    por_cobrar = r2(max(0.0, ventas_total - cobrado_entregadas))
     gastos_total = r2(sum(float(g["monto"] or 0) for g in gastos))
     flujo_neto = r2(cobrado_total - gastos_total)
     utilidad_devengada = r2(ventas_total - gastos_total)
@@ -5788,9 +5817,21 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
     kardex_desc = list(reversed(kardex_calc))
     stock_actual = stock_hielo_actual(conn)
 
-    # KPIs de ventas del DÍA actual (independiente del filtro de mes, excluye anuladas)
+    # KPIs de ventas ENTREGADAS del DÍA actual (pedidos programados NO cuentan como vendidos aún)
     hoy_iso = date.today().isoformat()
-    ventas_hoy = rows(conn.execute("SELECT * FROM hielo_ventas WHERE fecha=? AND COALESCE(anulada,0)=0", (hoy_iso,)))
+    ventas_hoy = rows(conn.execute(
+        "SELECT * FROM hielo_ventas "
+        "WHERE COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='ENTREGADO' "
+        "AND COALESCE(NULLIF(fecha_entrega_real,''), fecha)=?",
+        (hoy_iso,),
+    ))
+    prog_hoy_rows = rows(conn.execute(
+        "SELECT producto, COALESCE(SUM(cantidad),0) AS q FROM hielo_ventas "
+        "WHERE COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='PROGRAMADO' "
+        "AND COALESCE(NULLIF(fecha_entrega_programada,''), fecha)<=? GROUP BY producto",
+        (hoy_iso,),
+    ))
+    prog_hoy_map = {r["producto"]: int(r["q"] or 0) for r in prog_hoy_rows}
     hoy_kpi: Dict[str, Dict[str, Any]] = {}
     for code in cods_par:
         sub_h = [v for v in ventas_hoy if v["producto"] == code]
@@ -5804,13 +5845,14 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
             "bono_hoy": bono_h,
             "pedidos_hoy": ped_h,
             "monto_hoy": monto_h,
+            "pendientes_entrega_hoy": prog_hoy_map.get(code, 0),
             "promedio_bolsas_venta_hoy": round(bolsas_h / ped_h, 1) if ped_h > 0 else 0.0,
             "promedio_soles_venta_hoy": r2(monto_h / ped_h) if ped_h > 0 else 0.0,
         }
 
     por_producto: Dict[str, Dict[str, Any]] = {}
     for code in cods_par:
-        sub = [v for v in ventas_activas if v["producto"] == code]
+        sub = [v for v in ventas_entregadas if v["producto"] == code]
         ped_p = len(sub)
         uni_p = sum(int(v["cantidad"] or 0) for v in sub)
         tot_p = r2(sum(float(v["total"] or 0) for v in sub))
@@ -5907,12 +5949,136 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
         "por_cobrar": r2(prog_por_cobrar),
     }
 
+    # Alerta inteligente Stock en Cámara vs Pedidos Programados + Horas estimadas de máquina
+    try:
+        cap_real_dia = float(conn.execute(
+            "SELECT COALESCE(SUM(capacidad_real_kg), 0) FROM hielo_maquinas "
+            "WHERE estado='OPERATIVA' AND tipo='MAQUINA_HIELO'"
+        ).fetchone()[0] or 0.0)
+    except sqlite3.OperationalError:
+        cap_real_dia = 0.0
+    if cap_real_dia <= 0:
+        cap_real_dia = 89.0
+    kg_hora = cap_real_dia / 24.0
+    alertas_stock_programado: List[Dict[str, Any]] = []
+    tiene_deficit_stock = False
+    for cod_h, lbl_h, peso_kg in (("ICE15KG", "1.5 kg", 1.5), ("ICE3KG", "3 kg", 3.0)):
+        st_h = stock_actual.get(cod_h, {})
+        phys = int(st_h.get("stock_actual") or 0)
+        resv = int(st_h.get("stock_reservado") or 0)
+        disp = int(st_h.get("stock_disponible") or (phys - resv))
+        if resv <= 0:
+            continue
+        if disp < 0:
+            deficit = abs(disp)
+            horas_prod = round((deficit * peso_kg) / kg_hora, 1)
+            tiene_deficit_stock = True
+            alertas_stock_programado.append({
+                "producto": cod_h,
+                "label": lbl_h,
+                "nivel": "rojo",
+                "stock_actual": phys,
+                "stock_reservado": resv,
+                "stock_disponible": disp,
+                "deficit": deficit,
+                "horas_prod": horas_prod,
+                "mensaje": f"Faltan {deficit} bol. de hielo {lbl_h} para cubrir pedidos programados (~{horas_prod} h de máquina).",
+            })
+        elif disp < 10:
+            alertas_stock_programado.append({
+                "producto": cod_h,
+                "label": lbl_h,
+                "nivel": "ambar",
+                "stock_actual": phys,
+                "stock_reservado": resv,
+                "stock_disponible": disp,
+                "deficit": 0,
+                "horas_prod": 0.0,
+                "mensaje": f"Stock ajustado en hielo {lbl_h}: {phys} en cámara − {resv} reserv. = {disp} bol. libres.",
+            })
+
+    # Serie de tendencia diaria (últimos 30 días): entregadas vs producidas y caja diaria
+    d_ini = hoy - timedelta(days=29)
+    d_ini_iso = d_ini.isoformat()
+    ent_dia_map: Dict[str, Dict[str, int]] = defaultdict(lambda: {"ICE15KG": 0, "ICE3KG": 0})
+    for r in conn.execute(
+        "SELECT COALESCE(NULLIF(fecha_entrega_real,''), fecha) AS fd, producto, SUM(cantidad) AS s "
+        "FROM hielo_ventas WHERE COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='ENTREGADO' "
+        "AND COALESCE(NULLIF(fecha_entrega_real,''), fecha) >= ? "
+        "GROUP BY fd, producto",
+        (d_ini_iso,),
+    ):
+        ent_dia_map[str(r["fd"])[:10]][str(r["producto"])] = int(r["s"] or 0)
+
+    prod_dia_map: Dict[str, int] = defaultdict(int)
+    for r in conn.execute(
+        "SELECT fecha, producto, SUM(cantidad) AS s FROM hielo_stock_mov "
+        "WHERE tipo='PRODUCCION' AND fecha >= ? GROUP BY fecha, producto",
+        (d_ini_iso,),
+    ):
+        fd = str(r["fecha"])[:10]
+        cant_r = int(r["s"] or 0)
+        if r["producto"] == "ICE15KG":
+            prod_dia_map[fd] += cant_r
+        elif r["producto"] == "ICE3KG":
+            prod_dia_map[fd] += cant_r * 2
+
+    cob_dia_map: Dict[str, float] = defaultdict(float)
+    try:
+        for r in conn.execute(
+            "SELECT hc.fecha, SUM(hc.monto) AS s FROM hielo_cobros hc "
+            "JOIN hielo_ventas hv ON hv.id = hc.venta_id "
+            "WHERE COALESCE(hv.anulada,0)=0 AND hc.fecha >= ? GROUP BY hc.fecha",
+            (d_ini_iso,),
+        ):
+            cob_dia_map[str(r["fecha"])[:10]] += float(r["s"] or 0.0)
+        for r in conn.execute(
+            "SELECT hv.fecha, SUM(hv.pagado) AS s FROM hielo_ventas hv "
+            "WHERE COALESCE(hv.anulada,0)=0 AND hv.fecha >= ? "
+            "AND NOT EXISTS (SELECT 1 FROM hielo_cobros hc WHERE hc.venta_id = hv.id) "
+            "GROUP BY hv.fecha",
+            (d_ini_iso,),
+        ):
+            cob_dia_map[str(r["fecha"])[:10]] += float(r["s"] or 0.0)
+    except sqlite3.OperationalError:
+        pass
+
+    gas_dia_map: Dict[str, float] = {
+        str(r["fecha"])[:10]: float(r["s"] or 0.0)
+        for r in conn.execute(
+            "SELECT fecha, SUM(monto) AS s FROM hielo_gastos WHERE fecha >= ? GROUP BY fecha",
+            (d_ini_iso,),
+        )
+    }
+
+    serie_diaria_30d: List[Dict[str, Any]] = []
+    for off in range(30):
+        fd_dt = d_ini + timedelta(days=off)
+        fd = fd_dt.isoformat()
+        b15 = ent_dia_map[fd].get("ICE15KG", 0)
+        b30 = ent_dia_map[fd].get("ICE3KG", 0)
+        cob_d = r2(cob_dia_map.get(fd, 0.0))
+        gas_d = r2(gas_dia_map.get(fd, 0.0))
+        serie_diaria_30d.append({
+            "fecha": fd,
+            "etiqueta": fd_dt.strftime("%d/%m"),
+            "bolsas_15": b15,
+            "bolsas_30": b30,
+            "eq_15_entregadas": b15 + (b30 * 2),
+            "eq_15_producidas": prod_dia_map.get(fd, 0),
+            "cobrado": cob_d,
+            "gastos": gas_d,
+            "flujo": r2(cob_d - gas_d),
+        })
+
     return {
         "periodo": periodo,
         "fase": fase_norm,
         "resumen_fases": resumen_fases,
         "ventas_total": ventas_total,
         "cobrado_total": cobrado_total,
+        "cobrado_entregadas": cobrado_entregadas,
+        "adelantos_programados_periodo": adelantos_programados_periodo,
         "delivery_total": delivery_total,
         "por_cobrar": por_cobrar,
         "gastos_total": gastos_total,
@@ -5925,11 +6091,16 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
         "productos_paralelos": list(prods_par.values()),
         "productos_habilitables": prods_habilitables,
         "stock": stock_actual,
+        "alertas_stock_programado": alertas_stock_programado,
+        "tiene_deficit_stock": tiene_deficit_stock,
         "kardex": kardex_desc,
         "gastos_por_categoria": gastos_cat,
         "serie_6m": serie_6m,
+        "serie_diaria_30d": serie_diaria_30d,
         "ventas": ventas,
         "ventas_activas_count": len(ventas_activas),
+        "ventas_entregadas_count": len(ventas_entregadas),
+        "ventas_programadas_count": len(ventas_programadas_periodo),
         "ventas_anuladas_count": ventas_anuladas_count,
         "pedidos_programados": pedidos_programados,
         "programados_resumen": programados_resumen,

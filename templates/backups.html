@@ -45,7 +45,100 @@
   </section>
 </div>
 
-<!-- 3. SUBIR Y RESTAURAR ARCHIVO .DB (COLAPSABLE) -->
+<!-- 3. BACKUP AUTOMÁTICO FUERA DEL SERVIDOR (GOOGLE DRIVE) -->
+<section class="bg-white border border-sky-200 rounded-2xl p-5 shadow-sm space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+        ☁️ Backup Automático en Google Drive (Fuera del Servidor)
+        {% if cloud_status.configured %}
+          <span class="pill pill-green">Conectado{% if cloud_status.encrypted %} · AES{% endif %}</span>
+        {% else %}
+          <span class="pill pill-amber">Pendiente de vincular</span>
+        {% endif %}
+      </h2>
+      <p class="text-xs text-slate-500 mt-0.5">
+        Protege tu BD ante fallos de la laptop. Comprime (<code>.db.gz</code>), cifra con AES opcional (<code>.enc</code>) y conserva los últimos {{ cloud_status.retention }} respaldos.
+      </p>
+    </div>
+    {% if cloud_status.configured %}
+    <div class="flex flex-wrap items-center gap-2">
+      <form method="post" action="/backups/cloud/config" class="flex items-center gap-2 text-xs">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+        <label class="flex items-center gap-1.5 cursor-pointer font-semibold text-slate-700">
+          <input type="checkbox" name="backup_cloud_auto" value="1" onchange="this.form.submit()" {{ 'checked' if cfg.backup_cloud_auto == '1' else '' }} class="checkbox checkbox-xs checkbox-primary" />
+          Subida auto
+        </label>
+      </form>
+      <form method="post" action="/backups/cloud/subir" class="inline">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="etiqueta" value="manual" />
+        <button type="submit" class="btn btn-primary btn-xs text-white">☁️ Subir a Drive ahora</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if cfg.backup_cloud_ultimo_ok %}
+  <div class="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">
+    ✅ Último backup en Drive: <strong>{{ cfg.backup_cloud_ultimo_ok }}</strong> ({{ cfg.backup_cloud_ultimo_archivo or '' }})
+  </div>
+  {% endif %}
+  {% if cfg.backup_cloud_ultimo_error %}
+  <div class="text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-1.5">
+    ⚠️ Último error Drive: {{ cfg.backup_cloud_ultimo_error }}
+  </div>
+  {% endif %}
+  {% if cloud_error %}
+  <div class="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+    ⚠️ No se pudo listar Drive: {{ cloud_error }}
+  </div>
+  {% endif %}
+
+  {% if cloud_status.configured %}
+  <div class="overflow-x-auto">
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Respaldo en Google Drive</th><th>Tamaño</th><th>Fecha (UTC)</th><th>Seguridad</th><th class="text-right">Restaurar</th></tr></thead>
+      <tbody>
+        {% for cb in cloud_backups %}
+        <tr class="hover">
+          <td class="font-mono text-sky-700 font-semibold">{{ cb.name }}</td>
+          <td class="tabular-nums">{{ cb.size_kb }} KB</td>
+          <td class="tabular-nums text-slate-600">{{ cb.created }}</td>
+          <td>{% if cb.encrypted %}<span class="pill pill-green">🔒 Cifrado AES</span>{% else %}<span class="pill pill-slate">gzip + SHA256</span>{% endif %}</td>
+          <td class="text-right whitespace-nowrap">
+            <form method="post" action="/backups/cloud/restaurar" class="inline" onsubmit="return confirm('¿Descargar y restaurar toda la BD desde {{ cb.name }}? Se creará primero un respaldo local previo.')">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+              <input type="hidden" name="file_id" value="{{ cb.id }}" />
+              <input type="hidden" name="filename" value="{{ cb.name }}" />
+              <button type="submit" class="btn btn-xs btn-warning">♻️ Restaurar desde Drive</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-slate-400 py-4">Aún no hay respaldos en Google Drive. Pulsa "☁️ Subir a Drive ahora".</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <details class="erp-collapsible rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+    <summary class="flex items-center justify-between cursor-pointer font-bold text-slate-800">
+      <span>📋 Pasos para conectar Google Drive (una sola vez, 5 min)</span>
+      <span class="erp-chevron">▾</span>
+    </summary>
+    <ol class="list-decimal list-inside space-y-1 mt-2 text-slate-600 leading-relaxed">
+      <li>En <strong>Google Cloud Console</strong> crea un proyecto y habilita <strong>Google Drive API</strong>.</li>
+      <li>Crea una credencial OAuth tipo <strong>App de escritorio</strong> (scope mínimo <code>drive.file</code>).</li>
+      <li>Ejecuta <code>python3 scripts/gdrive_auth.py</code> en tu laptop para obtener <code>ERP_GDRIVE_REFRESH_TOKEN</code> y una clave de cifrado AES opcional.</li>
+      <li>Agrega las variables al <code>.env</code> de <code>pieco-server</code> (<code>{{ cloud_status.missing_vars|join(', ') }}</code>) y reinicia con <code>docker compose up -d --build</code>.</li>
+      <li>Activa <strong>"Subida auto"</strong> aquí arriba y tu servidor subirá respaldos automáticos cada ciclo.</li>
+    </ol>
+  </details>
+  {% endif %}
+</section>
+
+<!-- 3b. SUBIR Y RESTAURAR ARCHIVO .DB (COLAPSABLE) -->
 <details class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
   <summary class="flex items-center justify-between cursor-pointer text-sm font-bold text-slate-900">
     <span>3. Restaurar Base de Datos desde Archivo (.db)</span>

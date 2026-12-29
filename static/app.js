@@ -93,8 +93,28 @@ document.addEventListener('click', (e) => {
   }
 });
 
-// Auto-ocultar mensajes flash de éxito después de 5 segundos
+// Auto-ocultar mensajes flash de éxito + restaurar preferencias de tema/densidad
+function toggleDarkMode() {
+  const on = document.body.classList.toggle('erp-dark');
+  try { localStorage.setItem('acqua_dark_mode', on ? '1' : '0'); } catch (_e) {}
+  const btn = document.getElementById('btn-dark-toggle');
+  if (btn) btn.textContent = on ? '☀️' : '🌙';
+}
+function toggleCompactMode() {
+  const on = document.body.classList.toggle('erp-compact');
+  try { localStorage.setItem('acqua_compact_mode', on ? '1' : '0'); } catch (_e) {}
+}
 document.addEventListener('DOMContentLoaded', () => {
+  try {
+    if (localStorage.getItem('acqua_dark_mode') === '1') {
+      document.body.classList.add('erp-dark');
+      const btn = document.getElementById('btn-dark-toggle');
+      if (btn) btn.textContent = '☀️';
+    }
+    if (localStorage.getItem('acqua_compact_mode') === '1') {
+      document.body.classList.add('erp-compact');
+    }
+  } catch (_e) {}
   document.querySelectorAll('.erp-flash-msg').forEach((el) => {
     setTimeout(() => {
       el.classList.add('is-hiding');
