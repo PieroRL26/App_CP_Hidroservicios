@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "3.1.0"
+APP_VERSION = "4.0.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 ENCARGADOS_CALIDAD = (
@@ -34,11 +34,43 @@ CATEGORIAS_PRODUCTO = (
     ("INSUMOS_TRATAMIENTO", "Insumos Tratamiento de Agua", "🧪"),
     ("EQUIPOS", "Equipos y Dispensadores", "⚙️"),
     ("ACCESORIOS", "Accesorios y Repuestos", "🔧"),
+    ("SERVICIOS", "Servicios y Asesorías", "🛠️"),
     ("OTROS", "Otros Productos", "📦"),
 )
 CATEGORIAS_PRODUCTO_MAP: Dict[str, Dict[str, str]] = {
     cod: {"nombre": nom, "icono": ic} for cod, nom, ic in CATEGORIAS_PRODUCTO
 }
+ORIGENES_PRODUCTO: Tuple[Tuple[str, str], ...] = (
+    ("PRODUCIDO", "Producido en planta"),
+    ("MAQUILA", "Maquila (marca propia)"),
+    ("REVENTA", "Reventa / Comercialización"),
+    ("SERVICIO", "Servicio técnico / Asesoría"),
+)
+SUBCATEGORIAS_QUIMICOS: Tuple[Tuple[str, str], ...] = (
+    ("PRETRATAMIENTO", "Pretratamiento (Ablandadores / OI)"),
+    ("CALDEROS", "Calderos"),
+    ("TORRES_ENFRIAMIENTO", "Torres de Enfriamiento"),
+    ("CHILLERS", "Chillers (Circuitos Cerrados)"),
+    ("CONTROL_MONITOREO", "Control y Monitoreo"),
+)
+UBICACIONES_HIELO: Tuple[Tuple[str, str], ...] = (
+    ("CAMARA_FRIO", "Cámara de Frío"),
+    ("MAQUINA", "Máquina de Hielo"),
+    ("MOVILIDAD", "Movilidad Refrigerada"),
+    ("PLANTA", "Planta / Local"),
+)
+TIPOS_EQUIPO_HIELO: Tuple[Tuple[str, str], ...] = (
+    ("MAQUINA_HIELO", "Máquina de Hielo"),
+    ("CAMARA_FRIO", "Cámara de Frío"),
+    ("MOVILIDAD_FRIO", "Movilidad Refrigerada"),
+    ("OTRO", "Otro equipo de frío"),
+)
+TIPOS_ADQ_EQUIPO: Tuple[Tuple[str, str], ...] = (
+    ("PREOPERATIVO_SIN_FACTURA", "Preoperativo (sin factura)"),
+    ("CON_FACTURA_RUC", "Con Factura RUC (crédito fiscal)"),
+    ("APORTE_CAPITAL", "Aporte de capital"),
+)
+ESTADOS_PORTAL_SUNAT: Tuple[str, ...] = ("PENDIENTE_PORTAL", "EMITIDO_PORTAL", "NO_APLICA")
 UNIDADES_PRODUCTO = ("und", "bolsa", "bidón", "botella", "kg", "L", "gal", "kit", "caja", "m")
 SKU_DEFAULT_MAP: Dict[str, str] = {
     "AGUA10": "AQN-AGUA-10L",

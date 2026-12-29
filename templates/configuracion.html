@@ -1,6 +1,80 @@
 {% extends "base.html" %}
 {% block content %}
 
+<!-- 0. MODO DE OPERACIÓN Y LÍNEAS DE NEGOCIO (FASE 1 v4.0) -->
+<section id="lineas" class="bg-gradient-to-r from-slate-900 via-[#0F2942] to-cyan-900 text-white rounded-2xl p-5 shadow-md space-y-4">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="space-y-1 max-w-3xl">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="text-base font-extrabold tracking-tight">🧭 Modo de Operación y Líneas de Negocio</h2>
+        {% if modo_operacion == 'OPERATIVO' %}
+        <span class="pill pill-green">🟢 OPERATIVO (RUC Activo)</span>
+        {% else %}
+        <span class="pill pill-amber">🟡 PREOPERATIVO (Fuera de Contabilidad Oficial)</span>
+        {% endif %}
+      </div>
+      <p class="text-xs text-slate-200/90 leading-relaxed">
+        Controla cuándo inicia tu actividad oficial con RUC. Todo lo registrado en hielo antes de pasar a <strong>Operativo</strong> queda intacto en el historial <strong>Preoperativo</strong> con todos sus KPIs.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <form method="post" action="/configuracion/agua-modo" class="inline">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="modo_agua" value="MAQUILA" />
+        <button type="submit" class="btn btn-xs bg-white/10 hover:bg-white/20 border-white/25 text-white" title="Permite vender agua AGUA10/BID20C/BID20R sin exigir lotes de planta OI">💧 Agua: Modo Maquila/Reventa</button>
+      </form>
+      <form method="post" action="/configuracion/agua-modo" class="inline">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="modo_agua" value="PRODUCIDO" />
+        <button type="submit" class="btn btn-xs bg-white/10 hover:bg-white/20 border-white/25 text-white" title="Activa trazabilidad de lotes y bloqueo sanitario de planta propia">🏭 Agua: Modo Planta Propia</button>
+      </form>
+    </div>
+  </div>
+
+  <form method="post" action="/configuracion/operacion" class="space-y-3 text-xs bg-white/5 border border-white/10 rounded-xl p-4">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div>
+        <label class="block text-[11px] font-semibold text-sky-200 mb-1">Fase Contable Actual</label>
+        <select name="modo_operacion" class="select select-bordered select-sm w-full bg-white text-slate-900 font-semibold">
+          <option value="PREOPERATIVO" {{ 'selected' if modo_operacion != 'OPERATIVO' }}>🟡 PREOPERATIVO (sin RUC activo)</option>
+          <option value="OPERATIVO" {{ 'selected' if modo_operacion == 'OPERATIVO' }}>🟢 OPERATIVO (RUC activo / enero+)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-sky-200 mb-1">Fecha Inicio Operativo</label>
+        <input type="date" name="fecha_inicio_operativo" value="{{ cfg.fecha_inicio_operativo or '' }}" class="input input-bordered input-sm w-full bg-white text-slate-900" />
+      </div>
+      <div class="flex items-end">
+        <button type="submit" class="btn btn-success btn-sm text-white w-full">Guardar Modo y Líneas</button>
+      </div>
+    </div>
+
+    <div class="pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+      <label class="flex items-center gap-2 cursor-pointer rounded-lg bg-white/5 border border-white/10 px-3 py-2">
+        <input type="checkbox" name="linea_hielo_activa" value="1" {{ 'checked' if lineas_activas.hielo else '' }} class="checkbox checkbox-xs checkbox-info" />
+        <span>🧊 Hielo Principal</span>
+      </label>
+      <label class="flex items-center gap-2 cursor-pointer rounded-lg bg-white/5 border border-white/10 px-3 py-2">
+        <input type="checkbox" name="linea_agua_reventa_activa" value="1" {{ 'checked' if lineas_activas.agua_reventa else '' }} class="checkbox checkbox-xs checkbox-info" />
+        <span>💧 Agua Maquila / Reventa</span>
+      </label>
+      <label class="flex items-center gap-2 cursor-pointer rounded-lg bg-white/5 border border-white/10 px-3 py-2">
+        <input type="checkbox" name="linea_planta_agua_activa" value="1" {{ 'checked' if lineas_activas.planta_agua else '' }} class="checkbox checkbox-xs checkbox-warning" />
+        <span>🏭 Planta OI 300 LPH</span>
+      </label>
+      <label class="flex items-center gap-2 cursor-pointer rounded-lg bg-white/5 border border-white/10 px-3 py-2">
+        <input type="checkbox" name="linea_quimicos_activa" value="1" {{ 'checked' if lineas_activas.quimicos else '' }} class="checkbox checkbox-xs checkbox-accent" />
+        <span>🧪 Químicos (Fase 2)</span>
+      </label>
+      <label class="flex items-center gap-2 cursor-pointer rounded-lg bg-white/5 border border-white/10 px-3 py-2">
+        <input type="checkbox" name="linea_servicios_activa" value="1" {{ 'checked' if lineas_activas.servicios else '' }} class="checkbox checkbox-xs checkbox-accent" />
+        <span>🛠️ Servicios (Fase 3)</span>
+      </label>
+    </div>
+  </form>
+</section>
+
 <!-- 1. PANEL DE CONFIGURACIÓN DE EMPRESA Y FECHAS -->
 <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-2">

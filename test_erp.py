@@ -2141,7 +2141,7 @@ def test_modulo_hielo_independiente_y_login_version(seeded_env):
         # 5) Verificar vista /hielo y cálculo de flujo de caja independiente
         r_page = client.get(f"/hielo?periodo={periodo_str}")
         assert r_page.status_code == 200
-        assert "Caja y Kardex Independiente de Hielo" in r_page.text
+        assert "Operación Hielo, Máquinas, Cámara de Frío y Caja" in r_page.text
         assert "Bodega Polar" in r_page.text
         assert "Compra bolsas fábrica" in r_page.text
 
@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "3.1.0"
+    assert APP_VERSION == "4.0.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "3.1.0"
+    assert APP_VERSION == "4.0.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2873,6 +2873,185 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
         with database.db_session(seeded_env) as conn:
             row = conn.execute("SELECT imagen_web, imagen_hash FROM productos WHERE codigo='FILT_CARBON'").fetchone()
             assert row["imagen_web"] == "" and row["imagen_hash"] == ""
+
+
+def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
+    """Valida v4.0.0 Fase 1:
+    - Migración aditiva + semilla de Máquina de Hielo 120 kg/24h (89 kg/día, ~59 bolsas).
+    - Periodo PREOPERATIVO aislado de Finanzas oficiales; al pasar a OPERATIVO se conserva intacto.
+    - Pasar venta de hielo OPERATIVO a comprobante oficial (sin duplicar ni mezclar PREOPERATIVO).
+    - CRUD de máquinas de frío, costo real por bolsa y simulador de inversión (IGV con/sin factura).
+    - Modo MAQUILA en agua (venta sin lote OI) + Registro Sanitario por producto + Portal SUNAT SOL.
+    - Alta de químico con subcategoría y bien fiscalizado.
+    """
+    import app as erp_app
+    import database
+    from hielo_ops import calcular_costo_real_bolsa, listar_maquinas_hielo
+    from models import APP_VERSION
+    from services import estado_resultados_y_flujo, resumen_hielo
+
+    assert APP_VERSION == "4.0.0"
+    hoy = date.today()
+    per = f"{hoy.year:04d}-{hoy.month:02d}"
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+            base_v = conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM ventas").fetchone()
+            base_c = conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM compras").fetchone()
+            base_fin = estado_resultados_y_flujo(conn, hoy.year)
+            # Semilla máquina real 120 kg/24h -> 89 kg/día / 59 bolsas
+            maqs = listar_maquinas_hielo(conn)
+            assert len(maqs) >= 1
+            m0 = maqs[0]
+            assert m0["capacidad_nominal_kg"] == pytest.approx(120.0)
+            assert m0["capacidad_real_kg"] == pytest.approx(89.0)
+            assert m0["bolsas_15kg_dia"] == pytest.approx(59.0)
+            assert m0["adquisicion_tipo"] == "PREOPERATIVO_SIN_FACTURA"
+
+        # 1) Por defecto PREOPERATIVO: venta/gasto hielo quedan fuera de finanzas oficiales
+        assert client.post("/hielo/stock", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "tipo": "PRODUCCION",
+            "cantidad": "50", "ubicacion": "CAMARA_FRIO", "maquina_id": str(m0["id"]),
+            "notas": "Tanda inicial", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "20",
+            "precio_unit": "2.50", "delivery_cobrado": "0", "modo_cliente": "varios",
+            "cliente_nombre": "Clientes varios", "distrito": "Ancón", "medio_pago": "EFECTIVO",
+            "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/gastos", data={
+            "fecha": hoy.isoformat(), "categoria": "Bolsas y Precintos",
+            "descripcion": "Paquete bolsas", "monto": "15.00", "medio_pago": "EFECTIVO",
+            "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            hv_pre = conn.execute("SELECT id, periodo_contable FROM hielo_ventas ORDER BY id DESC LIMIT 1").fetchone()
+            assert hv_pre["periodo_contable"] == "PREOPERATIVO"
+            assert conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM ventas").fetchone() == base_v
+            assert conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM compras").fetchone() == base_c
+            assert estado_resultados_y_flujo(conn, hoy.year) == base_fin
+            # No debe permitir pasar una venta preoperativa a oficial
+            r_blk = client.post(f"/hielo/ventas/{hv_pre['id']}/pasar-oficial", follow_redirects=False)
+            assert r_blk.status_code == 303 and "err=" in r_blk.headers["location"]
+
+        # 2) Activar modo OPERATIVO manualmente: histórico PREOPERATIVO se mantiene intacto
+        r_op = client.post("/configuracion/operacion", data={
+            "modo_operacion": "OPERATIVO",
+            "fecha_inicio_operativo": hoy.isoformat(),
+            "linea_hielo_activa": "1",
+            "linea_agua_reventa_activa": "1",
+        }, follow_redirects=False)
+        assert r_op.status_code == 303 and "msg=" in r_op.headers["location"]
+
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy.isoformat(), "producto": "ICE15KG", "cantidad": "10",
+            "precio_unit": "3.00", "delivery_cobrado": "0", "modo_cliente": "varios",
+            "cliente_nombre": "Clientes varios", "distrito": "Ancón", "medio_pago": "YAPE_PLIN",
+            "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            res_pre = resumen_hielo(conn, per, fase="PREOPERATIVO")
+            res_ope = resumen_hielo(conn, per, fase="OPERATIVO")
+            assert res_pre["ventas_total"] == pytest.approx(50.0)
+            assert res_pre["gastos_total"] == pytest.approx(15.0)
+            assert res_pre["flujo_neto"] == pytest.approx(35.0)
+            assert res_ope["ventas_total"] == pytest.approx(30.0)
+            hv_op_id = res_ope["ventas"][0]["id"]
+
+        # Pasar venta OPERATIVO a comprobante oficial (1 vez sí, 2da vez rechazada por duplicado)
+        r_of1 = client.post(f"/hielo/ventas/{hv_op_id}/pasar-oficial", data={"tipo_doc": "03", "periodo": per}, follow_redirects=False)
+        assert r_of1.status_code == 303 and "msg=" in r_of1.headers["location"]
+        r_of2 = client.post(f"/hielo/ventas/{hv_op_id}/pasar-oficial", data={"tipo_doc": "03", "periodo": per}, follow_redirects=False)
+        assert r_of2.status_code == 303 and "err=" in r_of2.headers["location"]
+
+        # 3) Máquinas CRUD + Costo real por bolsa + Simulador de inversión
+        r_mq = client.post("/hielo/maquinas", data={
+            "nombre": "Máquina Hielo 300 kg/24h",
+            "tipo": "MAQUINA_HIELO",
+            "capacidad_nominal_kg": "300",
+            "capacidad_real_kg": "222",
+            "bolsas_15kg_dia": "0",
+            "potencia_kw": "1.5",
+            "horas_dia": "24",
+            "adquisicion_tipo": "CON_FACTURA_RUC",
+            "costo_adquisicion": "18000",
+            "vida_util_meses": "60",
+            "estado": "PLANIFICADA",
+            "periodo": per,
+        }, follow_redirects=False)
+        assert r_mq.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            m_new = conn.execute("SELECT * FROM hielo_maquinas WHERE nombre LIKE '%300 kg%'").fetchone()
+            assert m_new is not None and m_new["bolsas_15kg_dia"] == pytest.approx(148.0)
+            cb = calcular_costo_real_bolsa(conn, per)
+            assert cb["bolsa_15kg"]["costo_tecnico"] > 0
+            assert cb["bolsa_3kg"]["costo_tecnico"] > cb["bolsa_15kg"]["costo_tecnico"]
+        assert client.post(f"/hielo/maquinas/{m_new['id']}/eliminar", data={"periodo": per}, follow_redirects=False).status_code == 303
+
+        sim_con = client.post("/api/hielo/simular-inversion", json={
+            "inv_maquina": 18000, "inv_camara": 8000, "inv_movilidad": 6000,
+            "con_factura": True, "capacidad_nominal_kg": 300,
+        }).json()
+        sim_sin = client.post("/api/hielo/simular-inversion", json={
+            "inv_maquina": 18000, "inv_camara": 8000, "inv_movilidad": 6000,
+            "con_factura": False, "capacidad_nominal_kg": 300,
+        }).json()
+        assert sim_con["igv_credito_fiscal"] == pytest.approx(4881.36, abs=0.05)
+        assert sim_sin["igv_credito_fiscal"] == 0.0
+        assert sim_con["payback_meses"] is not None
+
+        # 4) Agua en modo MAQUILA (venta sin lote OI) + Portal SUNAT SOL
+        assert client.post("/configuracion/agua-modo", data={"modo_agua": "MAQUILA"}, follow_redirects=False).status_code == 303
+        r_v_maq = client.post("/api/ventas", json={
+            "fecha": hoy.isoformat(),
+            "tipo_doc": "03",
+            "cliente_id": -1,
+            "modo_cliente": "varios",
+            "medio_pago": "EFECTIVO",
+            "items": [{"producto": "AGUA10", "cantidad": 2}],
+        })
+        assert r_v_maq.status_code == 200, r_v_maq.text
+        vid_maq = r_v_maq.json()["venta_id"]
+        r_sol = client.post(f"/ventas/{vid_maq}/sunat-portal", data={
+            "estado": "EMITIDO_PORTAL", "nro_portal": "EB01-000015", "next_url": "/ventas",
+        }, follow_redirects=False)
+        assert r_sol.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            vs = conn.execute("SELECT sunat_portal_estado, sunat_portal_nro FROM ventas WHERE id=?", (vid_maq,)).fetchone()
+            assert vs["sunat_portal_estado"] == "EMITIDO_PORTAL" and vs["sunat_portal_nro"] == "EB01-000015"
+
+        # 5) Producto químico con subcategoría, RS y bien fiscalizado
+        r_q = client.post("/productos/guardar", data={
+            "codigo": "QUIM_H2SO4",
+            "sku": "AQN-QIM-H2S",
+            "nombre": "Ácido Sulfúrico 98% (Control pH)",
+            "categoria": "INSUMOS_TRATAMIENTO",
+            "unidad": "gal",
+            "origen_producto": "REVENTA",
+            "subcategoria": "TORRES_ENFRIAMIENTO",
+            "registro_sanitario": "RS-DEMO-001",
+            "es_fiscalizado_present": "1",
+            "es_fiscalizado": "1",
+            "publicar_web_present": "1",
+        }, follow_redirects=False)
+        assert r_q.status_code == 303
+        with database.db_session(seeded_env) as conn:
+            pq = conn.execute("SELECT subcategoria, es_fiscalizado, registro_sanitario FROM productos WHERE codigo='QUIM_H2SO4'").fetchone()
+            assert pq["subcategoria"] == "TORRES_ENFRIAMIENTO" and pq["es_fiscalizado"] == 1 and pq["registro_sanitario"] == "RS-DEMO-001"
+
+        # 6) Smoke test vistas principales v4.0
+        for ruta in ("/", "/hielo", "/productos", "/configuracion", "/ventas", "/comprobantes"):
+            rv = client.get(ruta)
+            assert rv.status_code == 200, f"Falló {ruta}: {rv.status_code}"
+        assert "Máquina de Hielo 120 kg/24h" in client.get("/hielo").text
+        assert "Simulador de Inversión" in client.get("/hielo").text
+        assert "Modo de Operación y Líneas de Negocio" in client.get("/configuracion").text
+        assert "EB01-000015" in client.get("/ventas").text
+
 
 
 

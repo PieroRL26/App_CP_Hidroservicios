@@ -16,7 +16,11 @@ from fastapi.templating import Jinja2Templates
 
 import security
 from database import get_config
-from models import APP_VERSION, CATEGORIAS_PRODUCTO, CATEGORIAS_PRODUCTO_MAP, TURNOS, UNIDADES_PRODUCTO, ZONAS
+from models import (
+    APP_VERSION, CATEGORIAS_PRODUCTO, CATEGORIAS_PRODUCTO_MAP, ORIGENES_PRODUCTO,
+    SUBCATEGORIAS_QUIMICOS, TIPOS_ADQ_EQUIPO, TIPOS_EQUIPO_HIELO, TURNOS,
+    UBICACIONES_HIELO, UNIDADES_PRODUCTO, ZONAS,
+)
 from services import (
     alertas_sistema,
     estado_sync_web,
@@ -220,7 +224,20 @@ def base_ctx(request: Request, nav: str, title: str, conn, user: Optional[Dict[s
         "PRODUCTOS_ACTIVOS": productos_map(conn, solo_activos=True),
         "CATEGORIAS_PRODUCTO": CATEGORIAS_PRODUCTO,
         "CATEGORIAS_PRODUCTO_MAP": CATEGORIAS_PRODUCTO_MAP,
+        "ORIGENES_PRODUCTO": ORIGENES_PRODUCTO,
+        "SUBCATEGORIAS_QUIMICOS": SUBCATEGORIAS_QUIMICOS,
+        "UBICACIONES_HIELO": UBICACIONES_HIELO,
+        "TIPOS_EQUIPO_HIELO": TIPOS_EQUIPO_HIELO,
+        "TIPOS_ADQ_EQUIPO": TIPOS_ADQ_EQUIPO,
         "UNIDADES_PRODUCTO": UNIDADES_PRODUCTO,
+        "modo_operacion": (cfg.get("modo_operacion") or "PREOPERATIVO").strip().upper(),
+        "lineas_activas": {
+            "hielo": cfg.get("linea_hielo_activa", "1") == "1",
+            "agua_reventa": cfg.get("linea_agua_reventa_activa", "1") == "1",
+            "planta_agua": cfg.get("linea_planta_agua_activa", "0") == "1",
+            "quimicos": cfg.get("linea_quimicos_activa", "0") == "1",
+            "servicios": cfg.get("linea_servicios_activa", "0") == "1",
+        },
         "web_sync": estado_sync_web(conn),
         "ZONAS": zonas_cat,
         "ZONAS_ENTREGA": zonas_ent,

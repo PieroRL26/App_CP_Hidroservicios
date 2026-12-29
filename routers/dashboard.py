@@ -9,9 +9,10 @@ from fastapi.responses import HTMLResponse
 
 import prediction_engine
 from database import DB_PATH, db_session
+from hielo_ops import calcular_costo_real_bolsa, listar_maquinas_hielo, stock_hielo_por_ubicacion
 from models import APP_VERSION
 from routers.deps import base_ctx, require_module, templates
-from services import compute_kpis, periodos_activos, rango_periodo
+from services import compute_kpis, periodos_activos, rango_periodo, resumen_hielo
 
 router = APIRouter()
 
@@ -45,10 +46,20 @@ def dashboard_page(
 
         kpis = compute_kpis(conn, f1, f2)
         radar_resumen = prediction_engine.calcular_radar(conn)["kpis"]
-        ctx = base_ctx(request, "dashboard", "Dashboard Ejecutivo de KPIs", conn, user)
+        mes_ref = f"{hoy.year:04d}-{hoy.month:02d}"
+        res_hielo_dash = resumen_hielo(conn, mes_ref)
+        costo_hielo_dash = calcular_costo_real_bolsa(conn, mes_ref)
+        maquinas_hielo = listar_maquinas_hielo(conn)
+        stock_ub = stock_hielo_por_ubicacion(conn)
+        ctx = base_ctx(request, "dashboard", "Dashboard Ejecutivo", conn, user)
         ctx.update({
             "kpis": kpis,
             "radar_resumen": radar_resumen,
+            "res_hielo": res_hielo_dash,
+            "costo_hielo": costo_hielo_dash,
+            "maquinas_hielo": maquinas_hielo,
+            "stock_ubicaciones": stock_ub,
+            "mes_ref_hielo": mes_ref,
             "periodos": periodos,
             "sel_periodo": sel_periodo,
             "d1": f1,

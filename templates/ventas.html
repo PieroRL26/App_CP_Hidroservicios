@@ -195,6 +195,36 @@
   </div>
 </dialog>
 
+<!-- Modal Estado Portal SUNAT SOL -->
+<dialog id="modal-sunat-portal" class="modal">
+  <div class="modal-box bg-white max-w-sm space-y-3">
+    <div class="flex items-center justify-between">
+      <h3 class="text-sm font-bold text-slate-900">🏛️ Portal SUNAT SOL · <span id="sp-comp" class="font-mono text-sky-700"></span></h3>
+      <button type="button" onclick="closeModal('modal-sunat-portal')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form id="sp-sunat-form" method="post" action="" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="next_url" value="/ventas" />
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Estado en Portal SOL</label>
+        <select name="estado" id="sp-est" class="select select-bordered select-sm w-full bg-white">
+          <option value="PENDIENTE_PORTAL">⏳ Pendiente de emitir en Portal SOL</option>
+          <option value="EMITIDO_PORTAL">✅ Emitido en Portal SUNAT SOL</option>
+          <option value="NO_APLICA">No aplica</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">N° Comprobante SOL (opc.)</label>
+        <input type="text" name="nro_portal" id="sp-nro" placeholder="Ej. EB01-000015 o E001-4" class="input input-bordered input-sm w-full bg-white font-mono uppercase" />
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-sunat-portal')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="text-sm font-bold text-slate-900">Registro de Ventas y Cuentas por Cobrar</h3>
@@ -204,12 +234,22 @@
     </div>
   </div>
   <table class="table table-xs w-full">
-    <thead><tr class="text-slate-500"><th>Fecha</th><th>Comprobante</th><th>Cliente / Zona</th><th>Detalle y Lotes</th><th>Base</th><th>IGV</th><th>Total</th><th>Pagado / Estado</th><th>Acción</th></tr></thead>
+    <thead><tr class="text-slate-500"><th>Fecha</th><th>Comprobante</th><th>Portal SUNAT</th><th>Cliente / Zona</th><th>Detalle y Lotes</th><th>Base</th><th>IGV</th><th>Total</th><th>Pagado / Estado</th><th>Acción</th></tr></thead>
     <tbody id="tbody-ventas">
       {% for v in ventas_pagina %}
       <tr class="hover">
         <td>{{ v.fecha }}</td>
         <td class="font-mono text-sky-700 font-semibold">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
+        <td class="whitespace-nowrap">
+          {% if v.sunat_portal_estado == 'EMITIDO_PORTAL' %}
+          <span class="pill pill-green" title="Emitido manualmente en Portal SUNAT SOL">✅ {{ v.sunat_portal_nro or 'Emitido' }}</span>
+          {% elif v.sunat_portal_estado == 'NO_APLICA' %}
+          <span class="pill pill-slate">No aplica</span>
+          {% else %}
+          <span class="pill pill-amber">⏳ Pendiente</span>
+          {% endif %}
+          <button type="button" onclick="abrirPortalSunatModal({{ v.id }}, '{{ v.comprobante }}', '{{ v.sunat_portal_estado or 'PENDIENTE_PORTAL' }}', '{{ v.sunat_portal_nro or '' }}')" class="btn btn-xs btn-ghost px-1 h-5 min-h-0" title="Registrar estado Portal SUNAT SOL">✏️</button>
+        </td>
         <td><a href="/clientes/{{ v.cliente_id }}" class="font-semibold hover:text-sky-700">{{ v.cliente }}</a><div class="text-[10px] text-slate-400">{{ v.zona }}</div></td>
         <td class="space-y-0.5">
           {% for it in v['items'] %}
@@ -304,6 +344,13 @@
 
 {% block scripts %}
 <script>
+function abrirPortalSunatModal(id, comp, estado, nro) {
+  document.getElementById('sp-comp').textContent = comp;
+  document.getElementById('sp-sunat-form').action = '/ventas/' + encodeURIComponent(String(id)) + '/sunat-portal';
+  document.getElementById('sp-est').value = estado || 'PENDIENTE_PORTAL';
+  document.getElementById('sp-nro').value = nro || '';
+  openModal('modal-sunat-portal');
+}
 const LOTES_DISP = {{ lotes_disp | tojson }};
 const PROD_MAP = {{ PRODUCTOS | tojson }};
 const PROD_ACTIVOS = {{ PRODUCTOS_ACTIVOS | tojson }};

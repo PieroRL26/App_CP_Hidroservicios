@@ -71,6 +71,10 @@ CREATE TABLE IF NOT EXISTS productos (
     stock_actual REAL DEFAULT 0,
     stock_minimo REAL DEFAULT 0,
     control_stock_web INTEGER DEFAULT 0,
+    origen_producto TEXT DEFAULT 'PRODUCIDO',
+    registro_sanitario TEXT DEFAULT '',
+    subcategoria TEXT DEFAULT '',
+    es_fiscalizado INTEGER DEFAULT 0,
     orden INTEGER DEFAULT 99
 );
 
@@ -273,6 +277,8 @@ CREATE TABLE IF NOT EXISTS ventas (
     descuento_fidelidad INTEGER DEFAULT 0,
     descuento_monto REAL DEFAULT 0,
     costo_total REAL DEFAULT 0,
+    sunat_portal_estado TEXT DEFAULT 'PENDIENTE_PORTAL',
+    sunat_portal_nro TEXT DEFAULT '',
     observaciones TEXT,
     UNIQUE (serie, numero)
 );
@@ -568,6 +574,8 @@ CREATE TABLE IF NOT EXISTS hielo_ventas (
     medio_pago TEXT NOT NULL DEFAULT 'EFECTIVO',
     pagado REAL NOT NULL DEFAULT 0,
     estado_pago TEXT NOT NULL DEFAULT 'PAGADO', -- PAGADO | PARCIAL | PENDIENTE
+    periodo_contable TEXT DEFAULT 'PREOPERATIVO',
+    venta_oficial_id INTEGER DEFAULT NULL,
     observaciones TEXT DEFAULT '',
     creado_por TEXT DEFAULT '',
     creado TEXT DEFAULT CURRENT_TIMESTAMP
@@ -580,6 +588,8 @@ CREATE TABLE IF NOT EXISTS hielo_stock_mov (
     tipo TEXT NOT NULL,                  -- PRODUCCION | COMPRA_STOCK | AJUSTE_ENTRADA | VENTA | MERMA | AJUSTE_SALIDA
     cantidad INTEGER NOT NULL,
     venta_id INTEGER REFERENCES hielo_ventas(id) ON DELETE CASCADE,
+    ubicacion TEXT DEFAULT 'CAMARA_FRIO',
+    maquina_id INTEGER DEFAULT NULL,
     fecha_inicio TEXT DEFAULT '',
     hora_inicio TEXT DEFAULT '',
     fecha_fin TEXT DEFAULT '',
@@ -597,8 +607,27 @@ CREATE TABLE IF NOT EXISTS hielo_gastos (
     proveedor TEXT DEFAULT '',
     monto REAL NOT NULL,
     medio_pago TEXT NOT NULL DEFAULT 'EFECTIVO',
+    periodo_contable TEXT DEFAULT 'PREOPERATIVO',
+    compra_oficial_id INTEGER DEFAULT NULL,
     observaciones TEXT DEFAULT '',
     creado_por TEXT DEFAULT '',
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hielo_maquinas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    tipo TEXT NOT NULL DEFAULT 'MAQUINA_HIELO',
+    capacidad_nominal_kg REAL NOT NULL DEFAULT 0,
+    capacidad_real_kg REAL NOT NULL DEFAULT 0,
+    bolsas_15kg_dia REAL NOT NULL DEFAULT 0,
+    potencia_kw REAL NOT NULL DEFAULT 0,
+    horas_dia REAL NOT NULL DEFAULT 24,
+    adquisicion_tipo TEXT NOT NULL DEFAULT 'PREOPERATIVO_SIN_FACTURA',
+    costo_adquisicion REAL NOT NULL DEFAULT 0,
+    vida_util_meses INTEGER NOT NULL DEFAULT 60,
+    estado TEXT NOT NULL DEFAULT 'OPERATIVA',
+    notas TEXT DEFAULT '',
     creado TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -655,6 +684,18 @@ CONFIG_DEFAULT: Dict[str, str] = {
     "doc_mostrar_bonos": "1",
     "erp_inicializado": "0",
     "bloqueo_calidad_activo": "1",
+    "modo_operacion": "PREOPERATIVO",
+    "fecha_inicio_operativo": "",
+    "linea_hielo_activa": "1",
+    "linea_agua_reventa_activa": "1",
+    "linea_planta_agua_activa": "0",
+    "linea_quimicos_activa": "0",
+    "linea_servicios_activa": "0",
+    "hielo_tarifa_kwh": "0.78",
+    "hielo_costo_agua_bolsa": "0.05",
+    "hielo_costo_bolsa_15": "0.18",
+    "hielo_costo_bolsa_30": "0.28",
+    "hielo_costo_mo_bolsa": "0.20",
 }
 
 
@@ -819,6 +860,37 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("hielo_stock_mov", "hora_fin", "TEXT DEFAULT ''")
     add_col("lotes", "liberado_sin_qc", "INTEGER DEFAULT 0")
     add_col("lotes", "encargado_liberacion", "TEXT DEFAULT ''")
+    # v4.0.0 Fase 1: columnas aditivas (cero pérdida de datos)
+    add_col("productos", "origen_producto", "TEXT DEFAULT 'PRODUCIDO'")
+    add_col("productos", "registro_sanitario", "TEXT DEFAULT ''")
+    add_col("productos", "subcategoria", "TEXT DEFAULT ''")
+    add_col("productos", "es_fiscalizado", "INTEGER DEFAULT 0")
+    add_col("ventas", "sunat_portal_estado", "TEXT DEFAULT 'PENDIENTE_PORTAL'")
+    add_col("ventas", "sunat_portal_nro", "TEXT DEFAULT ''")
+    add_col("hielo_ventas", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
+    add_col("hielo_ventas", "venta_oficial_id", "INTEGER DEFAULT NULL")
+    add_col("hielo_gastos", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
+    add_col("hielo_gastos", "compra_oficial_id", "INTEGER DEFAULT NULL")
+    add_col("hielo_stock_mov", "ubicacion", "TEXT DEFAULT 'CAMARA_FRIO'")
+    add_col("hielo_stock_mov", "maquina_id", "INTEGER DEFAULT NULL")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS hielo_maquinas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre TEXT NOT NULL,
+            tipo TEXT NOT NULL DEFAULT 'MAQUINA_HIELO',
+            capacidad_nominal_kg REAL NOT NULL DEFAULT 0,
+            capacidad_real_kg REAL NOT NULL DEFAULT 0,
+            bolsas_15kg_dia REAL NOT NULL DEFAULT 0,
+            potencia_kw REAL NOT NULL DEFAULT 0,
+            horas_dia REAL NOT NULL DEFAULT 24,
+            adquisicion_tipo TEXT NOT NULL DEFAULT 'PREOPERATIVO_SIN_FACTURA',
+            costo_adquisicion REAL NOT NULL DEFAULT 0,
+            vida_util_meses INTEGER NOT NULL DEFAULT 60,
+            estado TEXT NOT NULL DEFAULT 'OPERATIVA',
+            notas TEXT DEFAULT '',
+            creado TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
     conn.execute("UPDATE cotizaciones SET estado='PENDIENTE' WHERE estado IS NULL OR TRIM(estado)='' OR UPPER(TRIM(estado))='EMITIDA'")
     # Índices de rendimiento (consultas frecuentes en dashboard, ventas, cotizaciones y auditoría)
     for idx_sql in (
@@ -831,6 +903,8 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_audit_modulo_id ON audit_log(modulo, id)",
         "CREATE INDEX IF NOT EXISTS idx_tarifas_prod_min ON tarifas(producto, min_qty)",
         "CREATE INDEX IF NOT EXISTS idx_hielo_ventas_prod_fecha ON hielo_ventas(producto, fecha)",
+        "CREATE INDEX IF NOT EXISTS idx_hielo_ventas_fase ON hielo_ventas(periodo_contable, fecha)",
+        "CREATE INDEX IF NOT EXISTS idx_hielo_gastos_fase ON hielo_gastos(periodo_contable, fecha)",
         "CREATE INDEX IF NOT EXISTS idx_hielo_stock_prod_fecha ON hielo_stock_mov(producto, fecha, id)",
         "CREATE INDEX IF NOT EXISTS idx_clientes_doc_num ON clientes(doc_num)",
         "CREATE INDEX IF NOT EXISTS idx_productos_sku ON productos(sku)",
@@ -900,6 +974,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_v216_clientes_y_hielo(conn)
         _migrar_v30_multilinea_sku_sync(conn)
         _asegurar_slugs_web(conn)
+        _migrar_v40_fase1(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1256,6 +1331,56 @@ def _asegurar_slugs_web(conn: sqlite3.Connection) -> None:
             idx += 1
         usados.add(slug)
         conn.execute("UPDATE productos SET slug_web=? WHERE codigo=?", (slug, row["codigo"]))
+
+
+def _migrar_v40_fase1(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v4.0.0 Fase 1 (aditiva, cero pérdida de datos):
+    - Siembra la máquina inicial de 120 kg/24h (nominal 89 kg/día, ~59 bolsas 1.5 kg/día).
+    - Asegura periodo_contable='PREOPERATIVO' en registros previos de hielo.
+    - Asegura ubicacion='CAMARA_FRIO' en movimientos previos de hielo.
+    - Asegura origen_producto='PRODUCIDO' en filas nulas/vacías.
+    """
+    if conn.execute("SELECT COUNT(*) FROM hielo_maquinas").fetchone()[0] == 0:
+        conn.execute(
+            "INSERT INTO hielo_maquinas("
+            "nombre, tipo, capacidad_nominal_kg, capacidad_real_kg, bolsas_15kg_dia, "
+            "potencia_kw, horas_dia, adquisicion_tipo, costo_adquisicion, vida_util_meses, estado, notas"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "Máquina de Hielo 120 kg/24h",
+                "MAQUINA_HIELO",
+                120.0,
+                89.0,
+                59.0,
+                0.65,
+                24.0,
+                "PREOPERATIVO_SIN_FACTURA",
+                0.0,
+                60,
+                "OPERATIVA",
+                "Equipo inicial preoperativo (sin factura). Rendimiento real ~89 kg/día (~59 bolsas 1.5 kg/24h).",
+            ),
+        )
+    conn.execute(
+        "UPDATE hielo_ventas SET periodo_contable='PREOPERATIVO' "
+        "WHERE periodo_contable IS NULL OR TRIM(periodo_contable)=''"
+    )
+    conn.execute(
+        "UPDATE hielo_gastos SET periodo_contable='PREOPERATIVO' "
+        "WHERE periodo_contable IS NULL OR TRIM(periodo_contable)=''"
+    )
+    conn.execute(
+        "UPDATE hielo_stock_mov SET ubicacion='CAMARA_FRIO' "
+        "WHERE ubicacion IS NULL OR TRIM(ubicacion)=''"
+    )
+    conn.execute(
+        "UPDATE productos SET origen_producto='PRODUCIDO' "
+        "WHERE origen_producto IS NULL OR TRIM(origen_producto)=''"
+    )
+    conn.execute(
+        "UPDATE ventas SET sunat_portal_estado='PENDIENTE_PORTAL' "
+        "WHERE sunat_portal_estado IS NULL OR TRIM(sunat_portal_estado)=''"
+    )
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

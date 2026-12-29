@@ -16,7 +16,18 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 import security
 from database import db_session
-from models import CATEGORIAS_GASTO_HIELO, MEDIOS_PAGO_VENTA, PRODUCTOS_HIELO, TIPOS_MOV_HIELO
+from hielo_ops import (
+    calcular_costo_real_bolsa,
+    eliminar_maquina_hielo,
+    guardar_maquina_hielo,
+    listar_maquinas_hielo,
+    simular_inversion_hielo,
+    stock_hielo_por_ubicacion,
+)
+from models import (
+    CATEGORIAS_GASTO_HIELO, MEDIOS_PAGO_VENTA, PRODUCTOS_HIELO,
+    TIPOS_ADQ_EQUIPO, TIPOS_EQUIPO_HIELO, TIPOS_MOV_HIELO, UBICACIONES_HIELO,
+)
 from routers.deps import base_ctx, redir, require_module, templates, to_float
 from services import (
     BusinessError,
@@ -34,10 +45,16 @@ from services import (
     eliminar_gasto_hielo,
     eliminar_mov_stock_hielo,
     eliminar_venta_hielo,
+    pasar_venta_hielo_a_oficial,
     resumen_hielo,
 )
 
 router = APIRouter()
+
+
+def _fase_valida(raw: Optional[str]) -> str:
+    f = (raw or "TODOS").strip().upper()
+    return f if f in ("TODOS", "PREOPERATIVO", "OPERATIVO") else "TODOS"
 
 
 def _periodo_valido(raw: Optional[str]) -> str:
@@ -54,27 +71,177 @@ def _periodo_valido(raw: Optional[str]) -> str:
 
 @router.get("/hielo", response_class=HTMLResponse)
 @router.get("/gestion-paralela", response_class=HTMLResponse)
-def hielo_page(request: Request, periodo: str = ""):
+def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS"):
     per = _periodo_valido(periodo)
+    fase_ok = _fase_valida(fase)
     with db_session() as conn:
         user = require_module(request, conn, "hielo")
-        res = resumen_hielo(conn, per)
-        ctx = base_ctx(request, "hielo", "Gestión Paralela · Hielo y Otros (Sin Finanzas)", conn, user)
+        res = resumen_hielo(conn, per, fase=fase_ok)
+        maquinas = listar_maquinas_hielo(conn)
+        stock_ub = stock_hielo_por_ubicacion(conn)
+        costo_bolsa = calcular_costo_real_bolsa(conn, per, fase=fase_ok)
+        sim_default = simular_inversion_hielo({
+            "inv_maquina": 18000,
+            "inv_camara": 8000,
+            "inv_movilidad": 6000,
+            "con_factura": True,
+            "capacidad_nominal_kg": 300,
+            "eficiencia_pct": 74.2,
+            "precio_prom_15kg": 2.20,
+            "costo_var_15kg": costo_bolsa["bolsa_15kg"]["costo_tecnico"] or 0.70,
+            "gastos_fijos_mes": 1500,
+            "dias_mes": 30,
+            "ocupacion_ventas_pct": 80,
+        })
+        ctx = base_ctx(request, "hielo", "Hielo, Máquinas, Cámara de Frío y Caja", conn, user)
         ctx.update({
             "periodo": per,
+            "fase": fase_ok,
             "periodo_actual": date.today().strftime("%Y-%m"),
             "res": res,
+            "maquinas": maquinas,
+            "stock_ubicaciones": stock_ub,
+            "costo_bolsa": costo_bolsa,
+            "sim_default": sim_default,
             "clientes": clientes_listado(conn),
             "productos_paralelos": res.get("productos_paralelos", []),
             "productos_habilitables": res.get("productos_habilitables", []),
             "PRODUCTOS_HIELO": PRODUCTOS_HIELO,
             "CATEGORIAS_GASTO_HIELO": CATEGORIAS_GASTO_HIELO,
             "TIPOS_MOV_HIELO": TIPOS_MOV_HIELO,
+            "UBICACIONES_HIELO": UBICACIONES_HIELO,
+            "TIPOS_EQUIPO_HIELO": TIPOS_EQUIPO_HIELO,
+            "TIPOS_ADQ_EQUIPO": TIPOS_ADQ_EQUIPO,
             "MEDIOS_PAGO_HIELO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "CREDITO"],
             "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
             "MEDIOS_PAGO_VENTA": MEDIOS_PAGO_VENTA,
         })
         return templates.TemplateResponse(request, "hielo.html", ctx)
+
+
+@router.post("/hielo/maquinas")
+def post_hielo_maquina(
+    request: Request,
+    maquina_id: Optional[str] = Form(None),
+    nombre: str = Form(...),
+    tipo: str = Form("MAQUINA_HIELO"),
+    capacidad_nominal_kg: str = Form("0"),
+    capacidad_real_kg: str = Form("0"),
+    bolsas_15kg_dia: str = Form("0"),
+    potencia_kw: str = Form("0"),
+    horas_dia: str = Form("24"),
+    adquisicion_tipo: str = Form("PREOPERATIVO_SIN_FACTURA"),
+    costo_adquisicion: str = Form("0"),
+    vida_util_meses: str = Form("60"),
+    estado: str = Form("OPERATIVA"),
+    notas: str = Form(""),
+    periodo: str = Form(""),
+):
+    per = _periodo_valido(periodo)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            mid_int = int(maquina_id) if (maquina_id and str(maquina_id).strip().isdigit()) else None
+            saved_id = guardar_maquina_hielo(conn, {
+                "nombre": nombre,
+                "tipo": tipo,
+                "capacidad_nominal_kg": to_float(capacidad_nominal_kg) or 0.0,
+                "capacidad_real_kg": to_float(capacidad_real_kg) or 0.0,
+                "bolsas_15kg_dia": to_float(bolsas_15kg_dia) or 0.0,
+                "potencia_kw": to_float(potencia_kw) or 0.0,
+                "horas_dia": to_float(horas_dia) if horas_dia not in (None, "") else 24.0,
+                "adquisicion_tipo": adquisicion_tipo,
+                "costo_adquisicion": to_float(costo_adquisicion) or 0.0,
+                "vida_util_meses": int(float(vida_util_meses or 60)),
+                "estado": estado,
+                "notas": notas,
+            }, maquina_id=mid_int)
+            security.log_audit(
+                conn, user, "hielo", "EDITAR" if mid_int else "CREAR", "hielo_maquina", saved_id,
+                f"Equipo de frío '{nombre}' ({tipo})",
+            )
+        return redir(f"/hielo?periodo={per}#equipos", msg="Equipo de frío guardado correctamente.")
+    except (BusinessError, ValueError) as exc:
+        return redir(f"/hielo?periodo={per}#equipos", err=str(exc))
+
+
+@router.post("/hielo/maquinas/{maquina_id}/eliminar")
+def post_hielo_maquina_eliminar(request: Request, maquina_id: int, periodo: str = Form("")):
+    per = _periodo_valido(periodo)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            eliminar_maquina_hielo(conn, maquina_id)
+            security.log_audit(
+                conn, user, "hielo", "ELIMINAR", "hielo_maquina", maquina_id,
+                f"Eliminó equipo de frío #{maquina_id}",
+            )
+        return redir(f"/hielo?periodo={per}#equipos", msg="Equipo de frío eliminado.")
+    except BusinessError as exc:
+        return redir(f"/hielo?periodo={per}#equipos", err=str(exc))
+
+
+@router.post("/hielo/costos-config")
+def post_hielo_costos_config(
+    request: Request,
+    hielo_tarifa_kwh: str = Form("0.78"),
+    hielo_costo_agua_bolsa: str = Form("0.05"),
+    hielo_costo_bolsa_15: str = Form("0.18"),
+    hielo_costo_bolsa_30: str = Form("0.28"),
+    hielo_costo_mo_bolsa: str = Form("0.20"),
+    periodo: str = Form(""),
+):
+    per = _periodo_valido(periodo)
+    try:
+        updates = {
+            "hielo_tarifa_kwh": f"{max(0.0, float(to_float(hielo_tarifa_kwh) or 0.0)):.4f}",
+            "hielo_costo_agua_bolsa": f"{max(0.0, float(to_float(hielo_costo_agua_bolsa) or 0.0)):.4f}",
+            "hielo_costo_bolsa_15": f"{max(0.0, float(to_float(hielo_costo_bolsa_15) or 0.0)):.4f}",
+            "hielo_costo_bolsa_30": f"{max(0.0, float(to_float(hielo_costo_bolsa_30) or 0.0)):.4f}",
+            "hielo_costo_mo_bolsa": f"{max(0.0, float(to_float(hielo_costo_mo_bolsa) or 0.0)):.4f}",
+        }
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            for k, v in updates.items():
+                conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES (?, ?)", (k, v))
+            security.log_audit(conn, user, "hielo", "EDITAR", "config", "costos_hielo", f"Parámetros costo bolsa: {updates}")
+        return redir(f"/hielo?periodo={per}#equipos", msg="Parámetros de costo por bolsa actualizados.")
+    except (BusinessError, ValueError) as exc:
+        return redir(f"/hielo?periodo={per}#equipos", err=str(exc))
+
+
+@router.post("/hielo/ventas/{venta_id}/pasar-oficial")
+def post_hielo_pasar_oficial(
+    request: Request,
+    venta_id: int,
+    tipo_doc: str = Form("03"),
+    periodo: str = Form(""),
+):
+    per = _periodo_valido(periodo)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            vid_of = pasar_venta_hielo_a_oficial(conn, venta_id, tipo_doc=tipo_doc)
+            security.log_audit(
+                conn, user, "hielo", "PASAR_OFICIAL", "hielo_venta", venta_id,
+                f"Pasó venta hielo #{venta_id} a comprobante oficial #{vid_of} (tipo {tipo_doc})",
+            )
+        return redir(f"/hielo?periodo={per}", msg=f"Venta pasada a Comprobante Oficial #{vid_of} (pendiente de emitir en Portal SUNAT SOL).")
+    except (BusinessError, ValueError) as exc:
+        return redir(f"/hielo?periodo={per}", err=str(exc))
+
+
+@router.post("/api/hielo/simular-inversion")
+async def api_hielo_simular_inversion(request: Request):
+    with db_session() as conn:
+        require_module(request, conn, "hielo")
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            return JSONResponse({"detail": "Cuerpo JSON inválido."}, status_code=400)
+        return JSONResponse(simular_inversion_hielo(body))
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
 
 
 @router.post("/hielo/productos/habilitar")
@@ -377,6 +544,8 @@ def post_hielo_stock(
     producto: str = Form(...),
     tipo: str = Form(...),
     cantidad: int = Form(...),
+    ubicacion: str = Form("CAMARA_FRIO"),
+    maquina_id: Optional[str] = Form(None),
     fecha_inicio: str = Form(""),
     hora_inicio: str = Form(""),
     fecha_fin: str = Form(""),
@@ -388,12 +557,15 @@ def post_hielo_stock(
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
+            maq_val = int(maquina_id) if (maquina_id and str(maquina_id).strip().isdigit()) else None
             mid = crear_mov_stock_hielo(
                 conn,
                 fecha=fecha,
                 producto=producto,
                 tipo=tipo,
                 cantidad=cantidad,
+                ubicacion=ubicacion,
+                maquina_id=maq_val,
                 fecha_inicio=fecha_inicio,
                 hora_inicio=hora_inicio,
                 fecha_fin=fecha_fin,
@@ -437,6 +609,8 @@ def post_hielo_stock_editar(
     producto: str = Form(...),
     tipo: str = Form(...),
     cantidad: int = Form(...),
+    ubicacion: str = Form("CAMARA_FRIO"),
+    maquina_id: Optional[str] = Form(None),
     fecha_inicio: str = Form(""),
     hora_inicio: str = Form(""),
     fecha_fin: str = Form(""),
@@ -448,6 +622,7 @@ def post_hielo_stock_editar(
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
+            maq_val = int(maquina_id) if (maquina_id and str(maquina_id).strip().isdigit()) else None
             actualizar_mov_stock_hielo(
                 conn,
                 mov_id=mov_id,
@@ -455,6 +630,8 @@ def post_hielo_stock_editar(
                 producto=producto,
                 tipo=tipo,
                 cantidad=cantidad,
+                ubicacion=ubicacion,
+                maquina_id=maq_val,
                 fecha_inicio=fecha_inicio,
                 hora_inicio=hora_inicio,
                 fecha_fin=fecha_fin,

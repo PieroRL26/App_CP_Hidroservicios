@@ -1,6 +1,79 @@
 {% extends "base.html" %}
 {% block content %}
 
+<!-- Banner Estado Operativo & Líneas Activas (v4.0 Fase 1) -->
+<div class="rounded-2xl border {{ 'border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50' if modo_operacion == 'OPERATIVO' else 'border-amber-200 bg-gradient-to-r from-amber-50 via-white to-cyan-50' }} px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+  <div class="space-y-0.5 text-xs">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="font-extrabold text-sm text-slate-900">
+        {{ '🟢 Periodo Operativo (RUC Activo)' if modo_operacion == 'OPERATIVO' else '🟡 Periodo Preoperativo (Inicio oficial en Enero)' }}
+      </span>
+      {% if lineas_activas.hielo %}<span class="pill pill-sky">🧊 Hielo</span>{% endif %}
+      {% if lineas_activas.agua_reventa %}<span class="pill pill-sky">💧 Agua Maquila/Reventa</span>{% endif %}
+      {% if lineas_activas.planta_agua %}<span class="pill pill-amber">🏭 Planta OI 300 LPH</span>{% endif %}
+      {% if lineas_activas.quimicos %}<span class="pill pill-purple">🧪 Químicos</span>{% endif %}
+      {% if lineas_activas.servicios %}<span class="pill pill-green">🛠️ Servicios</span>{% endif %}
+    </div>
+    <p class="text-[11px] text-slate-600">
+      {% if modo_operacion == 'OPERATIVO' %}
+      Operando oficialmente desde <strong>{{ cfg.fecha_inicio_operativo or hoy }}</strong>. Emisión manual en Portal SUNAT SOL con seguimiento de correlativo.
+      {% else %}
+      Tus ventas y gastos de hielo se guardan como <strong>Preoperativo</strong> (fuera de contabilidad oficial) con todos sus KPIs intactos hasta que actives el modo Operativo.
+      {% endif %}
+    </p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="/hielo" class="btn btn-primary btn-xs text-white">🧊 Operación Hielo →</a>
+    <a href="/hielo#simulador" class="btn btn-outline btn-xs border-cyan-400 text-cyan-800">📈 Simulador 300/600 kg</a>
+    <a href="/configuracion#lineas" class="btn btn-ghost btn-xs border border-slate-200 bg-white">⚙️ Líneas / Modo</a>
+  </div>
+</div>
+
+<!-- 1. PRINCIPAL: OPERACIÓN HIELO, MÁQUINAS Y CÁMARA DE FRÍO -->
+{% set hk15_d = res_hielo.hoy_kpi.ICE15KG %}
+{% set hk30_d = res_hielo.hoy_kpi.ICE3KG %}
+{% set st_cam = stock_ubicaciones.get('CAMARA_FRIO', {'ICE15KG': 0, 'ICE3KG': 0, 'total_bolsas': 0, 'kg_total': 0}) %}
+<section class="space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="text-xs font-bold text-cyan-800 uppercase tracking-wider">1. Negocio Principal · Hielo y Cámara de Frío ({{ mes_ref_hielo }})</h2>
+    <a href="/hielo" class="text-[11px] font-semibold text-sky-700 hover:underline">Abrir módulo completo →</a>
+  </div>
+  <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+    <div class="bg-white border border-cyan-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Bolsas 1.5 kg Hoy</div>
+      <div class="text-xl font-extrabold text-cyan-800 tabular-nums mt-1">{{ hk15_d.bolsas_hoy }} bol.</div>
+      <div class="text-[11px] text-slate-500 mt-0.5">Prom: {{ '%.1f'|format(hk15_d.promedio_bolsas_venta_hoy) }} /venta · S/ {{ '%.2f'|format(hk15_d.monto_hoy) }}</div>
+    </div>
+    <div class="bg-white border border-indigo-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Bolsas 3 kg Hoy</div>
+      <div class="text-xl font-extrabold text-indigo-700 tabular-nums mt-1">{{ hk30_d.bolsas_hoy }} bol.</div>
+      <div class="text-[11px] text-slate-500 mt-0.5">Prom: {{ '%.1f'|format(hk30_d.promedio_bolsas_venta_hoy) }} /venta · S/ {{ '%.2f'|format(hk30_d.monto_hoy) }}</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Flujo Neto Hielo (Mes)</div>
+      <div class="text-xl font-extrabold {{ 'text-emerald-600' if res_hielo.flujo_neto >= 0 else 'text-rose-600' }} tabular-nums mt-1">S/ {{ '{:,.2f}'.format(res_hielo.flujo_neto) }}</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">Cob: S/ {{ '{:,.0f}'.format(res_hielo.cobrado_total) }} · Gas: S/ {{ '{:,.0f}'.format(res_hielo.gastos_total) }}</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Stock Cámara de Frío</div>
+      <div class="text-xl font-extrabold text-slate-900 tabular-nums mt-1">{{ st_cam.total_bolsas }} bol.</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">1.5kg: {{ st_cam.ICE15KG }} · 3kg: {{ st_cam.ICE3KG }} (~{{ st_cam.kg_total }} kg)</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Capacidad Real Equipos</div>
+      <div class="text-xl font-extrabold text-sky-700 tabular-nums mt-1">{{ costo_hielo.capacidad.real_kg_dia|int }} kg/d</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">~{{ costo_hielo.capacidad.bolsas_15kg_dia|int }} bol/d · Uso: {{ costo_hielo.capacidad.uso_capacidad_pct }}%</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Costo Est. Bolsa (1.5 / 3 kg)</div>
+      <div class="text-base font-extrabold text-slate-900 tabular-nums mt-1">
+        S/ {{ '%.2f'|format(costo_hielo.bolsa_15kg.costo_tecnico) }} / S/ {{ '%.2f'|format(costo_hielo.bolsa_3kg.costo_tecnico) }}
+      </div>
+      <div class="text-[11px] text-emerald-700 mt-0.5">Mg min: {{ costo_hielo.bolsa_15kg.margen_minorista.pct }}% · may: {{ costo_hielo.bolsa_15kg.margen_mayorista.pct }}%</div>
+    </div>
+  </div>
+</section>
+
 <!-- Barra de filtros Clean UI -->
 <form method="get" action="/" class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-end justify-between gap-3">
   <div class="flex flex-wrap items-end gap-3">
@@ -57,83 +130,9 @@
   </div>
 </div>
 
-<!-- 1. KPIs DE PRODUCCIÓN -->
+<!-- 2. VENTAS OFICIALES, FINANZAS Y EQUILIBRIO (RUC / PORTAL SUNAT) -->
 <section class="space-y-2.5">
-  <h2 class="text-xs font-bold text-sky-700 uppercase tracking-wider">1. KPIs de Producción & Balance Hídrico (Planta {{ cfg.capacidad_lph }} LPH)</h2>
-  <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Litros Envasados</div>
-      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ "{:,.0f}".format(kpis.produccion.litros_envasados) }} L</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.produccion.lotes }} lotes · {{ kpis.produccion.horas }} h</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Uso Capacidad (300 LPH)</div>
-      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.produccion.utilizacion }}%</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Inst: {{ "{:,.0f}".format(kpis.produccion.capacidad_instalada) }} L · {{ kpis.produccion.rendimiento_lph }} LPH</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Eficiencia Conversión</div>
-      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.produccion.eficiencia_conversion }}%</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Recup. OI: {{ kpis.produccion.recuperacion_oi }}%</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Ratio Tratada / Rechazo</div>
-      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ kpis.produccion.ratio_tratada_rechazo }}x</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Rechazo OI: {{ "{:,.0f}".format(kpis.produccion.rechazo) }} L</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Merma de Envases</div>
-      <div class="text-xl font-bold {{ 'text-amber-600' if kpis.produccion.merma_pct > 2 else 'text-emerald-600' }} tabular-nums mt-1">{{ kpis.produccion.merma_pct }}%</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.produccion.envases_merma }} und mermadas</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Costo Unit. (20L Rec / 10L)</div>
-      <div class="text-base font-bold text-slate-900 tabular-nums mt-1">
-        S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.BID20R.total) }} / S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.AGUA10.total) }}
-      </div>
-      <div class="text-[11px] text-slate-400 mt-0.5">20L Comp: S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.BID20C.total) }}</div>
-    </div>
-  </div>
-</section>
-
-<!-- 2. KPIs DE CALIDAD -->
-<section class="space-y-2.5">
-  <h2 class="text-xs font-bold text-emerald-700 uppercase tracking-wider">2. KPIs de Calidad Fisicoquímica & Inocuidad</h2>
-  <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">% Aprobados a la Primera</div>
-      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.calidad.pct_primera }}%</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.calidad.aprobados_primera }} de {{ kpis.calidad.evaluados }} evaluados</div>
-    </div>
-    <div class="bg-white border {{ 'border-red-300 bg-red-50/40' if kpis.calidad.cuarentena_total > 0 else 'border-slate-200' }} rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Lotes en Cuarentena / Bloqueados</div>
-      <div class="text-xl font-bold {{ 'text-red-600' if kpis.calidad.cuarentena_total > 0 else 'text-emerald-600' }} tabular-nums mt-1">{{ kpis.calidad.cuarentena_total }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Bloqueo sanitario activo</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Lotes Liberados (Rango)</div>
-      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.calidad.estados.get('LIBERADO', 0) }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">En análisis: {{ kpis.calidad.estados.get('EN_ANALISIS', 0) }}</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Ensayos Microbiológicos</div>
-      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ kpis.calidad.micro_ok }} / {{ kpis.calidad.micro_n }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Conformes DS 031-2010-SA</div>
-    </div>
-  </div>
-  {% if kpis.calidad.alertas %}
-  <div class="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800 space-y-1">
-    <div class="font-bold text-red-900">🚨 Alertas de Desviación Fisicoquímica en el periodo:</div>
-    {% for a in kpis.calidad.alertas %}
-    <div>• <strong>{{ a.codigo }}</strong> ({{ a.fecha }} · {{ a.punto }}): {{ a.desviaciones }}</div>
-    {% endfor %}
-  </div>
-  {% endif %}
-</section>
-
-<!-- 3. KPIs DE VENTAS Y RENTABILIDAD -->
-<section class="space-y-2.5">
-  <h2 class="text-xs font-bold text-amber-700 uppercase tracking-wider">3. KPIs de Ventas, Rentabilidad y Flujo de Caja</h2>
+  <h2 class="text-xs font-bold text-amber-700 uppercase tracking-wider">2. Ventas Oficiales, Finanzas y Flujo de Caja (RUC)</h2>
   <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
     <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
       <div class="text-[11px] text-slate-500">Ventas Totales (inc. IGV)</div>
@@ -189,9 +188,88 @@
   </div>
 </section>
 
-<!-- 4. KPIs DE MANTENIMIENTO -->
+<!-- 3. PLANTA EMBOTELLADORA OI 300 LPH (COLAPSABLE SI ESTÁ EN PAUSA) -->
+<details {{ 'open' if lineas_activas.planta_agua else '' }} class="bg-slate-50/70 border border-slate-200 rounded-2xl p-4 space-y-4">
+  <summary class="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
+    <span>🏭 3. Histórico / Planta Embotelladora OI {{ cfg.capacidad_lph }} LPH {% if not lineas_activas.planta_agua %}<span class="pill pill-amber ml-1">En pausa — clic para expandir</span>{% endif %}</span>
+    <span class="text-[11px] font-normal text-slate-500">Producción, Calidad, Mantenimiento y Gráficos</span>
+  </summary>
+
+<div class="space-y-4 pt-2">
 <section class="space-y-2.5">
-  <h2 class="text-xs font-bold text-purple-700 uppercase tracking-wider">4. KPIs de Equipos y Mantenimiento ({{ cfg.capacidad_lph }} LPH)</h2>
+  <h2 class="text-xs font-bold text-sky-700 uppercase tracking-wider">KPIs de Producción & Balance Hídrico (Planta {{ cfg.capacidad_lph }} LPH)</h2>
+  <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Litros Envasados</div>
+      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ "{:,.0f}".format(kpis.produccion.litros_envasados) }} L</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.produccion.lotes }} lotes · {{ kpis.produccion.horas }} h</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Uso Capacidad (300 LPH)</div>
+      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.produccion.utilizacion }}%</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">Inst: {{ "{:,.0f}".format(kpis.produccion.capacidad_instalada) }} L · {{ kpis.produccion.rendimiento_lph }} LPH</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Eficiencia Conversión</div>
+      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.produccion.eficiencia_conversion }}%</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">Recup. OI: {{ kpis.produccion.recuperacion_oi }}%</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Ratio Tratada / Rechazo</div>
+      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ kpis.produccion.ratio_tratada_rechazo }}x</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">Rechazo OI: {{ "{:,.0f}".format(kpis.produccion.rechazo) }} L</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Merma de Envases</div>
+      <div class="text-xl font-bold {{ 'text-amber-600' if kpis.produccion.merma_pct > 2 else 'text-emerald-600' }} tabular-nums mt-1">{{ kpis.produccion.merma_pct }}%</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.produccion.envases_merma }} und mermadas</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Costo Unit. (20L Rec / 10L)</div>
+      <div class="text-base font-bold text-slate-900 tabular-nums mt-1">
+        S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.BID20R.total) }} / S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.AGUA10.total) }}
+      </div>
+      <div class="text-[11px] text-slate-400 mt-0.5">20L Comp: S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.BID20C.total) }}</div>
+    </div>
+  </div>
+</section>
+
+<section class="space-y-2.5">
+  <h2 class="text-xs font-bold text-emerald-700 uppercase tracking-wider">KPIs de Calidad Fisicoquímica & Inocuidad</h2>
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">% Aprobados a la Primera</div>
+      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.calidad.pct_primera }}%</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.calidad.aprobados_primera }} de {{ kpis.calidad.evaluados }} evaluados</div>
+    </div>
+    <div class="bg-white border {{ 'border-red-300 bg-red-50/40' if kpis.calidad.cuarentena_total > 0 else 'border-slate-200' }} rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Lotes en Cuarentena / Bloqueados</div>
+      <div class="text-xl font-bold {{ 'text-red-600' if kpis.calidad.cuarentena_total > 0 else 'text-emerald-600' }} tabular-nums mt-1">{{ kpis.calidad.cuarentena_total }}</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">Bloqueo sanitario activo</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Lotes Liberados (Rango)</div>
+      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.calidad.estados.get('LIBERADO', 0) }}</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">En análisis: {{ kpis.calidad.estados.get('EN_ANALISIS', 0) }}</div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+      <div class="text-[11px] text-slate-500">Ensayos Microbiológicos</div>
+      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ kpis.calidad.micro_ok }} / {{ kpis.calidad.micro_n }}</div>
+      <div class="text-[11px] text-slate-400 mt-0.5">Conformes DS 031-2010-SA</div>
+    </div>
+  </div>
+  {% if kpis.calidad.alertas %}
+  <div class="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800 space-y-1">
+    <div class="font-bold text-red-900">🚨 Alertas de Desviación Fisicoquímica en el periodo:</div>
+    {% for a in kpis.calidad.alertas %}
+    <div>• <strong>{{ a.codigo }}</strong> ({{ a.fecha }} · {{ a.punto }}): {{ a.desviaciones }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+<section class="space-y-2.5">
+  <h2 class="text-xs font-bold text-purple-700 uppercase tracking-wider">KPIs de Equipos y Mantenimiento ({{ cfg.capacidad_lph }} LPH)</h2>
   <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
     <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
       <div class="text-[11px] text-slate-500">Disponibilidad de Planta</div>
@@ -240,6 +318,8 @@
     <canvas id="chartPhCloro" height="140"></canvas>
   </div>
 </section>
+</div>
+</details>
 {% endblock %}
 
 {% block scripts %}

@@ -411,6 +411,11 @@ def post_guardar_producto(
     en_modulo_paralelo_present: Optional[str] = Form(None),
     control_stock_web: Optional[str] = Form(None),
     control_stock_web_present: Optional[str] = Form(None),
+    origen_producto: str = Form(""),
+    registro_sanitario: str = Form(""),
+    subcategoria: str = Form(""),
+    es_fiscalizado: Optional[str] = Form(None),
+    es_fiscalizado_present: Optional[str] = Form(None),
     orden: int = Form(50),
 ):
     try:
@@ -424,7 +429,12 @@ def post_guardar_producto(
                 "stock_minimo": stock_minimo,
                 "producible": bool(producible), "cuenta_bidones": bool(cuenta_bidones),
                 "requiere_lote": bool(requiere_lote), "orden": orden,
+                "origen_producto": origen_producto,
+                "registro_sanitario": registro_sanitario,
+                "subcategoria": subcategoria,
             }
+            if es_fiscalizado_present == "1":
+                payload["es_fiscalizado"] = bool(es_fiscalizado)
             if stock_actual not in (None, ""):
                 payload["stock_actual"] = float(stock_actual)
             if disponible_web_present == "1":

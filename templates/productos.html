@@ -138,6 +138,9 @@
             <span class="cat-chip cat-{{ p.categoria }}">{{ p.categoria_icono }} {{ p.categoria_nombre }}</span>
             <span class="text-[10px] text-slate-400">{{ p.unidad }}{% if p.litros > 0 %} · {{ p.litros }} L{% endif %}</span>
             {% if p.requiere_lote %}<span class="pill pill-sky">Lote QC</span>{% endif %}
+            {% if p.origen_producto in ('MAQUILA', 'REVENTA', 'SERVICIO') %}<span class="pill pill-amber">{{ p.origen_producto|title }}</span>{% endif %}
+            {% if p.registro_sanitario %}<span class="pill pill-green" title="Registro Sanitario: {{ p.registro_sanitario }}">RS</span>{% endif %}
+            {% if p.es_fiscalizado %}<span class="pill pill-red" title="Bien fiscalizado SUNAT">⚠️ Fiscalizado</span>{% endif %}
           </div>
           {% if p.slug_web %}<div class="text-[10px] font-mono text-slate-400 mt-0.5 truncate max-w-[260px]" title="/productos/{{ p.slug_web }}">/productos/{{ p.slug_web }}</div>{% endif %}
         </td>
@@ -483,10 +486,35 @@
         <div><label class="text-[11px] text-slate-500">Orden</label><input type="number" name="orden" id="pr-ord" value="50" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
       </div>
 
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Origen / Modalidad</label>
+          <select name="origen_producto" id="pr-orig" class="select select-bordered select-sm w-full bg-white">
+            {% for o_cod, o_nom in ORIGENES_PRODUCTO %}
+            <option value="{{ o_cod }}">{{ o_nom }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Familia Químicos (Fase 2)</label>
+          <select name="subcategoria" id="pr-subcat" class="select select-bordered select-sm w-full bg-white">
+            <option value="">— No aplica —</option>
+            {% for sc_cod, sc_nom in SUBCATEGORIAS_QUIMICOS %}
+            <option value="{{ sc_cod }}">{{ sc_nom }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Registro Sanitario propio</label>
+          <input type="text" name="registro_sanitario" id="pr-rs" maxlength="100" placeholder="Ej. P1234526N-NAAQUA" class="input input-bordered input-sm w-full bg-white" />
+        </div>
+      </div>
+
       <input type="hidden" name="disponible_web_present" value="1" />
       <input type="hidden" name="publicar_web_present" value="1" />
       <input type="hidden" name="en_modulo_paralelo_present" value="1" />
       <input type="hidden" name="control_stock_web_present" value="1" />
+      <input type="hidden" name="es_fiscalizado_present" value="1" />
       <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700">
         <label class="flex items-center gap-2 cursor-pointer font-semibold text-sky-900">
           <input type="checkbox" name="publicar_web" id="pr-pw" value="1" class="checkbox checkbox-xs checkbox-primary" />
@@ -503,6 +531,10 @@
         <label class="flex items-center gap-2 cursor-pointer font-semibold text-cyan-900">
           <input type="checkbox" name="en_modulo_paralelo" id="pr-par" value="1" class="checkbox checkbox-xs checkbox-info" />
           Caja Paralela (Hielo/Otros sin Finanzas)
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer font-semibold text-rose-800">
+          <input type="checkbox" name="es_fiscalizado" id="pr-fisc" value="1" class="checkbox checkbox-xs checkbox-error" />
+          ⚠️ Bien Fiscalizado SUNAT (químicos)
         </label>
         <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="producible" id="pr-prod" class="checkbox checkbox-xs" /> Producible en Planta</label>
         <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="requiere_lote" id="pr-lote" class="checkbox checkbox-xs" /> Exige Lote QC</label>
@@ -818,6 +850,10 @@ function editarProducto(p) {
   document.getElementById('pr-pw').checked = Boolean(p.publicar_web);
   document.getElementById('pr-par').checked = Boolean(p.en_modulo_paralelo);
   document.getElementById('pr-csw').checked = Boolean(p.control_stock_web);
+  document.getElementById('pr-orig').value = p.origen_producto || 'PRODUCIDO';
+  document.getElementById('pr-subcat').value = p.subcategoria || '';
+  document.getElementById('pr-rs').value = p.registro_sanitario || '';
+  document.getElementById('pr-fisc').checked = Boolean(p.es_fiscalizado);
   openModal('modal-producto');
 }
 function resetProdForm() {
@@ -836,6 +872,10 @@ function resetProdForm() {
   document.getElementById('pr-pw').checked = false;
   document.getElementById('pr-par').checked = false;
   document.getElementById('pr-csw').checked = true;
+  document.getElementById('pr-orig').value = 'REVENTA';
+  document.getElementById('pr-subcat').value = '';
+  document.getElementById('pr-rs').value = '';
+  document.getElementById('pr-fisc').checked = false;
 }
 
 function abrirStockProducto(p) {

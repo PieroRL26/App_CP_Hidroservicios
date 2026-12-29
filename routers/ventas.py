@@ -11,6 +11,7 @@ from models import MEDIOS_PAGO_VENTA, VentaIn
 from routers.deps import base_ctx, redir, require_module, safe_next_url, templates
 from services import (
     BusinessError,
+    actualizar_estado_portal_sunat,
     actualizar_venta,
     anular_venta,
     clientes_listado,
@@ -123,6 +124,28 @@ def post_anular_venta(request: Request, venta_id: int):
         return redir("/ventas", msg="Comprobante anulado y stock restaurado.")
     except BusinessError as e:
         return redir("/ventas", err=str(e))
+
+
+@router.post("/ventas/{venta_id}/sunat-portal")
+def post_sunat_portal(
+    request: Request,
+    venta_id: int,
+    estado: str = Form("EMITIDO_PORTAL"),
+    nro_portal: str = Form(""),
+    next_url: str = Form("/ventas"),
+):
+    dest = safe_next_url(next_url, "/ventas")
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "ventas")
+            actualizar_estado_portal_sunat(conn, venta_id, estado, nro_portal)
+            security.log_audit(
+                conn, user, "ventas", "PORTAL_SUNAT", "venta", venta_id,
+                f"Estado Portal SUNAT -> {estado} ({nro_portal or '-'})",
+            )
+        return redir(dest, msg=f"Estado Portal SUNAT actualizado a {estado}.")
+    except BusinessError as e:
+        return redir(dest, err=str(e))
 
 
 @router.post("/ventas/{venta_id}/cobro")

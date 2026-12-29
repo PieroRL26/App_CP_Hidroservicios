@@ -29,9 +29,11 @@ from typing import Any, Dict, List, Optional, Tuple
 import prediction_engine
 from database import PRODUCTOS_IMG_DIR, cfg_float, get_config, rows
 from models import (
-    BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, ENCARGADOS_CALIDAD, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
+    BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, ENCARGADOS_CALIDAD,
+    ESTADOS_PORTAL_SUNAT, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
     LIMITE_BOLETAS_RUS_UIT, LIMITES_MICRO, LIMITES_VMA, MEDIOS_BANCARIZADOS, MEDIOS_PAGO_VENTA,
-    PARAMETROS_QC, PRODUCTOS, PRODUCTOS_HIELO, CATEGORIAS_PRODUCTO, CATEGORIAS_PRODUCTO_MAP, SKU_DEFAULT_MAP,
+    ORIGENES_PRODUCTO, PARAMETROS_QC, PRODUCTOS, PRODUCTOS_HIELO, CATEGORIAS_PRODUCTO,
+    CATEGORIAS_PRODUCTO_MAP, SKU_DEFAULT_MAP, UBICACIONES_HIELO,
     UNIDADES_PRODUCTO, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
     TIPOS_DOC_COMPRA, TIPOS_MOV_HIELO, UMBRAL_BANCARIZACION_PEN, UMBRAL_BANCARIZACION_USD, UMBRAL_BOLETA_DNI,
     UMBRAL_RETENCION_4TA, VENTA_DIRECTA_ITEM, ZONAS, LoteIn, VentaIn, VentaItemIn,
@@ -302,6 +304,10 @@ def productos_map(conn, solo_activos: bool = False) -> Dict[str, Dict]:
             "stock_actual": float(r["stock_actual"] or 0) if "stock_actual" in keys and r["stock_actual"] is not None else 0.0,
             "stock_minimo": float(r["stock_minimo"] or 0) if "stock_minimo" in keys and r["stock_minimo"] is not None else 0.0,
             "control_stock_web": bool(r["control_stock_web"]) if "control_stock_web" in keys and r["control_stock_web"] is not None else False,
+            "origen_producto": ((r["origen_producto"] if "origen_producto" in keys else "") or "PRODUCIDO").strip().upper() or "PRODUCIDO",
+            "registro_sanitario": ((r["registro_sanitario"] if "registro_sanitario" in keys else "") or "").strip(),
+            "subcategoria": ((r["subcategoria"] if "subcategoria" in keys else "") or "").strip().upper(),
+            "es_fiscalizado": bool(r["es_fiscalizado"]) if "es_fiscalizado" in keys and r["es_fiscalizado"] is not None else False,
             "orden": int(r["orden"] or 99),
         }
     return res or dict(PRODUCTOS)
@@ -351,7 +357,8 @@ def guardar_producto(conn, d: Dict[str, Any]) -> str:
         slug_val = f"{slug_base[:60 - len(suf)]}{suf}"
         s_idx += 1
     existe = conn.execute(
-        "SELECT codigo, disponible_web, publicar_web, en_modulo_paralelo, stock_actual, control_stock_web, slug_web, descripcion_web "
+        "SELECT codigo, disponible_web, publicar_web, en_modulo_paralelo, stock_actual, control_stock_web, "
+        "slug_web, descripcion_web, origen_producto, registro_sanitario, subcategoria, es_fiscalizado "
         "FROM productos WHERE codigo=?",
         (cod,),
     ).fetchone()
@@ -360,6 +367,11 @@ def guardar_producto(conn, d: Dict[str, Any]) -> str:
     en_par = d.get("en_modulo_paralelo")
     ctrl_sw = d.get("control_stock_web")
     stock_in = d.get("stock_actual")
+    origen_set = {c for c, _ in ORIGENES_PRODUCTO}
+    origen_in = (d.get("origen_producto") or "").strip().upper()
+    reg_san_in = d.get("registro_sanitario")
+    subcat_in = d.get("subcategoria")
+    fisc_in = d.get("es_fiscalizado")
 
     if existe:
         disp_val = int(bool(disp_web)) if disp_web is not None else int(existe["disponible_web"] if existe["disponible_web"] is not None else 1)
@@ -367,6 +379,12 @@ def guardar_producto(conn, d: Dict[str, Any]) -> str:
         par_val = int(bool(en_par)) if en_par is not None else int(existe["en_modulo_paralelo"] or 0)
         ctrl_val = int(bool(ctrl_sw)) if ctrl_sw is not None else int(existe["control_stock_web"] or 0)
         stock_val = max(0.0, float(stock_in)) if stock_in not in (None, "") else float(existe["stock_actual"] or 0)
+        origen_val = origen_in if origen_in in origen_set else ((existe["origen_producto"] or "PRODUCIDO").strip().upper() or "PRODUCIDO")
+        if origen_in in ("MAQUILA", "REVENTA", "SERVICIO") and not d.get("requiere_lote"):
+            requiere_lote = 0
+        reg_san_val = (reg_san_in or "").strip()[:100] if reg_san_in is not None else (existe["registro_sanitario"] or "")
+        subcat_val = (subcat_in or "").strip().upper()[:40] if subcat_in is not None else (existe["subcategoria"] or "")
+        fisc_val = int(bool(fisc_in)) if fisc_in is not None else int(existe["es_fiscalizado"] or 0)
         if ctrl_val == 1 and not par_val and not requiere_lote:
             disp_val = 1 if stock_val > 0 else 0
         if "descripcion_web" not in d:
@@ -376,9 +394,11 @@ def guardar_producto(conn, d: Dict[str, Any]) -> str:
         conn.execute(
             "UPDATE productos SET sku=?, nombre=?, categoria=?, unidad=?, descripcion_corta=?, descripcion_web=?, slug_web=?, litros=?, "
             "producible=?, cuenta_bidones=?, requiere_lote=?, activo=1, disponible_web=?, publicar_web=?, "
-            "en_modulo_paralelo=?, stock_actual=?, stock_minimo=?, control_stock_web=?, orden=? WHERE codigo=?",
+            "en_modulo_paralelo=?, stock_actual=?, stock_minimo=?, control_stock_web=?, "
+            "origen_producto=?, registro_sanitario=?, subcategoria=?, es_fiscalizado=?, orden=? WHERE codigo=?",
             (sku, nombre, cat, unidad, desc_corta, desc_web, slug_val, litros, producible, cuenta_bidones, requiere_lote,
-             disp_val, pub_val, par_val, stock_val, stock_min, ctrl_val, orden, cod),
+             disp_val, pub_val, par_val, stock_val, stock_min, ctrl_val,
+             origen_val, reg_san_val, subcat_val, fisc_val, orden, cod),
         )
         if pub_val == 1 or int(existe["publicar_web"] or 0) != pub_val:
             marcar_sync_web_pendiente(conn, f"Producto {cod} ({sku}) actualizado")
@@ -389,14 +409,22 @@ def guardar_producto(conn, d: Dict[str, Any]) -> str:
         ctrl_val = int(bool(ctrl_sw)) if ctrl_sw is not None else 0
         stock_val = max(0.0, float(stock_in)) if stock_in not in (None, "") else 0.0
         disp_val = 1 if disp_web is None else int(bool(disp_web))
+        origen_val = origen_in if origen_in in origen_set else "PRODUCIDO"
+        if origen_val in ("MAQUILA", "REVENTA", "SERVICIO") and not d.get("requiere_lote"):
+            requiere_lote = 0
+        reg_san_val = (reg_san_in or "").strip()[:100]
+        subcat_val = (subcat_in or "").strip().upper()[:40]
+        fisc_val = int(bool(fisc_in)) if fisc_in is not None else 0
         if ctrl_val == 1 and not par_val and not requiere_lote:
             disp_val = 1 if stock_val > 0 else 0
         conn.execute(
             "INSERT INTO productos(codigo, sku, nombre, categoria, unidad, descripcion_corta, descripcion_web, slug_web, litros, producible, "
             "cuenta_bidones, requiere_lote, activo, disponible_web, publicar_web, en_modulo_paralelo, "
-            "stock_actual, stock_minimo, control_stock_web, orden) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)",
+            "stock_actual, stock_minimo, control_stock_web, origen_producto, registro_sanitario, subcategoria, es_fiscalizado, orden) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?)",
             (cod, sku, nombre, cat, unidad, desc_corta, desc_web, slug_val, litros, producible, cuenta_bidones, requiere_lote,
-             disp_val, pub_val, par_val, stock_val, stock_min, ctrl_val, orden),
+             disp_val, pub_val, par_val, stock_val, stock_min, ctrl_val,
+             origen_val, reg_san_val, subcat_val, fisc_val, orden),
         )
         if pub_val == 1:
             marcar_sync_web_pendiente(conn, f"Nuevo producto {cod} ({sku}) publicado para web")
@@ -2118,9 +2146,11 @@ def crear_venta(conn, v: VentaIn) -> int:
     # Validación de lotes (bloqueo sanitario) y stock
     uso_linea: Dict[int, int] = defaultdict(int)
     for ln in cot["lineas"]:
-        if prods[ln["producto"]]["requiere_lote"]:
+        pinfo = prods[ln["producto"]]
+        exige_lote = bool(pinfo["requiere_lote"]) and pinfo.get("origen_producto", "PRODUCIDO") == "PRODUCIDO"
+        if exige_lote:
             if not ln["lote_linea_id"]:
-                raise BusinessError(f"Seleccione el Código de Lote para {prods[ln['producto']]['nombre']}.")
+                raise BusinessError(f"Seleccione el Código de Lote para {pinfo['nombre']}.")
             row = conn.execute("SELECT ll.*, l.codigo, l.estado, l.fecha_vencimiento, l.motivo_bloqueo "
                                "FROM lote_lineas ll JOIN lotes l ON l.id=ll.lote_id WHERE ll.id=?",
                                (ln["lote_linea_id"],)).fetchone()
@@ -2164,11 +2194,22 @@ def crear_venta(conn, v: VentaIn) -> int:
             "subtotal,costo_unit,bonificacion_unidades,bonificacion_producto) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (venta_id, ln["producto"], ln["lote_linea_id"], ln["cantidad"], ln["precio_lista"],
              ln["precio_unit"], ln["subtotal"], ln["costo_unit"], ln["bono_unidades"], ln["bono_producto"]))
-        if ln["lote_linea_id"] and prods[ln["producto"]]["requiere_lote"]:
+        if ln["lote_linea_id"] and prods[ln["producto"]]["requiere_lote"] and prods[ln["producto"]].get("origen_producto", "PRODUCIDO") == "PRODUCIDO":
             conn.execute("UPDATE lote_lineas SET vendido = vendido + ? WHERE id=?", (ln["cantidad"], ln["lote_linea_id"]))
         elif ln["producto"] in VENTA_DIRECTA_ITEM:
             inv_salida(conn, VENTA_DIRECTA_ITEM[ln["producto"]], v.fecha, ln["cantidad"], "VENTA",
                        f"{serie}-{numero:08d}", venta_id=venta_id)
+        elif prods[ln["producto"]].get("origen_producto") in ("MAQUILA", "REVENTA") and not prods[ln["producto"]]["requiere_lote"]:
+            row_stk = conn.execute("SELECT stock_actual FROM productos WHERE codigo=?", (ln["producto"],)).fetchone()
+            stk_act = float(row_stk["stock_actual"] or 0.0) if row_stk else 0.0
+            if stk_act > 0:
+                nuevo_stk = round(max(0.0, stk_act - float(ln["cantidad"])), 2)
+                conn.execute("UPDATE productos SET stock_actual=? WHERE codigo=?", (nuevo_stk, ln["producto"]))
+                conn.execute(
+                    "INSERT INTO producto_stock_mov(fecha, producto_codigo, tipo, cantidad, saldo_resultante, referencia, notas) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (v.fecha[:10], ln["producto"], "SALIDA", float(ln["cantidad"]), nuevo_stk, f"{serie}-{numero:08d}", "Venta oficial (Maquila/Reventa)"),
+                )
     if pagado > 0:
         conn.execute("INSERT INTO cobros(venta_id,fecha,monto,medio,nro_operacion) VALUES (?,?,?,?,?)",
                      (venta_id, v.fecha, pagado, v.medio_pago if v.medio_pago != "CREDITO" else "EFECTIVO",
@@ -3594,6 +3635,8 @@ def exportar_catalogo_web(conn) -> Dict[str, Any]:
             "disponible": disp_final,
             "control_stock_web": bool(p.get("control_stock_web")),
             "stock_erp": s_erp,
+            "origen_producto": p.get("origen_producto") or "PRODUCIDO",
+            "registro_sanitario": p.get("registro_sanitario") or "",
             "imagen_hash": img_hash if img_web else "",
             "imagen_url_sync": f"/api/public/productos/{cod}/imagen" if img_web else "",
             "min_cantidad": tramos[0]["min_cantidad"] if tramos else 1,
@@ -4800,17 +4843,21 @@ def crear_venta_hielo(
                 comentario="Auto-guardado desde Ventas Hielo",
             )
 
+    cfg_op = get_config(conn)
+    fase_op = (cfg_op.get("modo_operacion") or "PREOPERATIVO").strip().upper()
+    if fase_op not in ("PREOPERATIVO", "OPERATIVO"):
+        fase_op = "PREOPERATIVO"
     vid = int(conn.execute(
         "INSERT INTO hielo_ventas("
         "fecha, cliente_id, cliente_nombre, dni, telefono, distrito, ubicacion_maps, producto, cantidad, bonificacion, "
         "precio_unit, delivery_cobrado, subtotal, total, medio_pago, pagado, estado_pago, "
-        "observaciones, creado_por"
-        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "periodo_contable, observaciones, creado_por"
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             fecha[:10], cli_id_final, cli[:120], dni_clean, tel_clean,
             dist_clean, maps_clean,
             prod, qty, bono_val, r2(p_unit), r2(deliv), subtotal, total,
-            medio, pagado_real, estado_pago, (observaciones or "").strip()[:300], creado_por[:64],
+            medio, pagado_real, estado_pago, fase_op, (observaciones or "").strip()[:300], creado_por[:64],
         ),
     ).lastrowid)
     _sync_kardex_venta_hielo(conn, vid, fecha, prod, qty, bono_val, cli, creado_por)
@@ -4982,13 +5029,17 @@ def crear_gasto_hielo(
         raise BusinessError("El monto del gasto debe ser mayor a 0.")
     cat = (categoria or "Otros").strip()[:80]
     medio = (medio_pago or "EFECTIVO").strip().upper()
+    cfg_op = get_config(conn)
+    fase_op = (cfg_op.get("modo_operacion") or "PREOPERATIVO").strip().upper()
+    if fase_op not in ("PREOPERATIVO", "OPERATIVO"):
+        fase_op = "PREOPERATIVO"
     return int(conn.execute(
         "INSERT INTO hielo_gastos("
-        "fecha, categoria, descripcion, proveedor, monto, medio_pago, observaciones, creado_por"
-        ") VALUES (?,?,?,?,?,?,?,?)",
+        "fecha, categoria, descripcion, proveedor, monto, medio_pago, periodo_contable, observaciones, creado_por"
+        ") VALUES (?,?,?,?,?,?,?,?,?)",
         (
             fecha[:10], cat, desc[:200], (proveedor or "").strip()[:120],
-            r2(m), medio, (observaciones or "").strip()[:300], creado_por[:64],
+            r2(m), medio, fase_op, (observaciones or "").strip()[:300], creado_por[:64],
         ),
     ).lastrowid)
 
@@ -5044,6 +5095,8 @@ def crear_mov_stock_hielo(
     hora_inicio: str = "",
     fecha_fin: str = "",
     hora_fin: str = "",
+    ubicacion: str = "CAMARA_FRIO",
+    maquina_id: Optional[int] = None,
 ) -> int:
     parse_date(fecha)
     prod = (producto or "").strip().upper()
@@ -5055,15 +5108,24 @@ def crear_mov_stock_hielo(
     qty = int(cantidad)
     if qty < 1:
         raise BusinessError("La cantidad debe ser al menos 1 bolsa.")
+    ub_set = {c for c, _ in UBICACIONES_HIELO}
+    ub_clean = (ubicacion or "CAMARA_FRIO").strip().upper()
+    if ub_clean not in ub_set:
+        ub_clean = "CAMARA_FRIO"
+    maq_val = int(maquina_id) if maquina_id else None
+    if maq_val is not None:
+        if not conn.execute("SELECT id FROM hielo_maquinas WHERE id=?", (maq_val,)).fetchone():
+            maq_val = None
     hor = normalizar_y_validar_horario_hielo(
         fecha[:10], fecha_inicio, hora_inicio, fecha_fin, hora_fin, notas=notas
     )
     mid = int(conn.execute(
         "INSERT INTO hielo_stock_mov("
-        "fecha, producto, tipo, cantidad, venta_id, fecha_inicio, hora_inicio, fecha_fin, hora_fin, notas, creado_por"
-        ") VALUES (?,?,?,?,NULL,?,?,?,?,?,?)",
+        "fecha, producto, tipo, cantidad, venta_id, ubicacion, maquina_id, fecha_inicio, hora_inicio, fecha_fin, hora_fin, notas, creado_por"
+        ") VALUES (?,?,?,?,NULL,?,?,?,?,?,?,?,?)",
         (
             fecha[:10], prod, tp, qty,
+            ub_clean, maq_val,
             hor["fecha_inicio"], hor["hora_inicio"], hor["fecha_fin"], hor["hora_fin"],
             (notas or "").strip()[:240], creado_por[:64],
         ),
@@ -5084,6 +5146,8 @@ def actualizar_mov_stock_hielo(
     hora_inicio: str = "",
     fecha_fin: str = "",
     hora_fin: str = "",
+    ubicacion: Optional[str] = None,
+    maquina_id: Optional[int] = None,
 ) -> None:
     row = conn.execute("SELECT * FROM hielo_stock_mov WHERE id=?", (mov_id,)).fetchone()
     if not row:
@@ -5100,15 +5164,27 @@ def actualizar_mov_stock_hielo(
     qty = int(cantidad)
     if qty < 1:
         raise BusinessError("La cantidad debe ser al menos 1 bolsa.")
+    ub_set = {c for c, _ in UBICACIONES_HIELO}
+    if ubicacion is not None:
+        ub_clean = (ubicacion or "CAMARA_FRIO").strip().upper()
+        if ub_clean not in ub_set:
+            ub_clean = "CAMARA_FRIO"
+    else:
+        ub_clean = (row["ubicacion"] or "CAMARA_FRIO").strip().upper() if "ubicacion" in row.keys() else "CAMARA_FRIO"
+    maq_val = int(maquina_id) if maquina_id else None
+    if maq_val is not None:
+        if not conn.execute("SELECT id FROM hielo_maquinas WHERE id=?", (maq_val,)).fetchone():
+            maq_val = None
     hor = normalizar_y_validar_horario_hielo(
         fecha[:10], fecha_inicio, hora_inicio, fecha_fin, hora_fin, notas=notas
     )
     conn.execute(
         "UPDATE hielo_stock_mov SET "
-        "fecha=?, producto=?, tipo=?, cantidad=?, fecha_inicio=?, hora_inicio=?, fecha_fin=?, hora_fin=?, notas=? "
+        "fecha=?, producto=?, tipo=?, cantidad=?, ubicacion=?, maquina_id=?, fecha_inicio=?, hora_inicio=?, fecha_fin=?, hora_fin=?, notas=? "
         "WHERE id=?",
         (
             fecha[:10], prod, tp, qty,
+            ub_clean, maq_val,
             hor["fecha_inicio"], hor["hora_inicio"], hor["fecha_fin"], hor["hora_fin"],
             (notas or "").strip()[:240], mov_id,
         ),
@@ -5148,29 +5224,124 @@ def stock_hielo_actual(conn) -> Dict[str, Dict[str, int]]:
     return out
 
 
-def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
+def actualizar_estado_portal_sunat(conn, venta_id: int, estado: str, nro_portal: str = "") -> None:
+    row = conn.execute("SELECT id FROM ventas WHERE id=?", (int(venta_id),)).fetchone()
+    if not row:
+        raise BusinessError("Comprobante no encontrado.")
+    est = (estado or "PENDIENTE_PORTAL").strip().upper()
+    if est not in ESTADOS_PORTAL_SUNAT:
+        raise BusinessError(f"Estado de portal SUNAT inválido: {est}")
+    nro_clean = (nro_portal or "").strip().upper()[:32]
+    conn.execute(
+        "UPDATE ventas SET sunat_portal_estado=?, sunat_portal_nro=? WHERE id=?",
+        (est, nro_clean, int(venta_id)),
+    )
+
+
+def pasar_venta_hielo_a_oficial(conn, venta_id: int, tipo_doc: str = "03") -> int:
+    """Convierte una venta de hielo de periodo OPERATIVO en comprobante oficial (sin duplicar)."""
+    cfg = get_config(conn)
+    if (cfg.get("modo_operacion") or "PREOPERATIVO").strip().upper() != "OPERATIVO":
+        raise BusinessError("Solo puedes pasar ventas a Comprobante Oficial cuando el ERP está en modo OPERATIVO (RUC activo).")
+    hv = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
+    if not hv:
+        raise BusinessError("Venta de hielo no encontrada.")
+    fase_v = (hv["periodo_contable"] or "PREOPERATIVO").strip().upper()
+    if fase_v != "OPERATIVO":
+        raise BusinessError("Las ventas del periodo PREOPERATIVO se mantienen fuera de la contabilidad oficial.")
+    if hv["venta_oficial_id"] is not None:
+        raise BusinessError(f"Esta venta ya fue pasada al comprobante oficial #{hv['venta_oficial_id']}.")
+    td = "01" if tipo_doc == "01" else "03"
+    cid = int(hv["cliente_id"]) if hv["cliente_id"] else obtener_o_crear_clientes_varios(conn)
+    cli = conn.execute("SELECT * FROM clientes WHERE id=?", (cid,)).fetchone()
+    if td == "01" and (not cli or cli["doc_tipo"] != "6" or len(cli["doc_num"] or "") != 11):
+        raise BusinessError("Para Factura (01) el cliente debe tener RUC de 11 dígitos. Usa Boleta (03) o actualiza el cliente.")
+    medio = (hv["medio_pago"] or "EFECTIVO").strip().upper()
+    if medio not in MEDIOS_PAGO_VENTA:
+        medio = "EFECTIVO"
+    total_hv = float(hv["total"] or 0.0)
+    pagado_hv = float(hv["pagado"] or 0.0)
+    # Incluir delivery en el precio unitario efectivo si se cobró aparte
+    qty = max(1, int(hv["cantidad"] or 1))
+    p_unit_ef = r2(total_hv / qty)
+    nota_extra = f"Origen Hielo #{hv['id']}"
+    if hv["observaciones"]:
+        nota_extra += f" · {hv['observaciones']}"
+    vid_of = crear_venta(
+        conn,
+        VentaIn(
+            fecha=str(hv["fecha"])[:10],
+            tipo_doc=td,
+            cliente_id=cid,
+            medio_pago=medio,
+            monto_pagado=pagado_hv,
+            observaciones=nota_extra[:240],
+            items=[
+                VentaItemIn(
+                    producto=hv["producto"],
+                    cantidad=qty,
+                    precio_manual=p_unit_ef,
+                )
+            ],
+        ),
+    )
+    conn.execute("UPDATE hielo_ventas SET venta_oficial_id=? WHERE id=?", (vid_of, int(venta_id)))
+    return vid_of
+
+
+def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
     es_todos = (periodo or "").upper() == "TODOS"
-    if es_todos:
-        ventas = rows(conn.execute("SELECT * FROM hielo_ventas ORDER BY fecha DESC, id DESC"))
-        gastos = rows(conn.execute("SELECT * FROM hielo_gastos ORDER BY fecha DESC, id DESC"))
-        gastos_cat = rows(conn.execute(
-            "SELECT categoria, ROUND(SUM(monto), 2) AS total FROM hielo_gastos "
-            "GROUP BY categoria ORDER BY total DESC"
-        ))
-    else:
-        ventas = rows(conn.execute(
-            "SELECT * FROM hielo_ventas WHERE substr(fecha,1,7)=? ORDER BY fecha DESC, id DESC",
-            (periodo,),
-        ))
-        gastos = rows(conn.execute(
-            "SELECT * FROM hielo_gastos WHERE substr(fecha,1,7)=? ORDER BY fecha DESC, id DESC",
-            (periodo,),
-        ))
-        gastos_cat = rows(conn.execute(
-            "SELECT categoria, ROUND(SUM(monto), 2) AS total FROM hielo_gastos "
-            "WHERE substr(fecha,1,7)=? GROUP BY categoria ORDER BY total DESC",
-            (periodo,),
-        ))
+    fase_norm = (fase or "TODOS").strip().upper()
+    if fase_norm not in ("TODOS", "PREOPERATIVO", "OPERATIVO"):
+        fase_norm = "TODOS"
+
+    wh_v, pr_v = [], []
+    wh_g, pr_g = [], []
+    if not es_todos:
+        wh_v.append("substr(fecha,1,7)=?")
+        pr_v.append(periodo)
+        wh_g.append("substr(fecha,1,7)=?")
+        pr_g.append(periodo)
+    if fase_norm in ("PREOPERATIVO", "OPERATIVO"):
+        wh_v.append("COALESCE(periodo_contable,'PREOPERATIVO')=?")
+        pr_v.append(fase_norm)
+        wh_g.append("COALESCE(periodo_contable,'PREOPERATIVO')=?")
+        pr_g.append(fase_norm)
+
+    sql_v = "SELECT * FROM hielo_ventas" + (" WHERE " + " AND ".join(wh_v) if wh_v else "") + " ORDER BY fecha DESC, id DESC"
+    sql_g = "SELECT * FROM hielo_gastos" + (" WHERE " + " AND ".join(wh_g) if wh_g else "") + " ORDER BY fecha DESC, id DESC"
+    sql_gc = (
+        "SELECT categoria, ROUND(SUM(monto), 2) AS total FROM hielo_gastos"
+        + (" WHERE " + " AND ".join(wh_g) if wh_g else "")
+        + " GROUP BY categoria ORDER BY total DESC"
+    )
+    ventas = rows(conn.execute(sql_v, pr_v))
+    gastos = rows(conn.execute(sql_g, pr_g))
+    gastos_cat = rows(conn.execute(sql_gc, pr_g))
+
+    # Totales históricos separados por fase contable (PREOPERATIVO vs OPERATIVO)
+    resumen_fases: Dict[str, Dict[str, Any]] = {}
+    for f_nom in ("PREOPERATIVO", "OPERATIVO"):
+        rv = conn.execute(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS tot, COALESCE(SUM(pagado),0) AS cob "
+            "FROM hielo_ventas WHERE COALESCE(periodo_contable,'PREOPERATIVO')=?",
+            (f_nom,),
+        ).fetchone()
+        rg = conn.execute(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(monto),0) AS gas "
+            "FROM hielo_gastos WHERE COALESCE(periodo_contable,'PREOPERATIVO')=?",
+            (f_nom,),
+        ).fetchone()
+        cob_f = r2(float(rv["cob"] or 0))
+        gas_f = r2(float(rg["gas"] or 0))
+        resumen_fases[f_nom] = {
+            "pedidos": int(rv["n"] or 0),
+            "ventas_total": r2(float(rv["tot"] or 0)),
+            "cobrado_total": cob_f,
+            "gastos_n": int(rg["n"] or 0),
+            "gastos_total": gas_f,
+            "flujo_neto": r2(cob_f - gas_f),
+        }
 
     ventas_total = r2(sum(float(v["total"] or 0) for v in ventas))
     cobrado_total = r2(sum(float(v["pagado"] or 0) for v in ventas))
@@ -5199,7 +5370,13 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
     ]
 
     # Kardex cronológico con saldo acumulado por producto
-    all_movs = rows(conn.execute("SELECT * FROM hielo_stock_mov ORDER BY fecha ASC, id ASC"))
+    all_movs = rows(conn.execute(
+        "SELECT m.*, COALESCE(NULLIF(TRIM(m.ubicacion),''), 'CAMARA_FRIO') AS ubicacion, "
+        "COALESCE(mq.nombre, '') AS maquina_nombre "
+        "FROM hielo_stock_mov m "
+        "LEFT JOIN hielo_maquinas mq ON mq.id = m.maquina_id "
+        "ORDER BY m.fecha ASC, m.id ASC"
+    ))
     saldo_running: Dict[str, int] = {c: 0 for c in cods_par}
     produccion_periodo: Dict[str, int] = {c: 0 for c in cods_par}
     kardex_calc: List[Dict[str, Any]] = []
@@ -5298,6 +5475,8 @@ def resumen_hielo(conn, periodo: str) -> Dict[str, Any]:
 
     return {
         "periodo": periodo,
+        "fase": fase_norm,
+        "resumen_fases": resumen_fases,
         "ventas_total": ventas_total,
         "cobrado_total": cobrado_total,
         "delivery_total": delivery_total,

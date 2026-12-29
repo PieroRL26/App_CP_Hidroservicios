@@ -17,10 +17,10 @@
     <!-- Marca -->
     <div class="px-4 py-4 border-b border-slate-800/90 flex items-center justify-between gap-2">
       <a href="/" class="flex items-center gap-2.5 min-w-0 group">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-cyan-500 flex items-center justify-center text-white font-black text-base shadow-lg shadow-sky-500/20 shrink-0 group-hover:scale-105 transition-transform">💧</div>
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-cyan-500 flex items-center justify-center text-white font-black text-base shadow-lg shadow-sky-500/20 shrink-0 group-hover:scale-105 transition-transform">🧊</div>
         <div class="min-w-0">
           <div class="font-extrabold text-sm text-white leading-tight truncate">{{ cfg.nombre_comercial }}</div>
-          <div class="text-[11px] text-sky-300 font-semibold leading-tight truncate">Agua, Hielo y Tratamiento · v{{ APP_VERSION }}</div>
+          <div class="text-[11px] text-sky-300 font-semibold leading-tight truncate">Hielo, Agua e Hidroservicios · v{{ APP_VERSION }}</div>
         </div>
       </a>
       <button onclick="toggleSidebar()" class="btn btn-ghost btn-xs text-slate-400 hover:text-white hover:bg-slate-800 shrink-0" title="Ocultar menú">✕</button>
@@ -28,12 +28,13 @@
 
     <!-- Navegación organizada por dominios SIN fusionar módulos -->
     <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-2.5 text-xs font-medium erp-nav-scroll">
+      {% set badge_hielo = 'Operativo' if modo_operacion == 'OPERATIVO' else 'Preop.' %}
       {% set grupos = [
         ("Resumen", [
           ("dashboard", "/", "📊", "Dashboard KPIs", "dashboard", ""),
         ]),
-        ("Caja Paralela (Sin Finanzas)", [
-          ("hielo", "/gestion-paralela", "🧊", "Hielo y Otros Productos", "hielo", "Paralelo"),
+        ("Negocio Principal · Hielo", [
+          ("hielo", "/hielo", "🧊", "Hielo, Máquinas y Caja", "hielo", badge_hielo),
         ]),
         ("Catálogo, SKU y Sync Web", [
           ("productos", "/productos", "🏷️", "Productos, SKU y Stock", "productos", ""),
@@ -41,19 +42,13 @@
         ("Ventas y Facturación", [
           ("ventas", "/ventas", "🧾", "Ventas y Envases", "ventas", ""),
           ("cotizaciones", "/cotizaciones", "📋", "Cotizaciones", "cotizaciones", ""),
-          ("comprobantes", "/comprobantes", "🖨️", "Boletas y Plantilla", "comprobantes", ""),
+          ("comprobantes", "/comprobantes", "🖨️", "Boletas y Portal SUNAT", "comprobantes", ""),
         ]),
         ("Clientes y Reparto", [
           ("clientes", "/clientes", "👥", "Clientes CRM", "clientes", ""),
           ("radar", "/radar-reposicion", "📡", "Radar 2.0", "radar", ""),
           ("logistica", "/logistica", "🚚", "Hoja de Ruta", "logistica", ""),
           ("whatsapp", "/crm-whatsapp", "💬", "WhatsApp Booster", "whatsapp", ""),
-        ]),
-        ("Planta y Almacén", [
-          ("produccion", "/produccion", "🏭", "Producción y Lotes", "produccion", ""),
-          ("inventario", "/inventario", "📦", "Inventario Insumos", "inventario", ""),
-          ("calidad", "/calidad", "🧪", "Calidad e Inocuidad", "calidad", ""),
-          ("activos", "/activos", "⚙️", "Equipos y Mant.", "activos", ""),
         ]),
         ("Finanzas y SUNAT", [
           ("compras", "/compras", "💳", "Compras y Capital", "compras", ""),
@@ -62,8 +57,14 @@
           ("finanzas", "/finanzas", "🏦", "Préstamos, Personal y Docs", "finanzas", ""),
           ("tributario", "/tributario", "🏛️", "Tributación SUNAT", "tributario", ""),
         ]),
+        ("Planta Embotelladora OI", [
+          ("produccion", "/produccion", "🏭", "Producción y Lotes", "produccion", ""),
+          ("inventario", "/inventario", "📦", "Inventario Insumos", "inventario", ""),
+          ("calidad", "/calidad", "🧪", "Calidad e Inocuidad", "calidad", ""),
+          ("activos", "/activos", "⚙️", "Equipos y Mant.", "activos", ""),
+        ]),
         ("Sistema", [
-          ("configuracion", "/configuracion", "🛡️", "Config, Roles y Auditoría", "configuracion", ""),
+          ("configuracion", "/configuracion", "🛡️", "Config, Líneas y Auditoría", "configuracion", ""),
           ("backups", "/backups", "💾", "Gestor Backups BD", "backups", ""),
         ]),
       ] %}
@@ -75,9 +76,10 @@
           {% endif %}
         {% endfor %}
         {% if visible_links %}
-        <details open data-sidebar-group="{{ grupo_nom }}" class="group">
+        {% set es_planta_pausa = (grupo_nom == 'Planta Embotelladora OI' and not lineas_activas.planta_agua) %}
+        <details {{ '' if es_planta_pausa else 'open' }} data-sidebar-group="{{ grupo_nom }}" class="group">
           <summary class="cursor-pointer list-none flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-slate-400/80 hover:text-slate-200 transition-colors">
-            <span>{{ grupo_nom }}</span>
+            <span>{{ grupo_nom }}{% if es_planta_pausa %} <span class="text-amber-300/80 normal-case font-semibold">(En pausa)</span>{% endif %}</span>
             <span class="text-[9px] transition-transform group-open:rotate-180 opacity-70">▾</span>
           </summary>
           <div class="space-y-0.5 mt-1">
@@ -121,7 +123,11 @@
         <div class="font-semibold text-slate-300 truncate">{{ cfg.razon_social }}</div>
         <div class="flex items-center justify-between gap-1">
           <span>RUC: <span class="text-slate-200 font-mono tabular-nums">{{ cfg.ruc }}</span></span>
-          <span class="text-sky-400/90 font-bold">v{{ APP_VERSION }}</span>
+          {% if modo_operacion == 'OPERATIVO' %}
+          <span class="text-emerald-300 font-bold">🟢 Operativo</span>
+          {% else %}
+          <span class="text-amber-300 font-bold">🟡 Preoperativo</span>
+          {% endif %}
         </div>
       </div>
     </div>
@@ -135,6 +141,11 @@
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <h1 class="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight truncate">{{ title }}</h1>
+            {% if modo_operacion == 'OPERATIVO' %}
+            <a href="/configuracion#lineas" class="hidden sm:inline-flex items-center gap-1 pill pill-green hover:opacity-90" title="RUC activo — facturación oficial habilitada">🟢 Operativo RUC</a>
+            {% else %}
+            <a href="/configuracion#lineas" class="hidden sm:inline-flex items-center gap-1 pill pill-amber hover:opacity-90" title="Periodo preoperativo — fuera de contabilidad oficial hasta que actives Operativo">🟡 Preoperativo</a>
+            {% endif %}
             <span class="hidden lg:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 tabular-nums">{{ hoy }}</span>
           </div>
           <p class="text-[11px] text-slate-500 hidden sm:block truncate">{{ cfg.direccion }} · Régimen MYPE Tributario</p>

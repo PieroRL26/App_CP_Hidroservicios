@@ -235,6 +235,66 @@ def post_config_publicar_web(request: Request):
     )
 
 
+@router.post("/configuracion/operacion")
+def post_config_operacion(
+    request: Request,
+    modo_operacion: str = Form("PREOPERATIVO"),
+    fecha_inicio_operativo: str = Form(""),
+    linea_hielo_activa: Optional[str] = Form(None),
+    linea_agua_reventa_activa: Optional[str] = Form(None),
+    linea_planta_agua_activa: Optional[str] = Form(None),
+    linea_quimicos_activa: Optional[str] = Form(None),
+    linea_servicios_activa: Optional[str] = Form(None),
+):
+    from datetime import date
+
+    modo = (modo_operacion or "PREOPERATIVO").strip().upper()
+    if modo not in ("PREOPERATIVO", "OPERATIVO"):
+        return redir("/configuracion", err="Modo de operación inválido.")
+    fecha_op = (fecha_inicio_operativo or "").strip()
+    if modo == "OPERATIVO" and not fecha_op:
+        fecha_op = date.today().isoformat()
+    updates = {
+        "modo_operacion": modo,
+        "fecha_inicio_operativo": fecha_op,
+        "linea_hielo_activa": "1" if linea_hielo_activa else "0",
+        "linea_agua_reventa_activa": "1" if linea_agua_reventa_activa else "0",
+        "linea_planta_agua_activa": "1" if linea_planta_agua_activa else "0",
+        "linea_quimicos_activa": "1" if linea_quimicos_activa else "0",
+        "linea_servicios_activa": "1" if linea_servicios_activa else "0",
+    }
+    with db_session() as conn:
+        user = require_module(request, conn, "configuracion")
+        for k, v in updates.items():
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES (?, ?)", (k, v))
+        security.log_audit(
+            conn, user, "configuracion", "OPERACION", "config", "modo_operacion",
+            f"Modo={modo} · Inicio={fecha_op or '-'} · Líneas={ {k: v for k, v in updates.items() if k.startswith('linea_')} }",
+        )
+    etq = "OPERATIVO (RUC Activo)" if modo == "OPERATIVO" else "PREOPERATIVO (fuera de contabilidad oficial)"
+    return redir("/configuracion#lineas", msg=f"Modo de operación actualizado a {etq} y líneas guardadas.")
+
+
+@router.post("/configuracion/agua-modo")
+def post_config_agua_modo(request: Request, modo_agua: str = Form("MAQUILA")):
+    modo = (modo_agua or "MAQUILA").strip().upper()
+    if modo not in ("MAQUILA", "REVENTA", "PRODUCIDO"):
+        return redir("/configuracion#lineas", err="Modo de agua inválido.")
+    req_lote = 1 if modo == "PRODUCIDO" else 0
+    with db_session() as conn:
+        user = require_module(request, conn, "configuracion")
+        conn.execute(
+            "UPDATE productos SET origen_producto=?, requiere_lote=? WHERE codigo IN ('AGUA10', 'BID20C', 'BID20R')",
+            (modo, req_lote),
+        )
+        security.log_audit(
+            conn, user, "configuracion", "MODO_AGUA", "productos", "AGUA",
+            f"Cambió origen de AGUA10/BID20C/BID20R a {modo} (requiere_lote={req_lote})",
+        )
+    desc = "Planta Propia OI (exige lote QC)" if modo == "PRODUCIDO" else f"{modo.title()} (venta sin exigir lotes OI)"
+    return redir("/configuracion#lineas", msg=f"Productos de agua configurados en modo {desc}.")
+
+
 @router.post("/configuracion/usuario")
 def post_crear_usuario(
     request: Request, usuario: str = Form(...), nombre: str = Form(...),

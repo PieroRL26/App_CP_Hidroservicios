@@ -10,41 +10,67 @@
   'AJUSTE_SALIDA': 'Ajuste salida (-)'
 } %}
 
-<!-- Aviso de Aislamiento Financiero -->
-<div class="rounded-2xl border border-cyan-200 bg-gradient-to-r from-cyan-50 via-sky-50 to-white px-4 py-3 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-  <div class="flex items-start gap-3">
-    <div class="w-9 h-9 rounded-xl bg-cyan-600/10 border border-cyan-200 flex items-center justify-center text-lg shrink-0">🧊</div>
-    <div>
-      <div class="flex items-center gap-2 flex-wrap">
-        <span class="font-bold text-sm text-slate-900">Caja y Kardex Independiente de Hielo y Otros Productos</span>
-        <span class="pill pill-sky">Paralelo · Sin Finanzas</span>
+<!-- Aviso de Fase Contable (Preoperativo vs Operativo RUC) -->
+<div class="rounded-2xl border {{ 'border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50' if modo_operacion == 'OPERATIVO' else 'border-amber-200 bg-gradient-to-r from-amber-50 via-cyan-50 to-white' }} px-4 py-3 shadow-2xs space-y-2.5">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div class="flex items-start gap-3">
+      <div class="w-9 h-9 rounded-xl bg-cyan-600/10 border border-cyan-200 flex items-center justify-center text-lg shrink-0">🧊</div>
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="font-bold text-sm text-slate-900">Operación Hielo, Máquinas, Cámara de Frío y Caja</span>
+          {% if modo_operacion == 'OPERATIVO' %}
+          <span class="pill pill-green">🟢 OPERATIVO · RUC Activo</span>
+          {% else %}
+          <span class="pill pill-amber">🟡 PREOPERATIVO · Fuera de Contabilidad Oficial</span>
+          {% endif %}
+        </div>
+        <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">
+          {% if modo_operacion == 'OPERATIVO' %}
+          Tus nuevas ventas se etiquetan como <strong>OPERATIVO</strong> y puedes pasarlas a Comprobante Oficial (Portal SUNAT SOL) con un clic. El historial <strong>PREOPERATIVO</strong> queda intacto.
+          {% else %}
+          Tus ventas y gastos previos al inicio en enero se conservan como <strong>PREOPERATIVO</strong> (aislados de {{ cfg.razon_social }} y SUNAT) con todos sus KPIs. Cambia a Operativo en <a href="/configuracion#lineas" class="underline font-semibold text-sky-700">Configuración</a> cuando actives tu RUC.
+          {% endif %}
+        </p>
       </div>
-      <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">
-        Gestiona hielo (1.5 kg, 3 kg) y otros productos habilitados (filtros, insumos, accesorios) en un flujo propio que <strong>NO ingresa</strong> a las ventas, compras, inventario ni tributos (SUNAT) de {{ cfg.razon_social }}.
-      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 shrink-0 no-print">
+      <form method="get" action="/hielo" class="flex items-center gap-1.5">
+        <input type="hidden" name="fase" value="{{ fase }}" />
+        <input
+          type="month"
+          name="periodo"
+          value="{{ '' if periodo == 'TODOS' else periodo }}"
+          onchange="this.form.submit()"
+          class="input input-bordered input-xs bg-white font-medium text-slate-700"
+        />
+        <a href="/hielo?periodo=TODOS&fase={{ fase }}" class="btn btn-xs {{ 'btn-primary text-white' if periodo == 'TODOS' else 'btn-outline border-slate-300 text-slate-700' }}">Todo</a>
+        {% if periodo == 'TODOS' %}
+        <a href="/hielo?periodo={{ periodo_actual }}&fase={{ fase }}" class="btn btn-xs btn-outline border-slate-300 text-slate-700">Mes actual</a>
+        {% endif %}
+      </form>
+      <button type="button" onclick="openModal('modal-habilitar-paralelo')" class="btn btn-xs btn-outline border-cyan-500 text-cyan-800 bg-white">+ Habilitar prod.</button>
+      <button type="button" onclick="openModal('modal-nueva-venta-hielo'); cotizarHielo();" class="btn btn-xs btn-primary text-white">+ Venta</button>
+      <button type="button" onclick="openModal('modal-nuevo-gasto-hielo')" class="btn btn-xs bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">+ Gasto</button>
+      <button type="button" onclick="abrirNuevoStockHielo()" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Stock / Prod.</button>
+      <button type="button" onclick="window.print()" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🖨️</button>
     </div>
   </div>
 
-  <!-- Selector de periodo + Botones de registro rápido (modales) -->
-  <div class="flex flex-wrap items-center gap-2 shrink-0 no-print">
-    <form method="get" action="/gestion-paralela" class="flex items-center gap-1.5">
-      <input
-        type="month"
-        name="periodo"
-        value="{{ '' if periodo == 'TODOS' else periodo }}"
-        onchange="this.form.submit()"
-        class="input input-bordered input-xs bg-white font-medium text-slate-700"
-      />
-      <a href="/hielo?periodo=TODOS" class="btn btn-xs {{ 'btn-primary text-white' if periodo == 'TODOS' else 'btn-outline border-slate-300 text-slate-700' }}">Todo</a>
-      {% if periodo == 'TODOS' %}
-      <a href="/hielo?periodo={{ periodo_actual }}" class="btn btn-xs btn-outline border-slate-300 text-slate-700">Mes actual</a>
-      {% endif %}
-    </form>
-    <button type="button" onclick="openModal('modal-habilitar-paralelo')" class="btn btn-xs btn-outline border-cyan-500 text-cyan-800 bg-white">+ Habilitar prod.</button>
-    <button type="button" onclick="openModal('modal-nueva-venta-hielo'); cotizarHielo();" class="btn btn-xs btn-primary text-white">+ Venta</button>
-    <button type="button" onclick="openModal('modal-nuevo-gasto-hielo')" class="btn btn-xs bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">+ Gasto</button>
-    <button type="button" onclick="abrirNuevoStockHielo()" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Stock / Prod.</button>
-    <button type="button" onclick="window.print()" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🖨️</button>
+  <!-- Filtro por Fase Contable + Resumen Histórico Preoperativo vs Operativo -->
+  <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 text-[11px] no-print">
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span class="font-semibold text-slate-600">Ver fase:</span>
+      <a href="/hielo?periodo={{ periodo }}&fase=TODOS" class="btn btn-xs {{ 'btn-neutral text-white' if fase == 'TODOS' else 'btn-ghost border border-slate-200 bg-white' }}">Todas</a>
+      <a href="/hielo?periodo={{ periodo }}&fase=PREOPERATIVO" class="btn btn-xs {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost border border-slate-200 bg-white' }}">🟡 Preoperativo ({{ res.resumen_fases.PREOPERATIVO.pedidos }})</a>
+      <a href="/hielo?periodo={{ periodo }}&fase=OPERATIVO" class="btn btn-xs {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost border border-slate-200 bg-white' }}">🟢 Operativo ({{ res.resumen_fases.OPERATIVO.pedidos }})</a>
+    </div>
+    <div class="flex flex-wrap items-center gap-3 text-slate-600 tabular-nums">
+      <span>Preop. neto: <strong class="text-amber-800">S/ {{ '%.2f'|format(res.resumen_fases.PREOPERATIVO.flujo_neto) }}</strong></span>
+      <span>· Oper. neto: <strong class="text-emerald-700">S/ {{ '%.2f'|format(res.resumen_fases.OPERATIVO.flujo_neto) }}</strong></span>
+      <a href="#equipos" class="text-sky-700 font-semibold hover:underline">⚙️ Máquinas</a>
+      <a href="#simulador" class="text-cyan-700 font-semibold hover:underline">📈 Simulador</a>
+    </div>
   </div>
 </div>
 
@@ -266,8 +292,25 @@
       </div>
     </div>
 
+    <!-- Stock por Ubicación (Cámara de Frío / Máquina / Movilidad / Planta) -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+      {% for ub_cod, ub_nom in UBICACIONES_HIELO %}
+      {% set ust = stock_ubicaciones.get(ub_cod, {'ICE15KG': 0, 'ICE3KG': 0, 'total_bolsas': 0, 'kg_total': 0}) %}
+      <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 flex items-center justify-between gap-2">
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">{{ ub_nom }}</div>
+          <div class="text-[10px] text-slate-500 tabular-nums">1.5kg: {{ ust.ICE15KG }} · 3kg: {{ ust.ICE3KG }}</div>
+        </div>
+        <div class="text-right tabular-nums">
+          <div class="text-sm font-extrabold text-slate-900">{{ ust.total_bolsas }} bol.</div>
+          <div class="text-[10px] text-cyan-700">~{{ ust.kg_total }} kg</div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
     <div class="flex justify-end no-print">
-      <input id="buscar-hielo-kardex" type="search" placeholder="Buscar movimiento, producto, turno o nota..." oninput="filtrarTabla('buscar-hielo-kardex', 'tbody-hielo-kardex')" class="input input-bordered input-xs w-full sm:w-72 bg-white" />
+      <input id="buscar-hielo-kardex" type="search" placeholder="Buscar movimiento, producto, ubicación, turno o nota..." oninput="filtrarTabla('buscar-hielo-kardex', 'tbody-hielo-kardex')" class="input input-bordered input-xs w-full sm:w-80 bg-white" />
     </div>
 
     <div class="overflow-x-auto">
@@ -277,6 +320,7 @@
             <th>Fecha</th>
             <th>Producto</th>
             <th>Tipo</th>
+            <th>Ubicación / Máquina</th>
             <th class="text-right">Movimiento</th>
             <th class="text-right">Saldo Resultante</th>
             <th>Horario / Turno</th>
@@ -285,12 +329,17 @@
           </tr>
         </thead>
         <tbody id="tbody-hielo-kardex">
+          {% set UB_LBL = dict(UBICACIONES_HIELO) %}
           {% for m in res.kardex %}
           <tr>
             <td class="whitespace-nowrap tabular-nums text-slate-600">{{ m.fecha }}</td>
             <td><span class="pill {{ 'pill-sky' if m.producto == 'ICE15KG' else ('pill-purple' if m.producto == 'ICE3KG' else 'pill-slate') }}">{{ '1.5 kg' if m.producto == 'ICE15KG' else ('3 kg' if m.producto == 'ICE3KG' else (PRODUCTOS[m.producto].sku if m.producto in PRODUCTOS else m.producto)) }}</span></td>
             <td>
               <span class="pill {{ 'pill-green' if m.signo > 0 else 'pill-amber' }}">{{ LABELS_MOV.get(m.tipo, m.tipo) }}</span>
+            </td>
+            <td class="whitespace-nowrap">
+              <div class="text-[11px] font-medium text-slate-700">{{ UB_LBL.get(m.ubicacion or 'CAMARA_FRIO', m.ubicacion or 'Cámara de Frío') }}</div>
+              {% if m.maquina_nombre %}<div class="text-[10px] text-cyan-700 font-semibold">{{ m.maquina_nombre }}</div>{% endif %}
             </td>
             <td class="text-right tabular-nums font-bold {{ 'text-emerald-700' if m.signo > 0 else 'text-rose-700' }}">
               {{ '+' if m.signo > 0 else '-' }}{{ m.cantidad }} bol.
@@ -329,7 +378,7 @@
           </tr>
           {% else %}
           <tr>
-            <td colspan="8" class="text-center text-slate-400 py-5">Aún no hay movimientos de Kardex en este periodo. Registra tu producción o compra de hielo arriba.</td>
+            <td colspan="9" class="text-center text-slate-400 py-5">Aún no hay movimientos de Kardex en este periodo. Registra tu producción o compra de hielo arriba.</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -443,10 +492,24 @@
               {% else %}
               <span class="pill pill-red">PENDIENTE</span>
               {% endif %}
-              <div class="text-[10px] text-slate-400 mt-0.5">{{ v.medio_pago }}</div>
+              <div class="text-[10px] text-slate-400 mt-0.5 flex items-center gap-1 flex-wrap">
+                <span>{{ v.medio_pago }}</span>
+                <span class="font-bold {{ 'text-emerald-700' if v.periodo_contable == 'OPERATIVO' else 'text-amber-700' }}">{{ '· Oper.' if v.periodo_contable == 'OPERATIVO' else '· Preop.' }}</span>
+              </div>
+              {% if v.venta_oficial_id %}
+              <a href="/comprobantes/venta/{{ v.venta_oficial_id }}" target="_blank" rel="noopener noreferrer" class="text-[10px] font-bold text-sky-700 hover:underline">Comp. #{{ v.venta_oficial_id }}</a>
+              {% endif %}
             </td>
             <td class="text-right whitespace-nowrap no-print">
               <div class="flex items-center justify-end gap-1">
+                {% if modo_operacion == 'OPERATIVO' and v.periodo_contable == 'OPERATIVO' and not v.venta_oficial_id %}
+                <form method="post" action="/hielo/ventas/{{ v.id }}/pasar-oficial" onsubmit="return confirm('¿Emitir comprobante oficial (Boleta 03) para esta venta?')">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                  <input type="hidden" name="periodo" value="{{ periodo }}" />
+                  <input type="hidden" name="tipo_doc" value="03" />
+                  <button type="submit" class="btn btn-xs btn-outline border-sky-400 text-sky-800" title="Pasar a Comprobante Oficial (Portal SUNAT SOL)">🏛️ Oficial</button>
+                </form>
+                {% endif %}
                 {% if saldo > 0.01 %}
                 <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-xs btn-success text-white">Cobrar</button>
                 {% endif %}
@@ -523,6 +586,174 @@
     </div>
   </div>
 </div>
+
+<!-- MÁQUINAS DE HIELO, CÁMARA DE FRÍO Y COSTO REAL POR BOLSA -->
+<section id="equipos" class="grid grid-cols-1 xl:grid-cols-3 gap-4 scroll-mt-20">
+  <div class="card bg-white border border-slate-200 shadow-2xs xl:col-span-2">
+    <div class="card-body p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-bold text-sm text-slate-900">⚙️ Máquinas de Hielo, Cámara de Frío y Movilidad</h2>
+          <p class="text-[11px] text-slate-500">Capacidad real operativa: <strong>{{ costo_bolsa.capacidad.real_kg_dia }} kg/día</strong> (~{{ costo_bolsa.capacidad.bolsas_15kg_dia }} bol. 1.5 kg/día) · Uso mes: <strong>{{ costo_bolsa.capacidad.uso_capacidad_pct }}%</strong></p>
+        </div>
+        <button type="button" onclick="abrirNuevaMaquinaHielo()" class="btn btn-xs btn-primary text-white no-print">+ Equipo</button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="table table-xs w-full">
+          <thead>
+            <tr>
+              <th>Equipo / Tipo</th>
+              <th class="text-right">Nominal → Real</th>
+              <th class="text-right">Bol. 1.5 kg/d</th>
+              <th>Adquisición</th>
+              <th>Estado</th>
+              <th class="text-right no-print">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% set TIPO_EQ_LBL = dict(TIPOS_EQUIPO_HIELO) %}
+            {% set ADQ_LBL = dict(TIPOS_ADQ_EQUIPO) %}
+            {% for mq in maquinas %}
+            <tr>
+              <td>
+                <div class="font-semibold text-slate-900">{{ mq.nombre }}</div>
+                <div class="text-[10px] text-slate-500">{{ TIPO_EQ_LBL.get(mq.tipo, mq.tipo) }} · {{ mq.potencia_kw }} kW × {{ mq.horas_dia|int }} h/d</div>
+              </td>
+              <td class="text-right tabular-nums whitespace-nowrap">
+                {% if mq.capacidad_nominal_kg > 0 or mq.capacidad_real_kg > 0 %}
+                <span class="text-slate-400">{{ mq.capacidad_nominal_kg|int }}</span> → <strong class="text-cyan-800">{{ mq.capacidad_real_kg|int }} kg/d</strong>
+                {% else %}—{% endif %}
+              </td>
+              <td class="text-right tabular-nums font-bold">{{ '%.0f'|format(mq.bolsas_15kg_dia) if mq.bolsas_15kg_dia > 0 else '—' }}</td>
+              <td>
+                <div class="text-[10px] font-medium text-slate-700">{{ ADQ_LBL.get(mq.adquisicion_tipo, mq.adquisicion_tipo) }}</div>
+                {% if mq.costo_adquisicion > 0 %}<div class="text-[10px] text-slate-500 tabular-nums">S/ {{ '{:,.2f}'.format(mq.costo_adquisicion) }} ({{ mq.vida_util_meses }}m)</div>{% endif %}
+              </td>
+              <td><span class="pill {{ 'pill-green' if mq.estado == 'OPERATIVA' else ('pill-amber' if mq.estado == 'PLANIFICADA' else 'pill-slate') }}">{{ mq.estado }}</span></td>
+              <td class="text-right whitespace-nowrap no-print">
+                <button type="button" onclick="abrirEditarMaquinaHielo({{ mq.id }})" class="btn btn-xs btn-ghost text-sky-700">✏️</button>
+                <form method="post" action="/hielo/maquinas/{{ mq.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este equipo de frío?')">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                  <input type="hidden" name="periodo" value="{{ periodo }}" />
+                  <button type="submit" class="btn btn-xs btn-ghost text-red-600">🗑️</button>
+                </form>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-center text-slate-400 py-4">Sin equipos registrados.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Costo Real por Bolsa -->
+  <div class="card bg-white border border-emerald-200 shadow-2xs">
+    <div class="card-body p-5 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="font-bold text-sm text-slate-900">💰 Costo Real por Bolsa</h2>
+        <button type="button" onclick="openModal('modal-costos-hielo')" class="btn btn-xs btn-outline border-slate-300 no-print">⚙️ Ajustar</button>
+      </div>
+      {% set cb15 = costo_bolsa.bolsa_15kg %}
+      {% set cb30 = costo_bolsa.bolsa_3kg %}
+      <div class="rounded-xl border border-cyan-100 bg-cyan-50/50 p-3 space-y-1 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-cyan-900">Bolsa 1.5 kg</span>
+          <span class="text-base font-extrabold text-slate-900 tabular-nums">S/ {{ '%.2f'|format(cb15.costo_tecnico) }}</span>
+        </div>
+        <div class="text-[10px] text-slate-600 tabular-nums">Luz S/{{ '%.2f'|format(cb15.energia) }} · Agua S/{{ '%.2f'|format(cb15.agua) }} · Bolsa S/{{ '%.2f'|format(cb15.empaque) }} · MO S/{{ '%.2f'|format(cb15.mano_obra) }} · Depr S/{{ '%.2f'|format(cb15.depreciacion) }}</div>
+        <div class="flex justify-between text-[11px] pt-1 border-t border-cyan-100 tabular-nums">
+          <span>Min (S/{{ '%.2f'|format(cb15.margen_minorista.precio) }}): <strong class="text-emerald-700">{{ cb15.margen_minorista.pct }}%</strong></span>
+          <span>May (S/{{ '%.2f'|format(cb15.margen_mayorista.precio) }}): <strong class="text-emerald-700">{{ cb15.margen_mayorista.pct }}%</strong></span>
+        </div>
+        {% if cb15.costo_observado > 0 %}
+        <div class="text-[10px] text-slate-500 tabular-nums">Costo observado del periodo (gastos ÷ eq. 1.5 kg): <strong>S/ {{ '%.2f'|format(cb15.costo_observado) }}</strong></div>
+        {% endif %}
+      </div>
+
+      <div class="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 space-y-1 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-indigo-900">Bolsa 3 kg</span>
+          <span class="text-base font-extrabold text-slate-900 tabular-nums">S/ {{ '%.2f'|format(cb30.costo_tecnico) }}</span>
+        </div>
+        <div class="text-[10px] text-slate-600 tabular-nums">Luz S/{{ '%.2f'|format(cb30.energia) }} · Agua S/{{ '%.2f'|format(cb30.agua) }} · Bolsa S/{{ '%.2f'|format(cb30.empaque) }} · MO S/{{ '%.2f'|format(cb30.mano_obra) }} · Depr S/{{ '%.2f'|format(cb30.depreciacion) }}</div>
+        <div class="flex justify-between text-[11px] pt-1 border-t border-indigo-100 tabular-nums">
+          <span>Min (S/{{ '%.2f'|format(cb30.margen_minorista.precio) }}): <strong class="text-emerald-700">{{ cb30.margen_minorista.pct }}%</strong></span>
+          <span>May (S/{{ '%.2f'|format(cb30.margen_mayorista.precio) }}): <strong class="text-emerald-700">{{ cb30.margen_mayorista.pct }}%</strong></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SIMULADOR DE INVERSIÓN (300 / 600 KG/DÍA + CÁMARA + MOVILIDAD) -->
+<section id="simulador" class="card bg-white border border-sky-200 shadow-2xs scroll-mt-20">
+  <div class="card-body p-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+      <div>
+        <h2 class="font-bold text-sm text-slate-900">📈 Simulador de Inversión: 300 kg/día vs 600 kg/día, Cámara de Frío y Movilidad</h2>
+        <p class="text-[11px] text-slate-500">Evalúa el retorno estimado y cuánto IGV (18%) ahorras comprando los equipos <strong>con factura a nombre del RUC</strong>.</p>
+      </div>
+      <div class="flex flex-wrap gap-1.5 no-print">
+        <button type="button" onclick="aplicarPresetSim(300, 18000, 0, 0)" class="btn btn-xs btn-outline border-slate-300">Solo 300 kg</button>
+        <button type="button" onclick="aplicarPresetSim(600, 32000, 0, 0)" class="btn btn-xs btn-outline border-slate-300">Solo 600 kg</button>
+        <button type="button" onclick="aplicarPresetSim(300, 18000, 8000, 6000)" class="btn btn-xs btn-primary text-white">300 kg + Cám. + Mov.</button>
+        <button type="button" onclick="aplicarPresetSim(600, 32000, 12000, 8000)" class="btn btn-xs bg-cyan-700 hover:bg-cyan-800 border-cyan-700 text-white">600 kg + Cám. + Mov.</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs">
+      <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Máquina (S/)</label><input id="sim-maq" type="number" step="100" value="18000" oninput="recalcSimuladorHielo()" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Cámara Frío (S/)</label><input id="sim-cam" type="number" step="100" value="8000" oninput="recalcSimuladorHielo()" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Movilidad Frío (S/)</label><input id="sim-mov" type="number" step="100" value="6000" oninput="recalcSimuladorHielo()" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Cap. Nominal (kg/d)</label><input id="sim-cap" type="number" step="10" value="300" oninput="recalcSimuladorHielo()" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Eficiencia real (%)</label><input id="sim-efi" type="number" step="0.5" value="74.2" oninput="recalcSimuladorHielo()" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      <div class="flex items-end pb-1">
+        <label class="flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-emerald-800">
+          <input id="sim-fac" type="checkbox" checked onchange="recalcSimuladorHielo()" class="checkbox checkbox-xs checkbox-success" /> Con factura RUC
+        </label>
+      </div>
+      <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Precio prom. 1.5kg</label><input id="sim-precio" type="number" step="0.05" value="2.20" oninput="recalcSimuladorHielo()" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Costo var. 1.5kg</label><input id="sim-cvar" type="number" step="0.05" value="{{ '%.2f'|format(costo_bolsa.bolsa_15kg.costo_tecnico or 0.70) }}" oninput="recalcSimuladorHielo()" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Gastos fijos/mes (S/)</label><input id="sim-fijos" type="number" step="50" value="1500" oninput="recalcSimuladorHielo()" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">% Venta efectiva</label><input id="sim-ocup" type="number" step="5" min="5" max="100" value="80" oninput="recalcSimuladorHielo()" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+      <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
+        <div class="text-[10px] text-slate-500">Inversión Total</div>
+        <div id="sim-out-inv" class="text-base font-extrabold text-slate-900 tabular-nums">S/ {{ '{:,.2f}'.format(sim_default.inversion_total) }}</div>
+        <div id="sim-out-neta" class="text-[10px] text-slate-500 tabular-nums">Neta: S/ {{ '{:,.2f}'.format(sim_default.inversion_neta_sin_igv) }}</div>
+      </div>
+      <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
+        <div class="text-[10px] text-emerald-700 font-semibold">IGV Crédito Fiscal</div>
+        <div id="sim-out-igv" class="text-base font-extrabold text-emerald-700 tabular-nums">S/ {{ '{:,.2f}'.format(sim_default.igv_credito_fiscal) }}</div>
+        <div class="text-[10px] text-emerald-700/80">Ahorro con factura RUC</div>
+      </div>
+      <div class="rounded-xl bg-cyan-50 border border-cyan-200 p-3">
+        <div class="text-[10px] text-cyan-700 font-semibold">Capacidad Real</div>
+        <div id="sim-out-cap" class="text-base font-extrabold text-cyan-900 tabular-nums">{{ sim_default.capacidad_real_kg_dia }} kg/d</div>
+        <div id="sim-out-bdia" class="text-[10px] text-cyan-700 tabular-nums">~{{ sim_default.bolsas_15kg_dia }} bol. 1.5kg/d</div>
+      </div>
+      <div class="rounded-xl bg-amber-50 border border-amber-200 p-3">
+        <div class="text-[10px] text-amber-800 font-semibold">Punto Equilibrio</div>
+        <div id="sim-out-pe" class="text-base font-extrabold text-amber-900 tabular-nums">{{ sim_default.punto_equilibrio_bolsas_dia }} bol./d</div>
+        <div id="sim-out-pesoles" class="text-[10px] text-amber-700 tabular-nums">S/ {{ '{:,.2f}'.format(sim_default.punto_equilibrio_soles_mes) }}/mes</div>
+      </div>
+      <div class="rounded-xl bg-sky-50 border border-sky-200 p-3">
+        <div class="text-[10px] text-sky-700 font-semibold">Utilidad Est. / Mes</div>
+        <div id="sim-out-util" class="text-base font-extrabold text-sky-900 tabular-nums">S/ {{ '{:,.2f}'.format(sim_default.utilidad_mes) }}</div>
+        <div id="sim-out-vmes" class="text-[10px] text-sky-700 tabular-nums">Ventas: S/ {{ '{:,.0f}'.format(sim_default.ventas_mes) }}</div>
+      </div>
+      <div class="rounded-xl bg-slate-900 text-white p-3">
+        <div class="text-[10px] text-sky-200 font-semibold">Retorno (Payback)</div>
+        <div id="sim-out-pay" class="text-base font-extrabold tabular-nums">{{ (sim_default.payback_meses|string + ' meses') if sim_default.payback_meses else '—' }}</div>
+        <div class="text-[10px] text-slate-300">Sobre inversión neta</div>
+      </div>
+    </div>
+  </div>
+</section>
 
 <!-- Modales de Registro: Venta, Gasto y Stock -->
 <dialog id="modal-nueva-venta-hielo" class="modal">
@@ -673,6 +904,19 @@
           <select name="tipo" class="select select-bordered select-sm w-full bg-white">{% for t in TIPOS_MOV_HIELO %}<option value="{{ t }}">{{ LABELS_MOV.get(t, t) }}</option>{% endfor %}</select>
         </div>
         <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Cantidad (bolsas)</label><input type="number" id="ns-cantidad" name="cantidad" min="1" value="20" required oninput="actualizarDuracionStock('ns')" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Ubicación / Almacén</label>
+          <select name="ubicacion" class="select select-bordered select-sm w-full bg-white">{% for u_cod, u_nom in UBICACIONES_HIELO %}<option value="{{ u_cod }}">{{ u_nom }}</option>{% endfor %}</select>
+        </div>
+        <div>
+          <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Máquina (opcional)</label>
+          <select name="maquina_id" class="select select-bordered select-sm w-full bg-white">
+            <option value="">— No aplica —</option>
+            {% for mq in maquinas %}<option value="{{ mq.id }}">{{ mq.nombre }}</option>{% endfor %}
+          </select>
+        </div>
       </div>
 
       <!-- Sección separada: Horario de Producción (Madrugada / Turno) -->
@@ -855,6 +1099,19 @@
         </div>
         <div><label class="label py-0.5 font-semibold text-slate-600">Cantidad (bolsas)</label><input type="number" id="es-cantidad" name="cantidad" min="1" required oninput="actualizarDuracionStock('es')" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
       </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Ubicación / Almacén</label>
+          <select id="es-ubicacion" name="ubicacion" class="select select-bordered select-sm w-full bg-white">{% for u_cod, u_nom in UBICACIONES_HIELO %}<option value="{{ u_cod }}">{{ u_nom }}</option>{% endfor %}</select>
+        </div>
+        <div>
+          <label class="label py-0.5 font-semibold text-slate-600">Máquina (opcional)</label>
+          <select id="es-maquina" name="maquina_id" class="select select-bordered select-sm w-full bg-white">
+            <option value="">— No aplica —</option>
+            {% for mq in maquinas %}<option value="{{ mq.id }}">{{ mq.nombre }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
       <div class="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-1.5">
           <span class="font-bold text-[11px] text-indigo-950">⏱️ Horario de Producción (Madrugada / Turno)</span>
@@ -917,6 +1174,86 @@
   </div>
 </dialog>
 
+<!-- Modal Máquina / Equipo de Frío -->
+<dialog id="modal-maquina-hielo" class="modal">
+  <div class="modal-box bg-white max-w-lg">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h3 class="font-bold text-sm text-slate-900" id="mq-form-title">➕ Nuevo Equipo de Frío</h3>
+      <button type="button" onclick="closeModal('modal-maquina-hielo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/hielo/maquinas" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <input type="hidden" name="maquina_id" id="mq-id" value="" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Nombre *</label><input type="text" name="nombre" id="mq-nombre" required placeholder="Ej. Máquina Hielo 300 kg/24h" class="input input-bordered input-sm w-full bg-white" /></div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Tipo</label>
+          <select name="tipo" id="mq-tipo" class="select select-bordered select-sm w-full bg-white">{% for tc, tn in TIPOS_EQUIPO_HIELO %}<option value="{{ tc }}">{{ tn }}</option>{% endfor %}</select>
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Nominal (kg/d)</label><input type="number" step="0.1" min="0" name="capacidad_nominal_kg" id="mq-cap-nom" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Real (kg/d)</label><input type="number" step="0.1" min="0" name="capacidad_real_kg" id="mq-cap-real" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Bol. 1.5kg/d (0=auto)</label><input type="number" step="0.1" min="0" name="bolsas_15kg_dia" id="mq-bolsas" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Potencia (kW)</label><input type="number" step="0.01" min="0" name="potencia_kw" id="mq-kw" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Horas/día</label><input type="number" step="0.5" min="0" max="24" name="horas_dia" id="mq-horas" value="24" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Estado</label>
+          <select name="estado" id="mq-estado" class="select select-bordered select-sm w-full bg-white">
+            <option value="OPERATIVA">OPERATIVA</option>
+            <option value="PLANIFICADA">PLANIFICADA</option>
+            <option value="MANTENIMIENTO">MANTENIMIENTO</option>
+            <option value="INACTIVA">INACTIVA</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div class="col-span-2">
+          <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Adquisición</label>
+          <select name="adquisicion_tipo" id="mq-adq" class="select select-bordered select-sm w-full bg-white">{% for ac, an in TIPOS_ADQ_EQUIPO %}<option value="{{ ac }}">{{ an }}</option>{% endfor %}</select>
+        </div>
+        <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Vida útil (meses)</label><input type="number" min="1" name="vida_util_meses" id="mq-vida" value="60" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Costo adquisición (S/)</label><input type="number" step="0.01" min="0" name="costo_adquisicion" id="mq-costo" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Notas</label><input type="text" name="notas" id="mq-notas" class="input input-bordered input-sm w-full bg-white" /></div>
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-maquina-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Equipo</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal Ajustar Costos Base por Bolsa -->
+<dialog id="modal-costos-hielo" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h3 class="font-bold text-sm text-slate-900">⚙️ Parámetros de Costo por Bolsa</h3>
+      <button type="button" onclick="closeModal('modal-costos-hielo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/hielo/costos-config" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <div class="grid grid-cols-2 gap-2.5">
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Tarifa luz (S/ / kWh)</label><input type="number" step="0.01" min="0" name="hielo_tarifa_kwh" value="{{ costo_bolsa.parametros.tarifa_kwh }}" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Agua por 1.5 kg (S/)</label><input type="number" step="0.01" min="0" name="hielo_costo_agua_bolsa" value="{{ costo_bolsa.parametros.costo_agua_bolsa }}" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Bolsa+precinto 1.5kg (S/)</label><input type="number" step="0.01" min="0" name="hielo_costo_bolsa_15" value="{{ costo_bolsa.parametros.costo_bolsa_15 }}" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Bolsa+precinto 3kg (S/)</label><input type="number" step="0.01" min="0" name="hielo_costo_bolsa_30" value="{{ costo_bolsa.parametros.costo_bolsa_30 }}" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div class="col-span-2"><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Mano de obra por bolsa 1.5 kg (S/)</label><input type="number" step="0.01" min="0" name="hielo_costo_mo_bolsa" value="{{ costo_bolsa.parametros.costo_mo_bolsa }}" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-costos-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Costos</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 {% endblock %}
 
 {% block scripts %}
@@ -925,6 +1262,91 @@
   const HIELO_VENTAS_MAP = Object.fromEntries(({{ res.ventas | tojson }}).map(x => [x.id, x]));
   const HIELO_GASTOS_MAP = Object.fromEntries(({{ res.gastos | tojson }}).map(x => [x.id, x]));
   const HIELO_KARDEX_MAP = Object.fromEntries(({{ res.kardex | tojson }}).map(x => [x.id, x]));
+  const HIELO_MAQUINAS_MAP = Object.fromEntries(({{ maquinas | tojson }}).map(x => [x.id, x]));
+
+  function abrirNuevaMaquinaHielo() {
+    document.getElementById('mq-form-title').textContent = '➕ Nuevo Equipo de Frío';
+    document.getElementById('mq-id').value = '';
+    document.getElementById('mq-nombre').value = '';
+    document.getElementById('mq-tipo').value = 'MAQUINA_HIELO';
+    document.getElementById('mq-cap-nom').value = '300';
+    document.getElementById('mq-cap-real').value = '222';
+    document.getElementById('mq-bolsas').value = '0';
+    document.getElementById('mq-kw').value = '1.5';
+    document.getElementById('mq-horas').value = '24';
+    document.getElementById('mq-estado').value = 'PLANIFICADA';
+    document.getElementById('mq-adq').value = 'CON_FACTURA_RUC';
+    document.getElementById('mq-vida').value = '60';
+    document.getElementById('mq-costo').value = '0';
+    document.getElementById('mq-notas').value = '';
+    openModal('modal-maquina-hielo');
+  }
+
+  function abrirEditarMaquinaHielo(id) {
+    const mq = HIELO_MAQUINAS_MAP[id];
+    if (!mq) return;
+    document.getElementById('mq-form-title').textContent = '✏️ Editar Equipo #' + id;
+    document.getElementById('mq-id').value = mq.id;
+    document.getElementById('mq-nombre').value = mq.nombre || '';
+    document.getElementById('mq-tipo').value = mq.tipo || 'MAQUINA_HIELO';
+    document.getElementById('mq-cap-nom').value = mq.capacidad_nominal_kg || 0;
+    document.getElementById('mq-cap-real').value = mq.capacidad_real_kg || 0;
+    document.getElementById('mq-bolsas').value = mq.bolsas_15kg_dia || 0;
+    document.getElementById('mq-kw').value = mq.potencia_kw || 0;
+    document.getElementById('mq-horas').value = mq.horas_dia || 24;
+    document.getElementById('mq-estado').value = mq.estado || 'OPERATIVA';
+    document.getElementById('mq-adq').value = mq.adquisicion_tipo || 'PREOPERATIVO_SIN_FACTURA';
+    document.getElementById('mq-vida').value = mq.vida_util_meses || 60;
+    document.getElementById('mq-costo').value = mq.costo_adquisicion || 0;
+    document.getElementById('mq-notas').value = mq.notas || '';
+    openModal('modal-maquina-hielo');
+  }
+
+  function aplicarPresetSim(capNom, invMaq, invCam, invMov) {
+    document.getElementById('sim-cap').value = capNom;
+    document.getElementById('sim-maq').value = invMaq;
+    document.getElementById('sim-cam').value = invCam;
+    document.getElementById('sim-mov').value = invMov;
+    recalcSimuladorHielo();
+  }
+
+  function recalcSimuladorHielo() {
+    const maq = Math.max(0, parseFloat(document.getElementById('sim-maq').value || '0'));
+    const cam = Math.max(0, parseFloat(document.getElementById('sim-cam').value || '0'));
+    const mov = Math.max(0, parseFloat(document.getElementById('sim-mov').value || '0'));
+    const capNom = Math.max(1, parseFloat(document.getElementById('sim-cap').value || '300'));
+    const efi = Math.min(100, Math.max(10, parseFloat(document.getElementById('sim-efi').value || '74.2')));
+    const conFac = document.getElementById('sim-fac').checked;
+    const precio = Math.max(0.1, parseFloat(document.getElementById('sim-precio').value || '2.2'));
+    const cvar = Math.max(0, parseFloat(document.getElementById('sim-cvar').value || '0.7'));
+    const fijos = Math.max(0, parseFloat(document.getElementById('sim-fijos').value || '1500'));
+    const ocup = Math.min(100, Math.max(5, parseFloat(document.getElementById('sim-ocup').value || '80')));
+
+    const invTotal = maq + cam + mov;
+    const invNeta = conFac ? invTotal / 1.18 : invTotal;
+    const igv = conFac ? invTotal - invNeta : 0;
+    const capReal = capNom * (efi / 100);
+    const bolDia = capReal / 1.5;
+    const bolMesVend = bolDia * 30 * (ocup / 100);
+    const ventasMes = bolMesVend * precio;
+    const mcUnit = precio - cvar;
+    const utilMes = (bolMesVend * mcUnit) - fijos;
+    const peBolDia = mcUnit > 0 ? (fijos / mcUnit) / 30 : 0;
+    const peSolesMes = mcUnit > 0 ? (fijos / mcUnit) * precio : 0;
+    const payback = utilMes > 0 && invNeta > 0 ? (invNeta / utilMes).toFixed(1) + ' meses' : '—';
+
+    const fmt = (n) => 'S/ ' + n.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    document.getElementById('sim-out-inv').textContent = fmt(invTotal);
+    document.getElementById('sim-out-neta').textContent = 'Neta: ' + fmt(invNeta);
+    document.getElementById('sim-out-igv').textContent = fmt(igv);
+    document.getElementById('sim-out-cap').textContent = capReal.toFixed(1) + ' kg/d';
+    document.getElementById('sim-out-bdia').textContent = '~' + bolDia.toFixed(0) + ' bol. 1.5kg/d';
+    document.getElementById('sim-out-pe').textContent = peBolDia.toFixed(1) + ' bol./d';
+    document.getElementById('sim-out-pesoles').textContent = fmt(peSolesMes) + '/mes';
+    document.getElementById('sim-out-util').textContent = fmt(utilMes);
+    document.getElementById('sim-out-vmes').textContent = 'Ventas: S/ ' + Math.round(ventasMes).toLocaleString('es-PE');
+    document.getElementById('sim-out-pay').textContent = payback;
+  }
 
   async function cotizarHielo() {
     const prod = document.getElementById('hv-producto').value;
@@ -1144,6 +1566,8 @@
     document.getElementById('es-producto').value = m.producto || 'ICE15KG';
     document.getElementById('es-tipo').value = m.tipo || 'PRODUCCION';
     document.getElementById('es-cantidad').value = m.cantidad || 1;
+    document.getElementById('es-ubicacion').value = m.ubicacion || 'CAMARA_FRIO';
+    document.getElementById('es-maquina').value = m.maquina_id ? String(m.maquina_id) : '';
     document.getElementById('es-fi').value = m.fecha_inicio || '';
     document.getElementById('es-hi').value = m.hora_inicio || '';
     document.getElementById('es-ff').value = m.fecha_fin || '';

@@ -31,6 +31,7 @@
             <th>Comprobante</th>
             <th>Fecha</th>
             <th>Cliente</th>
+            <th>Portal SUNAT SOL</th>
             <th class="text-right">Total</th>
             <th class="text-right">Acciones</th>
           </tr>
@@ -41,6 +42,15 @@
             <td class="font-mono font-bold text-emerald-700 whitespace-nowrap">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
             <td class="whitespace-nowrap">{{ v.fecha }}</td>
             <td>{{ v.cliente }}</td>
+            <td class="whitespace-nowrap">
+              {% if v.sunat_portal_estado == 'EMITIDO_PORTAL' %}
+              <span class="pill pill-green">✅ {{ v.sunat_portal_nro or 'Emitido' }}</span>
+              {% elif v.sunat_portal_estado == 'NO_APLICA' %}
+              <span class="pill pill-slate">No aplica</span>
+              {% else %}
+              <span class="pill pill-amber">⏳ Pendiente SOL</span>
+              {% endif %}
+            </td>
             <td class="text-right font-bold tabular-nums whitespace-nowrap">S/ {{ "%.2f"|format(v.total) }}</td>
             <td class="text-right whitespace-nowrap space-x-1">
               <a href="/comprobantes/venta/{{ v.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700">🖨️ Imprimir</a>
@@ -49,7 +59,7 @@
           </tr>
           {% else %}
           <tr>
-            <td colspan="5" class="text-center text-slate-400 py-5">Aún no hay boletas ni facturas emitidas.</td>
+            <td colspan="6" class="text-center text-slate-400 py-5">Aún no hay boletas ni facturas emitidas.</td>
           </tr>
           {% endfor %}
         </tbody>
