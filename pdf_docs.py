@@ -743,3 +743,228 @@ def generar_pdf_documento_comercial(cfg: Dict[str, Any], det: Dict[str, Any]) ->
         pdf.text(pdf.MARGIN_X, max(28.0, y_foot), str(cfg["doc_pie_pagina"])[:105], size=7.5, rgb=muted)
 
     return pdf.to_bytes()
+
+
+def construir_doc_data_hielo(
+    cfg: Dict[str, Any],
+    venta: Dict[str, Any],
+    formato: str = "NOTA",
+    oficial_codigo: str = "",
+) -> Dict[str, Any]:
+    """Estructura JSON unificada para renderizar Nota de Pedido / Boleta / Factura de Hielo a PNG."""
+    fmt = (formato or venta.get("tipo_comprobante") or "NOTA").strip().upper()
+    if fmt in ("01", "FACTURA"):
+        fmt = "FACTURA"
+    elif fmt in ("03", "BOLETA"):
+        fmt = "BOLETA"
+    else:
+        fmt = "NOTA"
+
+    es_anul = int(venta.get("anulada") or 0) == 1
+    es_prog = (not es_anul) and ((venta.get("estado_entrega") or "ENTREGADO").upper() == "PROGRAMADO")
+    es_preop = (venta.get("periodo_contable") or "PREOPERATIVO").upper() != "OPERATIVO"
+    tiene_oficial = bool(oficial_codigo)
+    cod_np = codigo_nota_pedido_hielo(venta)
+
+    if fmt == "FACTURA":
+        titulo_doc = "FACTURA ELECTRÓNICA" if tiene_oficial else "FACTURA (REFERENCIAL)"
+        codigo_doc = oficial_codigo or f"PRE-F-{cod_np}"
+    elif fmt == "BOLETA":
+        titulo_doc = "BOLETA DE VENTA" if tiene_oficial else "BOLETA (REFERENCIAL)"
+        codigo_doc = oficial_codigo or f"PRE-B-{cod_np}"
+    else:
+        titulo_doc = "NOTA DE PEDIDO HIELO"
+        codigo_doc = cod_np
+
+    if es_anul:
+        estado_badge, estado_texto = "ANULADA", "ESTADO: ANULADA"
+    elif es_prog:
+        estado_badge, estado_texto = "PROGRAMADO", "PEDIDO PROGRAMADO · PENDIENTE DE ENTREGA"
+    else:
+        estado_badge, estado_texto = "ENTREGADO", "ESTADO: ENTREGADO"
+
+    dni_raw = str(venta.get("dni") or "").strip()
+    doc_label = "RUC" if len(dni_raw) == 11 and dni_raw.isdigit() else "DNI/Doc."
+    sede_txt = str(venta.get("sede_nombre") or "").strip()
+    dist_txt = str(venta.get("distrito") or "Ancón").strip()
+    ubicacion = f"{dist_txt} — {sede_txt}" if sede_txt else dist_txt
+
+    if es_prog:
+        ent_lbl = "Entrega programada"
+        ent_val = f"{venta.get('fecha_entrega_programada') or venta.get('fecha') or ''} {venta.get('hora_entrega_programada') or ''}".strip()
+    else:
+        ent_lbl = "Fecha entrega"
+        ent_val = str(venta.get("fecha_entrega_real") or venta.get("fecha") or "")
+
+    prod_cod = str(venta.get("producto") or "")
+    prod_lbl = (
+        "Hielo bolsa 1.5 kg (cubos cristalinos)"
+        if prod_cod == "ICE15KG"
+        else ("Hielo bolsa 3 kg (cubos cristalinos)" if prod_cod == "ICE3KG" else prod_cod)
+    )
+    qty = int(venta.get("cantidad") or 0)
+    pu = float(venta.get("precio_unit") or 0.0)
+    sub = float(venta.get("subtotal") or (qty * pu))
+    bono = int(venta.get("bonificacion") or 0)
+    deliv = float(venta.get("delivery_cobrado") or 0.0)
+    total = float(venta.get("total") or (sub + deliv))
+    pagado = float(venta.get("pagado") or 0.0)
+    saldo = 0.0 if es_anul else max(0.0, round(total - pagado, 2))
+
+    items_out: List[Dict[str, Any]] = [
+        {"cantidad": qty, "descripcion": prod_lbl, "detalle": "", "p_unit": round(pu, 2), "importe": round(sub, 2), "es_bono": False}
+    ]
+    if bono > 0:
+        items_out.append({
+            "cantidad": bono,
+            "descripcion": f"BONIFICACIÓN: {prod_lbl}",
+            "detalle": "Gratis por volumen",
+            "p_unit": 0.0,
+            "importe": 0.0,
+            "es_bono": True,
+        })
+    if deliv > 0:
+        items_out.append({
+            "cantidad": 1,
+            "descripcion": f"Delivery / envío ({dist_txt})",
+            "detalle": "",
+            "p_unit": round(deliv, 2),
+            "importe": round(deliv, 2),
+            "es_bono": False,
+        })
+
+    mostrar_igv = fmt in ("BOLETA", "FACTURA")
+    base = round(total / (1.0 + IGV_RATE), 2) if mostrar_igv else 0.0
+    igv = round(total - base, 2) if mostrar_igv else 0.0
+    es_ref_preop = bool(mostrar_igv and not tiene_oficial and es_preop)
+    leyenda = (
+        "DOCUMENTO REFERENCIAL PREOPERATIVO: Sin efecto tributario hasta el inicio oficial en SUNAT."
+        if es_ref_preop else ""
+    )
+
+    return {
+        "brand_color": str(cfg.get("doc_color") or "#0f2942"),
+        "nombre_comercial": str(cfg.get("nombre_comercial") or "ACQUA Nova"),
+        "razon_social": str(cfg.get("razon_social") or ""),
+        "ruc": str(cfg.get("ruc") or ""),
+        "direccion": str(cfg.get("direccion") or ""),
+        "telefono": str(cfg.get("whatsapp_empresa") or cfg.get("telefono") or "981190707"),
+        "registro_sanitario": str(cfg.get("registro_sanitario") or "-"),
+        "titulo_doc": titulo_doc,
+        "codigo_doc": codigo_doc,
+        "fecha": str(venta.get("fecha") or ""),
+        "estado_badge": estado_badge,
+        "estado_texto": estado_texto,
+        "es_referencial_preop": es_ref_preop,
+        "cliente": str(venta.get("cliente_nombre") or "Clientes varios"),
+        "doc_label": doc_label,
+        "doc_num": dni_raw or "-",
+        "ubicacion": ubicacion,
+        "telefono_cliente": str(venta.get("telefono") or "-"),
+        "entrega_label": ent_lbl,
+        "entrega_valor": ent_val,
+        "medio_pago": str(venta.get("medio_pago") or "EFECTIVO"),
+        "items": items_out,
+        "mostrar_igv": mostrar_igv,
+        "descuento_monto": 0.0,
+        "base": base,
+        "igv": igv,
+        "op_gratuitas": 0.0,
+        "total": round(total, 2),
+        "mostrar_pagos_venta": True,
+        "pagado_label": "Adelanto pagado" if es_prog else "Monto pagado",
+        "pagado": round(pagado, 2),
+        "saldo": saldo,
+        "observaciones": str(venta.get("observaciones") or "").strip(),
+        "leyenda": leyenda,
+        "metodos_pago": [{"label": lbl, "value": det} for lbl, det in metodos_pago_lineas(cfg)],
+        "pie_pagina": str(cfg.get("doc_pie_pagina") or "Gracias por su preferencia.").strip(),
+    }
+
+
+def construir_doc_data_comercial(cfg: Dict[str, Any], det: Dict[str, Any]) -> Dict[str, Any]:
+    """Estructura JSON unificada para renderizar Boleta / Factura / Cotización oficial a PNG."""
+    doc = det["doc"]
+    items = det.get("items") or []
+    bonos = det.get("items_bonificacion") or []
+    tipo_vista = str(det.get("tipo_vista") or "DOCUMENTO").upper()
+    total_op_gratuitas = float(det.get("total_op_gratuitas") or 0.0)
+
+    doc_num = str(doc.get("doc_num") or "").strip()
+    doc_label = "RUC" if str(doc.get("doc_tipo") or "") == "6" else "DNI"
+    entrega_val = "Recojo en planta" if doc.get("es_recojo_planta") else f"{doc.get('direccion') or '-'} ({doc.get('zona') or 'General'})"
+    if tipo_vista == "COTIZACION":
+        ent_lbl = "Vigencia"
+        ent_info = f"{doc.get('vigencia_dias') or 7} días calendario"
+        estado_badge, estado_texto = "COTIZACION", f"COTIZACIÓN · VIGENCIA {doc.get('vigencia_dias') or 7} DÍAS"
+    else:
+        ent_lbl = "Medio de pago"
+        ent_info = str(doc.get("medio_pago") or "-")
+        estado_badge, estado_texto = "ENTREGADO", f"{tipo_vista} EMITIDA"
+
+    items_out: List[Dict[str, Any]] = []
+    for it in items:
+        det_ln = ""
+        if cfg.get("doc_mostrar_lotes") == "1" and it.get("lote_codigo"):
+            det_ln = f"Lote: {it['lote_codigo']} (Venc: {it.get('lote_venc') or '-'})"
+        items_out.append({
+            "cantidad": int(it.get("cantidad") or 0),
+            "descripcion": str(it.get("nombre_prod") or it.get("producto") or ""),
+            "detalle": det_ln,
+            "p_unit": round(float(it.get("precio_unit") or 0.0), 2),
+            "importe": round(float(it.get("subtotal") or 0.0), 2),
+            "es_bono": False,
+        })
+
+    leyenda = ""
+    if cfg.get("doc_mostrar_bonos") == "1" and bonos:
+        for b in bonos:
+            items_out.append({
+                "cantidad": int(b.get("cantidad") or 0),
+                "descripcion": f"{b.get('nombre_prod') or ''} — BONIFICACIÓN COMERCIAL",
+                "detalle": str(b.get("detalle_origen") or f"Cód. {b.get('tipo_afectacion_igv') or '15'} Op. Gratuita"),
+                "p_unit": round(float(b.get("valor_ref_unit") or 0.0), 2),
+                "importe": 0.0,
+                "es_bono": True,
+            })
+        leyenda = "LEYENDA 1002 (SUNAT UBL 2.1): TRANSFERENCIA GRATUITA DE UN BIEN Y/O SERVICIO PRESTADO GRATUITAMENTE."
+
+    mp_list = [{"label": lbl, "value": det_mp} for lbl, det_mp in metodos_pago_lineas(cfg)]
+    return {
+        "brand_color": str(cfg.get("doc_color") or "#0f2942"),
+        "nombre_comercial": str(cfg.get("nombre_comercial") or "ACQUA Nova"),
+        "razon_social": str(cfg.get("razon_social") or ""),
+        "ruc": str(cfg.get("ruc") or ""),
+        "direccion": str(cfg.get("direccion") or ""),
+        "telefono": str(cfg.get("whatsapp_empresa") or cfg.get("telefono") or "981190707"),
+        "registro_sanitario": str(cfg.get("registro_sanitario") or "-"),
+        "titulo_doc": tipo_vista,
+        "codigo_doc": str(doc.get("codigo") or ""),
+        "fecha": str(doc.get("fecha") or ""),
+        "estado_badge": estado_badge,
+        "estado_texto": estado_texto,
+        "es_referencial_preop": False,
+        "cliente": str(doc.get("cliente") or "-"),
+        "doc_label": doc_label,
+        "doc_num": doc_num or "-",
+        "ubicacion": entrega_val,
+        "telefono_cliente": str(doc.get("telefono") or "-"),
+        "entrega_label": ent_lbl,
+        "entrega_valor": ent_info,
+        "medio_pago": str(doc.get("medio_pago") or "-"),
+        "items": items_out,
+        "mostrar_igv": True,
+        "descuento_monto": round(float(doc.get("descuento_monto") or 0.0), 2),
+        "base": round(float(doc.get("base") or 0.0), 2),
+        "igv": round(float(doc.get("igv") or 0.0), 2),
+        "op_gratuitas": round(total_op_gratuitas, 2) if cfg.get("doc_mostrar_bonos") == "1" else 0.0,
+        "total": round(float(doc.get("total") or 0.0), 2),
+        "mostrar_pagos_venta": False,
+        "pagado_label": "",
+        "pagado": 0.0,
+        "saldo": 0.0,
+        "observaciones": str(doc.get("observaciones") or "").strip(),
+        "leyenda": leyenda,
+        "metodos_pago": mp_list,
+        "pie_pagina": str(cfg.get("doc_pie_pagina") or "Gracias por su preferencia.").strip(),
+    }

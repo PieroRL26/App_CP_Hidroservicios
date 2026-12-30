@@ -20,6 +20,7 @@ import security
 from database import db_session, reconciliar_kardex_hielo
 from pdf_docs import (
     codigo_nota_pedido_hielo,
+    construir_doc_data_hielo,
     generar_pdf_nota_pedido_hielo,
     metodos_pago_lineas,
     resumen_metodos_pago_texto,
@@ -178,7 +179,10 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS", last_ve
         last_venta_wa_url = ""
         last_venta_pdf_url = ""
         last_venta_pdf_filename = ""
+        last_venta_doc_data_url = ""
+        last_venta_img_filename = ""
         last_venta_oficial_cod = ""
+        last_venta_oficial_url = ""
         last_venta_codigo_np = ""
         if last_venta_id and last_venta_id > 0:
             lv_row = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(last_venta_id),)).fetchone()
@@ -186,11 +190,15 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS", last_ve
                 last_venta = dict(lv_row)
                 last_venta_codigo_np = codigo_nota_pedido_hielo(last_venta)
                 last_venta_oficial_cod = _codigo_oficial_hielo(conn, last_venta)
+                if last_venta.get("venta_oficial_id"):
+                    last_venta_oficial_url = f"/comprobantes/venta/{int(last_venta['venta_oficial_id'])}"
                 fmt_lv = _formato_doc_hielo(last_venta.get("tipo_comprobante") or "NOTA")
                 last_venta_wa_url = _build_wa_url_hielo(ctx["cfg"], last_venta, fmt_lv, last_venta_oficial_cod)
                 last_venta_pdf_url = f"/hielo/ventas/{last_venta['id']}/pdf?formato={fmt_lv}"
+                last_venta_doc_data_url = f"/api/hielo/ventas/{last_venta['id']}/doc-data?formato={fmt_lv}"
                 pref_lv = {"FACTURA": "Factura", "BOLETA": "Boleta"}.get(fmt_lv, "NotaPedido")
                 last_venta_pdf_filename = f"{pref_lv}_{last_venta_codigo_np}.pdf"
+                last_venta_img_filename = f"{pref_lv}_{last_venta_codigo_np}.png"
         ctx.update({
             "periodo": per,
             "fase": fase_ok,
@@ -205,7 +213,10 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS", last_ve
             "last_venta_wa_url": last_venta_wa_url,
             "last_venta_pdf_url": last_venta_pdf_url,
             "last_venta_pdf_filename": last_venta_pdf_filename,
+            "last_venta_doc_data_url": last_venta_doc_data_url,
+            "last_venta_img_filename": last_venta_img_filename,
             "last_venta_oficial_cod": last_venta_oficial_cod,
+            "last_venta_oficial_url": last_venta_oficial_url,
             "clientes": clientes_listado(conn),
             "sedes_por_cliente": listar_todas_sedes_por_cliente(conn),
             "productos_paralelos": res.get("productos_paralelos", []),
@@ -605,6 +616,20 @@ def post_hielo_marcar_programado(
         return redir(f"/hielo?periodo={per}&fase={fase_ok}", err=str(exc))
 
 
+@router.get("/api/hielo/ventas/{venta_id}/doc-data")
+def api_hielo_venta_doc_data(request: Request, venta_id: int, formato: str = Query("")):
+    with db_session() as conn:
+        user = require_module(request, conn, "hielo")
+        row = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
+        if not row:
+            return JSONResponse({"detail": "Pedido de hielo no encontrado."}, status_code=404)
+        v = dict(row)
+        ctx = base_ctx(request, "hielo", f"Doc {venta_id}", conn, user)
+        fmt = _formato_doc_hielo(formato, v.get("tipo_comprobante") or "NOTA")
+        oficial_cod = _codigo_oficial_hielo(conn, v)
+        return JSONResponse(construir_doc_data_hielo(ctx["cfg"], v, formato=fmt, oficial_codigo=oficial_cod))
+
+
 @router.get("/hielo/ventas/{venta_id}/pdf")
 def hielo_venta_pdf(
     request: Request,
@@ -660,6 +685,8 @@ def hielo_ticket_page(request: Request, venta_id: int, formato: str = Query(""))
         pref = {"FACTURA": "Factura", "BOLETA": "Boleta"}.get(fmt, "NotaPedido")
         pdf_url = f"/hielo/ventas/{venta_id}/pdf?formato={fmt}"
         pdf_filename = f"{pref}_{cod_np}.pdf"
+        doc_data_url = f"/api/hielo/ventas/{venta_id}/doc-data?formato={fmt}"
+        img_filename = f"{pref}_{cod_np}.png"
         ctx.update({
             "v": v,
             "codigo_np": cod_np,
@@ -668,6 +695,8 @@ def hielo_ticket_page(request: Request, venta_id: int, formato: str = Query(""))
             "oficial_codigo": oficial_cod,
             "pdf_url": pdf_url,
             "pdf_filename": pdf_filename,
+            "doc_data_url": doc_data_url,
+            "img_filename": img_filename,
             "wa_url": wa_url,
             "maps_link": maps_link,
         })

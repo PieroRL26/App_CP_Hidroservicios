@@ -169,8 +169,10 @@
   </div>
 
   <div class="actions">
-    <button type="button" class="act-btn wa" onclick="compartirPdfWhatsApp('{{ pdf_url }}', '{{ pdf_filename }}', '{{ wa_url }}', this)">📲 Enviar PDF por WhatsApp</button>
+    <button type="button" class="act-btn wa" onclick="compartirPdfWhatsApp('{{ pdf_url }}', '{{ pdf_filename }}', '{{ wa_url }}', this)">📲 PDF WhatsApp</button>
+    <button type="button" class="act-btn wa" style="background:#059669;border-color:#059669;" onclick="compartirImagenWhatsApp('{{ doc_data_url }}', '{{ img_filename }}', '{{ wa_url }}', this)">🖼️ Imagen WhatsApp</button>
     <a href="{{ pdf_url }}&download=1" class="act-btn primary">📄 Descargar PDF</a>
+    <button type="button" class="act-btn" onclick="descargarImagenDocumento('{{ doc_data_url }}', '{{ img_filename }}', this)">💾 Descargar PNG</button>
     <button type="button" onclick="window.print()" class="act-btn">🖨️ Imprimir</button>
     {% if not es_anul %}
     <button type="button" class="act-btn amber" onclick="document.getElementById('dlg-emitir-comp').showModal()">🧾 Emitir Boleta / Factura</button>

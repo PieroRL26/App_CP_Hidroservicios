@@ -42,11 +42,17 @@
     </div>
     <div class="flex flex-wrap gap-2">
       {% if pdf_url %}
-      <button type="button" onclick="compartirPdfWhatsApp('{{ pdf_url }}', '{{ pdf_filename }}', '{{ wa_url|default('') }}', this)" class="btn btn-success btn-sm text-white">📲 Enviar PDF por WhatsApp</button>
+      <button type="button" onclick="compartirPdfWhatsApp('{{ pdf_url }}', '{{ pdf_filename }}', '{{ wa_url|default('') }}', this)" class="btn btn-success btn-sm text-white">📲 PDF WhatsApp</button>
+      {% if doc_data_url %}
+      <button type="button" onclick="compartirImagenWhatsApp('{{ doc_data_url }}', '{{ img_filename }}', '{{ wa_url|default('') }}', this)" class="btn btn-sm bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white">🖼️ Imagen WhatsApp</button>
+      {% endif %}
       <a href="{{ pdf_url }}?download=1" class="btn btn-outline btn-sm border-sky-300 text-sky-700">📄 Descargar PDF</a>
+      {% if doc_data_url %}
+      <button type="button" onclick="descargarImagenDocumento('{{ doc_data_url }}', '{{ img_filename }}', this)" class="btn btn-outline btn-sm border-emerald-300 text-emerald-700">💾 Descargar PNG</button>
+      {% endif %}
       {% endif %}
       <a href="{{ '/comprobantes/cotizacion/' ~ doc.id ~ '/ubl-json' if tipo_vista == 'COTIZACION' else '/comprobantes/venta/' ~ doc.id ~ '/ubl-json' }}" class="btn btn-outline btn-sm border-slate-300 text-slate-700">📄 JSON UBL 2.1</a>
-      <button onclick="window.print()" class="btn btn-primary btn-sm">🖨️ Imprimir / Guardar PDF</button>
+      <button onclick="window.print()" class="btn btn-primary btn-sm">🖨️ Imprimir</button>
     </div>
   </div>
 

@@ -10,7 +10,7 @@ import prediction_engine
 import security
 from database import db_session
 from models import MEDIOS_PAGO_VENTA, VentaIn
-from pdf_docs import generar_pdf_documento_comercial
+from pdf_docs import construir_doc_data_comercial, generar_pdf_documento_comercial
 from routers.deps import base_ctx, redir, require_module, templates
 from services import (
     BusinessError,
@@ -102,9 +102,23 @@ def ver_comprobante_venta(request: Request, venta_id: int):
         ctx.update({
             "pdf_url": f"/comprobantes/venta/{venta_id}/pdf",
             "pdf_filename": f"{det['tipo_vista']}_{det['doc']['codigo']}.pdf",
+            "doc_data_url": f"/api/comprobantes/venta/{venta_id}/doc-data",
+            "img_filename": f"{det['tipo_vista']}_{det['doc']['codigo']}.png",
             "wa_url": _build_wa_url_comercial(ctx["cfg"], det),
         })
         return templates.TemplateResponse(request, "documento_imprimible.html", ctx)
+
+
+@router.get("/api/comprobantes/venta/{venta_id}/doc-data")
+def api_comprobante_venta_doc_data(request: Request, venta_id: int):
+    with db_session() as conn:
+        user = require_module(request, conn, "comprobantes")
+        try:
+            det = venta_detalle_imprimible(conn, venta_id)
+        except BusinessError as e:
+            raise HTTPException(404, str(e))
+        ctx = base_ctx(request, "comprobantes", det["doc"]["codigo"], conn, user)
+        return JSONResponse(construir_doc_data_comercial(ctx["cfg"], det))
 
 
 @router.get("/comprobantes/venta/{venta_id}/pdf")
@@ -142,9 +156,23 @@ def ver_cotizacion(request: Request, cot_id: int):
         ctx.update({
             "pdf_url": f"/comprobantes/cotizacion/{cot_id}/pdf",
             "pdf_filename": f"Cotizacion_{det['doc']['codigo']}.pdf",
+            "doc_data_url": f"/api/comprobantes/cotizacion/{cot_id}/doc-data",
+            "img_filename": f"Cotizacion_{det['doc']['codigo']}.png",
             "wa_url": _build_wa_url_comercial(ctx["cfg"], det),
         })
         return templates.TemplateResponse(request, "documento_imprimible.html", ctx)
+
+
+@router.get("/api/comprobantes/cotizacion/{cot_id}/doc-data")
+def api_comprobante_cotizacion_doc_data(request: Request, cot_id: int):
+    with db_session() as conn:
+        user = require_module(request, conn, "comprobantes")
+        try:
+            det = cotizacion_detalle(conn, cot_id)
+        except BusinessError as e:
+            raise HTTPException(404, str(e))
+        ctx = base_ctx(request, "comprobantes", det["doc"]["codigo"], conn, user)
+        return JSONResponse(construir_doc_data_comercial(ctx["cfg"], det))
 
 
 @router.get("/comprobantes/cotizacion/{cot_id}/pdf")

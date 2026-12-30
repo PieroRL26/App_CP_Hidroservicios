@@ -90,13 +90,18 @@
       <span class="font-extrabold tabular-nums">S/ {{ '%.2f'|format(last_venta.total) }}</span>
       {% if last_venta_oficial_cod %}<span class="pill pill-sky py-0">{{ last_venta_oficial_cod }}</span>{% endif %}
     </div>
-    <div class="text-[11px] text-emerald-800 mt-0.5">Envía la Nota de Pedido en PDF por WhatsApp o emite Boleta / Factura ahora mismo.</div>
+    <div class="text-[11px] text-emerald-800 mt-0.5">Envía la Nota de Pedido en PDF o Imagen por WhatsApp, o emite Boleta / Factura ahora mismo.</div>
   </div>
   <div class="flex flex-wrap items-center gap-1.5 shrink-0">
     <button type="button" onclick="compartirPdfWhatsApp('{{ last_venta_pdf_url }}', '{{ last_venta_pdf_filename }}', '{{ last_venta_wa_url }}', this)" class="btn btn-xs btn-success text-white">📲 Enviar PDF WA</button>
+    <button type="button" onclick="compartirImagenWhatsApp('{{ last_venta_doc_data_url }}', '{{ last_venta_img_filename }}', '{{ last_venta_wa_url }}', this)" class="btn btn-xs bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white">🖼️ Imagen WA</button>
     <a href="{{ last_venta_pdf_url }}&download=1" class="btn btn-xs btn-outline border-emerald-500 text-emerald-900 bg-white">📄 PDF</a>
     <a href="/hielo/ventas/{{ last_venta.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-ghost border border-emerald-300 bg-white text-emerald-900">🧾 Ver Nota</a>
+    {% if last_venta_oficial_url %}
+    <a href="{{ last_venta_oficial_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-sky-400 text-sky-900 bg-sky-50">🏛️ {{ last_venta_oficial_cod }}</a>
+    {% else %}
     <button type="button" onclick="abrirModalComprobanteHielo({{ last_venta.id }})" class="btn btn-xs btn-outline border-amber-400 text-amber-900 bg-amber-50">Boleta / Fact.</button>
+    {% endif %}
     <a href="/hielo?periodo={{ periodo }}&fase={{ fase }}" class="btn btn-xs btn-ghost text-slate-500" title="Ocultar">✕</a>
   </div>
 </div>

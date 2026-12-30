@@ -503,3 +503,451 @@ async function compartirPdfWhatsApp(pdfUrl, filename, waUrl, btnEl) {
     }
   }
 }
+
+// ===== Renderizado de Nota de Pedido / Boleta / Factura / Cotización a Imagen PNG de alta nitidez =====
+function _canvasWrapLines(ctx, text, maxW) {
+  const raw = String(text || '').trim();
+  if (!raw) return [];
+  const words = raw.split(/\s+/);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    const test = line ? line + ' ' + w : w;
+    if (ctx.measureText(test).width > maxW && line) {
+      lines.push(line);
+      line = w;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function _canvasRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+async function renderizarDocDataAPngBlob(data) {
+  const W = 820;
+  const PAD = 34;
+  const INNER = W - PAD * 2;
+  const brand = /^#[0-9a-fA-F]{6}$/.test(data.brand_color || '') ? data.brand_color : '#0f2942';
+  const items = Array.isArray(data.items) ? data.items : [];
+  const mp = Array.isArray(data.metodos_pago) ? data.metodos_pago : [];
+
+  // Canvas temporal para medir texto y calcular altura exacta sin recortes
+  const mCanvas = document.createElement('canvas');
+  const mCtx = mCanvas.getContext('2d');
+
+  let H = 0;
+  H += 24;   // margen superior
+  H += 126;  // cabecera marca + caja código
+  H += 16 + 38; // cinta de estado
+  H += 16 + 104; // caja cliente
+  H += 18 + 34;  // header tabla items
+  const itemHeights = items.map((it) => {
+    mCtx.font = '600 15px system-ui, -apple-system, sans-serif';
+    const dLines = _canvasWrapLines(mCtx, it.descripcion || '', 415);
+    const extra = it.detalle ? 18 : 0;
+    return Math.max(42, dLines.length * 19 + extra + 18);
+  });
+  H += itemHeights.reduce((a, b) => a + b, 0);
+  H += 20; // espacio totales
+  if (data.mostrar_igv) {
+    if (Number(data.descuento_monto || 0) > 0) H += 22;
+    H += 44; // base + igv
+    if (Number(data.op_gratuitas || 0) > 0) H += 22;
+  }
+  H += 46; // caja TOTAL
+  if (data.mostrar_pagos_venta) H += 52; // pagado + saldo
+  mCtx.font = '13.5px system-ui, -apple-system, sans-serif';
+  const obsLines = data.observaciones ? _canvasWrapLines(mCtx, data.observaciones, INNER - 24) : [];
+  if (obsLines.length) H += 22 + obsLines.length * 18 + 14;
+  const leyLines = data.leyenda ? _canvasWrapLines(mCtx, data.leyenda, INNER - 24) : [];
+  if (leyLines.length) H += 18 + leyLines.length * 17 + 16;
+  if (mp.length) H += 38 + mp.length * 24 + 14;
+  H += 56; // pie de página
+
+  const scale = 2; // Retina para máxima nitidez en WhatsApp
+  const canvas = document.createElement('canvas');
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+
+  // Fondo blanco
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+
+  let y = 24;
+
+  // Cabecera
+  _canvasRoundRect(ctx, PAD, y, INNER, 126, 14);
+  ctx.fillStyle = brand;
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 28px system-ui, -apple-system, sans-serif';
+  ctx.fillText(String(data.nombre_comercial || 'ACQUA Nova'), PAD + 22, y + 44);
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.font = '600 13.5px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`${data.razon_social || ''}  ·  RUC ${data.ruc || ''}`, PAD + 22, y + 68);
+  ctx.fillStyle = 'rgba(255,255,255,0.82)';
+  ctx.font = '12.5px system-ui, -apple-system, sans-serif';
+  if (data.direccion) ctx.fillText(String(data.direccion).slice(0, 62), PAD + 22, y + 89);
+  ctx.fillText(`WhatsApp: ${data.telefono || ''}  ·  Reg. Sanit.: ${data.registro_sanitario || '-'}`, PAD + 22, y + 109);
+
+  // Caja código derecha
+  const boxW = 248;
+  const boxH = 92;
+  const boxX = PAD + INNER - boxW - 18;
+  const boxY = y + 17;
+  _canvasRoundRect(ctx, boxX, boxY, boxW, boxH, 10);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = brand;
+  ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+  ctx.fillText(String(data.titulo_doc || 'DOCUMENTO'), boxX + boxW / 2, boxY + 26);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '800 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText(String(data.codigo_doc || ''), boxX + boxW / 2, boxY + 54);
+  ctx.fillStyle = '#64748b';
+  ctx.font = '600 12.5px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`Fecha: ${data.fecha || ''}`, boxX + boxW / 2, boxY + 76);
+  ctx.textAlign = 'left';
+
+  y += 126 + 16;
+
+  // Cinta estado
+  let bBg = '#dcfce7', bFg = '#047857', bBd = '#86efac';
+  if (data.estado_badge === 'ANULADA') { bBg = '#fee2e2'; bFg = '#b91c1c'; bBd = '#fca5a5'; }
+  else if (data.estado_badge === 'PROGRAMADO') { bBg = '#fef3c7'; bFg = '#92400e'; bBd = '#fcd34d'; }
+  else if (data.estado_badge === 'COTIZACION') { bBg = '#e0f2fe'; bFg = '#0369a1'; bBd = '#7dd3fc'; }
+
+  _canvasRoundRect(ctx, PAD, y, INNER, 38, 8);
+  ctx.fillStyle = bBg;
+  ctx.fill();
+  ctx.strokeStyle = bBd;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.fillStyle = bFg;
+  ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+  ctx.fillText(String(data.estado_texto || ''), PAD + 16, y + 24);
+  if (data.es_referencial_preop) {
+    ctx.textAlign = 'right';
+    ctx.font = '800 11px system-ui, -apple-system, sans-serif';
+    ctx.fillText('REFERENCIAL PREOPERATIVO', PAD + INNER - 14, y + 23);
+    ctx.textAlign = 'left';
+  }
+  y += 38 + 16;
+
+  // Caja cliente
+  _canvasRoundRect(ctx, PAD, y, INNER, 104, 10);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fill();
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  const colL = PAD + 18;
+  const colR = PAD + INNER * 0.56;
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 14px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`Cliente: ${String(data.cliente || '').slice(0, 40)}`, colL, y + 28);
+  ctx.fillText(`${data.doc_label || 'Doc.'}: ${data.doc_num || '-'}`, colR, y + 28);
+
+  ctx.fillStyle = '#334155';
+  ctx.font = '13.5px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`Entrega: ${String(data.ubicacion || '-').slice(0, 42)}`, colL, y + 54);
+  ctx.fillText(`Teléfono: ${data.telefono_cliente || '-'}`, colR, y + 54);
+  ctx.fillText(`${data.entrega_label || 'Fecha'}: ${data.entrega_valor || '-'}`, colL, y + 80);
+  ctx.fillText(`Pago: ${data.medio_pago || '-'}`, colR, y + 80);
+  y += 104 + 18;
+
+  // Tabla header
+  _canvasRoundRect(ctx, PAD, y, INNER, 34, 6);
+  ctx.fillStyle = '#eff6ff';
+  ctx.fill();
+  ctx.fillStyle = '#1e293b';
+  ctx.font = '800 12px system-ui, -apple-system, sans-serif';
+  ctx.fillText('CANT.', PAD + 14, y + 22);
+  ctx.fillText('DESCRIPCIÓN', PAD + 80, y + 22);
+  ctx.textAlign = 'right';
+  ctx.fillText('P. UNIT.', PAD + INNER - 140, y + 22);
+  ctx.fillText('IMPORTE', PAD + INNER - 14, y + 22);
+  ctx.textAlign = 'left';
+  y += 34;
+
+  // Filas de ítems
+  items.forEach((it, idx) => {
+    const rh = itemHeights[idx];
+    if (it.es_bono) {
+      ctx.fillStyle = '#ecfdf5';
+      ctx.fillRect(PAD, y, INNER, rh);
+    }
+    ctx.fillStyle = it.es_bono ? '#047857' : '#0f172a';
+    ctx.font = '700 15px system-ui, -apple-system, sans-serif';
+    ctx.fillText(String(it.cantidad ?? 0), PAD + 16, y + 25);
+
+    ctx.font = '600 15px system-ui, -apple-system, sans-serif';
+    const dLines = _canvasWrapLines(ctx, it.descripcion || '', 415);
+    dLines.forEach((ln, li) => {
+      ctx.fillText(ln, PAD + 80, y + 25 + li * 19);
+    });
+    if (it.detalle) {
+      ctx.fillStyle = it.es_bono ? '#065f46' : '#64748b';
+      ctx.font = '12px system-ui, -apple-system, sans-serif';
+      ctx.fillText(String(it.detalle).slice(0, 62), PAD + 80, y + 25 + dLines.length * 19);
+    }
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = it.es_bono ? '#047857' : '#334155';
+    ctx.font = '14px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(fmtSoles(it.p_unit), PAD + INNER - 140, y + 25);
+    ctx.fillStyle = it.es_bono ? '#047857' : '#0f172a';
+    ctx.font = '700 14.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(fmtSoles(it.importe), PAD + INNER - 14, y + 25);
+    ctx.textAlign = 'left';
+
+    y += rh;
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(PAD, y);
+    ctx.lineTo(PAD + INNER, y);
+    ctx.stroke();
+  });
+
+  y += 20;
+
+  // Bloque de totales alineado a la derecha
+  const totW = 310;
+  const totX = PAD + INNER - totW;
+  const drawTotRow = (label, value, color) => {
+    ctx.fillStyle = color || '#475569';
+    ctx.font = '600 13.5px system-ui, -apple-system, sans-serif';
+    ctx.fillText(label, totX + 8, y + 14);
+    ctx.textAlign = 'right';
+    ctx.font = '700 14px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(value, PAD + INNER - 12, y + 14);
+    ctx.textAlign = 'left';
+    y += 22;
+  };
+  if (data.mostrar_igv) {
+    if (Number(data.descuento_monto || 0) > 0) drawTotRow('Descuento Fidelidad:', '- ' + fmtSoles(data.descuento_monto), '#b45309');
+    drawTotRow('Op. Gravada (Base):', fmtSoles(data.base), '#475569');
+    drawTotRow('IGV (18%):', fmtSoles(data.igv), '#475569');
+    if (Number(data.op_gratuitas || 0) > 0) drawTotRow('Op. Gratuitas (Ref.):', fmtSoles(data.op_gratuitas), '#92400e');
+  }
+
+  _canvasRoundRect(ctx, totX, y, totW, 38, 8);
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fill();
+  ctx.strokeStyle = brand;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.fillStyle = brand;
+  ctx.font = '800 16px system-ui, -apple-system, sans-serif';
+  ctx.fillText('TOTAL:', totX + 12, y + 25);
+  ctx.textAlign = 'right';
+  ctx.font = '800 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText(fmtSoles(data.total), PAD + INNER - 12, y + 25);
+  ctx.textAlign = 'left';
+  y += 46;
+
+  if (data.mostrar_pagos_venta) {
+    drawTotRow((data.pagado_label || 'Pagado') + ':', fmtSoles(data.pagado), '#0f172a');
+    const saldoNum = Number(data.saldo || 0);
+    if (saldoNum > 0.01) drawTotRow('SALDO PENDIENTE:', fmtSoles(saldoNum), '#b91c1c');
+    else drawTotRow('ESTADO PAGO:', 'CANCELADO', '#047857');
+    y += 8;
+  }
+
+  if (obsLines.length) {
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+    ctx.fillText('Observaciones:', PAD, y + 14);
+    y += 22;
+    ctx.fillStyle = '#475569';
+    ctx.font = '13.5px system-ui, -apple-system, sans-serif';
+    obsLines.forEach((ln) => {
+      ctx.fillText(ln, PAD, y + 12);
+      y += 18;
+    });
+    y += 14;
+  }
+
+  if (leyLines.length) {
+    const lh = 16 + leyLines.length * 17;
+    _canvasRoundRect(ctx, PAD, y, INNER, lh, 8);
+    ctx.fillStyle = '#fffbeb';
+    ctx.fill();
+    ctx.strokeStyle = '#fcd34d';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.fillStyle = '#92400e';
+    ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+    leyLines.forEach((ln, li) => {
+      ctx.fillText(ln, PAD + 12, y + 20 + li * 17);
+    });
+    y += lh + 16;
+  }
+
+  if (mp.length) {
+    const mpH = 38 + mp.length * 24;
+    _canvasRoundRect(ctx, PAD, y, INNER, mpH, 10);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = brand;
+    ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+    ctx.fillText('MÉTODOS DE PAGO', PAD + 16, y + 24);
+    mp.forEach((m, mi) => {
+      const my = y + 48 + mi * 24;
+      ctx.fillStyle = '#334155';
+      ctx.font = '700 13.5px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`${m.label}:`, PAD + 16, my);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '700 13.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillText(String(m.value || ''), PAD + INNER - 16, my);
+      ctx.textAlign = 'left';
+    });
+    y += mpH + 14;
+  }
+
+  // Pie de página
+  ctx.setLineDash([5, 4]);
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(PAD, y + 6);
+  ctx.lineTo(PAD + INNER, y + 6);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#64748b';
+  ctx.font = '12.5px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(String(data.pie_pagina || 'Gracias por su preferencia.').slice(0, 96), W / 2, y + 30);
+  ctx.textAlign = 'left';
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('No se pudo convertir el comprobante a imagen PNG.'));
+    }, 'image/png', 1.0);
+  });
+}
+
+async function _obtenerPngDesdeUrl(docDataUrl) {
+  const resp = await fetch(docDataUrl, { credentials: 'same-origin' });
+  if (!resp.ok) throw new Error('No se pudo obtener los datos del documento.');
+  const data = await resp.json();
+  return renderizarDocDataAPngBlob(data);
+}
+
+async function descargarImagenDocumento(docDataUrl, filename, btnEl) {
+  const safeName = String(filename || 'comprobante.png').replace(/[^\w.\-]+/g, '_');
+  const orig = btnEl ? btnEl.textContent : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = '⏳ Generando PNG...';
+  }
+  try {
+    const blob = await _obtenerPngDesdeUrl(docDataUrl);
+    const urlObj = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = urlObj;
+    a.download = safeName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(urlObj), 4000);
+    if (btnEl) {
+      btnEl.textContent = '✅ PNG descargado';
+      setTimeout(() => { btnEl.textContent = orig; }, 2600);
+    }
+  } catch (err) {
+    alert((err && err.message) ? err.message : 'No se pudo descargar la imagen.');
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      if (btnEl.textContent === '⏳ Generando PNG...') btnEl.textContent = orig;
+    }
+  }
+}
+
+async function compartirImagenWhatsApp(docDataUrl, filename, waUrl, btnEl) {
+  const safeName = String(filename || 'comprobante.png').replace(/[^\w.\-]+/g, '_');
+  const orig = btnEl ? btnEl.textContent : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = '⏳ Generando imagen...';
+  }
+  try {
+    const blob = await _obtenerPngDesdeUrl(docDataUrl);
+    const file = new File([blob], safeName, { type: 'image/png' });
+
+    if (navigator.canShare && navigator.canShare({ files: [file] }) && typeof navigator.share === 'function') {
+      await navigator.share({
+        title: safeName.replace(/\.png$/i, ''),
+        text: 'Adjunto comprobante en imagen de ACQUA Nova.',
+        files: [file],
+      });
+      return;
+    }
+
+    // Escritorio: intentar copiar imagen al portapapeles (Ctrl+V directo en WA Web) + descargar + abrir WA
+    let copiada = false;
+    if (navigator.clipboard && typeof ClipboardItem === 'function') {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        copiada = true;
+      } catch (_e) {}
+    }
+    const urlObj = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = urlObj;
+    a.download = safeName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(urlObj), 4000);
+
+    if (waUrl) {
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+    }
+    if (btnEl) {
+      btnEl.textContent = copiada ? '✅ Copiada (Ctrl+V en WA) y descargada' : '✅ PNG descargado — adjúntalo en WA';
+      setTimeout(() => { btnEl.textContent = orig; }, 4000);
+    } else {
+      alert(copiada ? 'Imagen copiada al portapapeles y descargada. Pégala con Ctrl+V en WhatsApp.' : 'Imagen descargada (' + safeName + '). Adjúntala en WhatsApp.');
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    alert((err && err.message) ? err.message : 'No se pudo compartir la imagen.');
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      if (btnEl.textContent === '⏳ Generando imagen...') btnEl.textContent = orig;
+    }
+  }
+}
