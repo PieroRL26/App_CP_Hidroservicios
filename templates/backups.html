@@ -215,7 +215,7 @@
   <div class="pt-3 mt-3 border-t border-slate-100">
     <p class="text-xs text-slate-500 mb-3">Sube un respaldo <code>.db</code> validado. Antes de sobrescribir, el sistema guarda automáticamente un respaldo previo de seguridad.</p>
     <form method="post" action="/backups/restaurar" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2 text-xs" onsubmit="return confirm('¿Restaurar toda la base de datos desde el archivo seleccionado?')">
-      <input type="file" name="archivo" accept=".db" required class="file-input file-input-bordered file-input-sm flex-1 min-w-[220px] bg-white" />
+      <input type="file" name="archivo" accept=".db" required class="file-input file-input-bordered file-input-sm w-full sm:w-auto sm:flex-1 sm:min-w-[220px] bg-white" />
       <button type="submit" class="btn btn-warning btn-sm">♻️ Subir y Restaurar BD</button>
     </form>
   </div>

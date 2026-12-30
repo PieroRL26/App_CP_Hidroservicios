@@ -167,7 +167,7 @@
         </label>
         <div id="nl-encargado-wrap" class="{{ '' if cfg.bloqueo_calidad_activo == '0' else 'hidden' }} flex flex-wrap items-center gap-2">
           <label class="text-[11px] font-semibold text-slate-700">Encargado que autoriza (*):</label>
-          <select id="nl-encargado" name="encargado_liberacion" class="select select-bordered select-xs bg-white min-w-[260px]" {{ 'required' if cfg.bloqueo_calidad_activo == '0' else '' }}>
+          <select id="nl-encargado" name="encargado_liberacion" class="select select-bordered select-xs bg-white w-full sm:w-auto sm:min-w-[240px]" {{ 'required' if cfg.bloqueo_calidad_activo == '0' else '' }}>
             <option value="">— Seleccionar encargado autorizado —</option>
             {% for enc in ENCARGADOS_CALIDAD %}
             <option value="{{ enc }}">{{ enc }}</option>

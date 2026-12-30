@@ -138,6 +138,13 @@ function fmtSoles(n) {
   return 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function closeSidebarMobile() {
+  const sb = document.getElementById('sidebar');
+  const bd = document.getElementById('sidebar-backdrop');
+  if (sb) sb.classList.add('-translate-x-full');
+  if (bd) bd.classList.add('hidden');
+}
+
 function toggleSidebar() {
   const isDesktop = window.innerWidth >= 1024;
   if (isDesktop) {
@@ -145,7 +152,11 @@ function toggleSidebar() {
     localStorage.setItem('acqua_sidebar_collapsed', document.body.classList.contains('sidebar-collapsed') ? '1' : '0');
   } else {
     const sb = document.getElementById('sidebar');
-    if (sb) sb.classList.toggle('-translate-x-full');
+    const bd = document.getElementById('sidebar-backdrop');
+    if (sb) {
+      const hidden = sb.classList.toggle('-translate-x-full');
+      if (bd) bd.classList.toggle('hidden', hidden);
+    }
   }
 }
 
@@ -178,6 +189,9 @@ document.addEventListener('keydown', (e) => {
   const pop = document.getElementById('alerts-popover');
   if (pop && !pop.classList.contains('hidden')) {
     pop.classList.add('hidden');
+  }
+  if (window.innerWidth < 1024) {
+    closeSidebarMobile();
   }
   const catModal = document.getElementById('modal-catalogo-nuevo');
   if (catModal && catModal.hasAttribute('open')) {

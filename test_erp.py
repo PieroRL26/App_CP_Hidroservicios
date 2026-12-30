@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4232,7 +4232,7 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "4.9.0"
+    assert APP_VERSION == "5.0.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4274,6 +4274,48 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
         assert 'body[data-erp-skin="slate"]' in css
         assert 'body[data-erp-skin="emerald"]' in css
         assert ".kpi-card-clickable" in css
+
+
+def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
+    """ERP v5.0.0: anti-desborde móvil, popover responsive, nav móvil 5 accesos,
+    wrappers de tabla dedicados y tuning de lectura SQLite (WAL + cache 16MB + mmap + busy_timeout).
+    """
+    import app as erp_app
+    import database
+    from models import APP_VERSION
+
+    assert APP_VERSION == "5.0.0"
+    with database.db_session(seeded_env) as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) >= 15000
+        assert abs(int(conn.execute("PRAGMA cache_size").fetchone()[0])) >= 16000
+        assert int(conn.execute("PRAGMA mmap_size").fetchone()[0]) >= 67108864
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+
+        html_dash = client.get("/").text
+        assert 'id="sidebar-backdrop"' in html_dash
+        assert 'rel="preconnect" href="https://cdn.jsdelivr.net"' in html_dash
+        assert "fixed inset-x-3 top-14" in html_dash
+        assert "grid-cols-5" in html_dash
+
+        css = client.get("/static/styles.css").text
+        assert "overflow-x: clip" in css
+        assert "@media (max-width: 640px)" in css
+        assert "dialog.modal .modal-box" in css
+        assert "body.erp-dark .bg-sky-50" in css
+
+        html_h = client.get("/hielo").text
+        assert "flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4" in html_h
+
+        html_prod = client.get("/productos").text
+        assert "overflow-x-auto -mx-1 px-1" in html_prod
+
+        html_cli = client.get("/clientes").text
+        assert "overflow-x-auto -mx-1 px-1" in html_cli
+
 
 
 

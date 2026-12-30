@@ -36,7 +36,7 @@
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2 shrink-0 no-print">
+    <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0 no-print">
       <form method="get" action="/hielo" class="flex items-center gap-1.5">
         <input type="hidden" name="fase" value="{{ fase }}" />
         <input
@@ -91,46 +91,46 @@
 {% set hk15 = res.hoy_kpi.ICE15KG %}
 {% set hk30 = res.hoy_kpi.ICE3KG %}
 <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-2.5">
-  <button type="button" onclick="abrirHieloKpi('flujo')" class="kpi-card-clickable bg-white border {{ 'border-emerald-200' if res.flujo_neto >= 0 else 'border-red-200' }} rounded-xl p-3 shadow-2xs">
-    <div class="flex items-center justify-between gap-1">
+  <button type="button" onclick="abrirHieloKpi('flujo')" class="kpi-card-clickable bg-white border {{ 'border-emerald-200' if res.flujo_neto >= 0 else 'border-red-200' }} rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="flex items-center justify-between gap-1 w-full">
       <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Flujo Neto</span>
       <span class="text-[10px] font-bold {{ 'text-emerald-700' if res.flujo_neto >= 0 else 'text-rose-700' }}">{{ res.margen_caja_pct }}%</span>
     </div>
-    <div class="text-lg font-extrabold tabular-nums mt-0.5 {{ 'text-emerald-700' if res.flujo_neto >= 0 else 'text-red-700' }}">S/ {{ '%.2f'|format(res.flujo_neto) }}</div>
-    <div class="flex items-center justify-between text-[10px] text-slate-400"><span>{{ 'Histórico' if periodo == 'TODOS' else periodo }}</span><span class="kpi-hint text-sky-600 font-bold">↗</span></div>
+    <div class="text-base sm:text-lg font-extrabold tabular-nums mt-0.5 {{ 'text-emerald-700' if res.flujo_neto >= 0 else 'text-red-700' }}">S/ {{ '%.2f'|format(res.flujo_neto) }}</div>
+    <div class="flex items-center justify-between w-full text-[10px] text-slate-400"><span>{{ 'Histórico' if periodo == 'TODOS' else periodo }}</span><span class="kpi-hint text-sky-600 font-bold">↗</span></div>
   </button>
-  <button type="button" onclick="abrirHieloKpi('cobrado')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
+  <button type="button" onclick="abrirHieloKpi('cobrado')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Cobrado</div>
-    <div class="text-lg font-extrabold tabular-nums text-sky-700 mt-0.5">S/ {{ '%.2f'|format(res.cobrado_total) }}</div>
-    <div class="flex items-center justify-between text-[10px] text-slate-400">
-      <span>Entreg.: S/ {{ '%.0f'|format(res.ventas_total) }}{% if (res.adelantos_programados_periodo or 0) > 0 %} · Adel.: S/ {{ '%.0f'|format(res.adelantos_programados_periodo) }}{% endif %}</span>
-      <span class="kpi-hint text-sky-600 font-bold">↗</span>
+    <div class="text-base sm:text-lg font-extrabold tabular-nums text-sky-700 mt-0.5">S/ {{ '%.2f'|format(res.cobrado_total) }}</div>
+    <div class="flex items-center justify-between w-full gap-1 text-[10px] text-slate-400">
+      <span class="truncate">Ent.: S/ {{ '%.0f'|format(res.ventas_total) }}{% if (res.adelantos_programados_periodo or 0) > 0 %} · Ad.: S/ {{ '%.0f'|format(res.adelantos_programados_periodo) }}{% endif %}</span>
+      <span class="kpi-hint text-sky-600 font-bold shrink-0">↗</span>
     </div>
   </button>
-  <button type="button" onclick="abrirHieloKpi('gastos')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
+  <button type="button" onclick="abrirHieloKpi('gastos')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Gastos</div>
-    <div class="text-lg font-extrabold tabular-nums text-rose-700 mt-0.5">S/ {{ '%.2f'|format(res.gastos_total) }}</div>
-    <div class="flex items-center justify-between text-[10px] text-slate-400"><span>{{ res.gastos|length }} reg.</span><span class="kpi-hint text-sky-600 font-bold">↗</span></div>
+    <div class="text-base sm:text-lg font-extrabold tabular-nums text-rose-700 mt-0.5">S/ {{ '%.2f'|format(res.gastos_total) }}</div>
+    <div class="flex items-center justify-between w-full text-[10px] text-slate-400"><span>{{ res.gastos|length }} reg.</span><span class="kpi-hint text-sky-600 font-bold">↗</span></div>
   </button>
-  <button type="button" onclick="abrirHieloKpi('por_cobrar')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
+  <button type="button" onclick="abrirHieloKpi('por_cobrar')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Por Cobrar</div>
-    <div class="text-lg font-extrabold tabular-nums text-amber-600 mt-0.5">S/ {{ '%.2f'|format(res.por_cobrar) }}</div>
-    <div class="flex items-center justify-between text-[10px] text-slate-400"><span>Deliv.: S/ {{ '%.0f'|format(res.delivery_total) }}</span><span class="kpi-hint text-sky-600 font-bold">↗</span></div>
+    <div class="text-base sm:text-lg font-extrabold tabular-nums text-amber-600 mt-0.5">S/ {{ '%.2f'|format(res.por_cobrar) }}</div>
+    <div class="flex items-center justify-between w-full text-[10px] text-slate-400"><span>Deliv.: S/ {{ '%.0f'|format(res.delivery_total) }}</span><span class="kpi-hint text-sky-600 font-bold">↗</span></div>
   </button>
-  <button type="button" onclick="abrirHieloKpi('caja_acum')" class="kpi-card-clickable bg-gradient-to-br from-slate-900 to-sky-950 text-white border border-slate-800 rounded-xl p-3 shadow-2xs">
+  <button type="button" onclick="abrirHieloKpi('caja_acum')" class="kpi-card-clickable bg-gradient-to-br from-slate-900 to-sky-950 text-white border border-slate-800 rounded-xl p-2.5 sm:p-3 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-sky-200">Caja Acum.</div>
-    <div class="text-lg font-extrabold tabular-nums mt-0.5">S/ {{ '%.2f'|format(res.saldo_acumulado_caja) }}</div>
-    <div class="flex items-center justify-between text-[10px] text-slate-300"><span>Hist. total</span><span class="kpi-hint text-sky-300 font-bold">↗</span></div>
+    <div class="text-base sm:text-lg font-extrabold tabular-nums mt-0.5">S/ {{ '%.2f'|format(res.saldo_acumulado_caja) }}</div>
+    <div class="flex items-center justify-between w-full text-[10px] text-slate-300"><span>Hist. total</span><span class="kpi-hint text-sky-300 font-bold">↗</span></div>
   </button>
-  <button type="button" onclick="abrirHieloKpi('hoy15')" class="kpi-card-clickable bg-gradient-to-br from-sky-50 to-cyan-50 border border-cyan-200 rounded-xl p-3 shadow-2xs">
-    <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-cyan-800"><span>❄️ Entreg. Hoy 1.5 kg</span><span class="kpi-hint text-sky-700">↗</span></div>
-    <div class="text-lg font-extrabold tabular-nums text-slate-900 mt-0.5">{{ hk15.bolsas_hoy }} bol.</div>
-    <div class="text-[10px] text-cyan-800 tabular-nums">Prom {{ '%.1f'|format(hk15.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.0f'|format(hk15.monto_hoy) }}{% if (hk15.pendientes_entrega_hoy or 0) > 0 %} · <strong>Pend.: {{ hk15.pendientes_entrega_hoy }}</strong>{% endif %}</div>
+  <button type="button" onclick="abrirHieloKpi('hoy15')" class="kpi-card-clickable bg-gradient-to-br from-sky-50 to-cyan-50 border border-cyan-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="flex items-center justify-between w-full gap-1 text-[10px] font-bold uppercase tracking-wider text-cyan-800"><span class="truncate">❄️ Hoy 1.5 kg</span><span class="kpi-hint text-sky-700 shrink-0">↗</span></div>
+    <div class="text-base sm:text-lg font-extrabold tabular-nums text-slate-900 mt-0.5">{{ hk15.bolsas_hoy }} bol.</div>
+    <div class="text-[10px] text-cyan-800 tabular-nums leading-tight break-words">Prom {{ '%.1f'|format(hk15.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.0f'|format(hk15.monto_hoy) }}{% if (hk15.pendientes_entrega_hoy or 0) > 0 %} · <strong>Pend.: {{ hk15.pendientes_entrega_hoy }}</strong>{% endif %}</div>
   </button>
-  <button type="button" onclick="abrirHieloKpi('hoy30')" class="kpi-card-clickable bg-gradient-to-br from-indigo-50 to-sky-50 border border-indigo-200 rounded-xl p-3 shadow-2xs">
-    <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-indigo-800"><span>🧊 Entreg. Hoy 3 kg</span><span class="kpi-hint text-indigo-700">↗</span></div>
-    <div class="text-lg font-extrabold tabular-nums text-slate-900 mt-0.5">{{ hk30.bolsas_hoy }} bol.</div>
-    <div class="text-[10px] text-indigo-800 tabular-nums">Prom {{ '%.1f'|format(hk30.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.0f'|format(hk30.monto_hoy) }}{% if (hk30.pendientes_entrega_hoy or 0) > 0 %} · <strong>Pend.: {{ hk30.pendientes_entrega_hoy }}</strong>{% endif %}</div>
+  <button type="button" onclick="abrirHieloKpi('hoy30')" class="kpi-card-clickable col-span-2 md:col-span-1 bg-gradient-to-br from-indigo-50 to-sky-50 border border-indigo-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="flex items-center justify-between w-full gap-1 text-[10px] font-bold uppercase tracking-wider text-indigo-800"><span class="truncate">🧊 Hoy 3 kg</span><span class="kpi-hint text-indigo-700 shrink-0">↗</span></div>
+    <div class="text-base sm:text-lg font-extrabold tabular-nums text-slate-900 mt-0.5">{{ hk30.bolsas_hoy }} bol.</div>
+    <div class="text-[10px] text-indigo-800 tabular-nums leading-tight break-words">Prom {{ '%.1f'|format(hk30.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.0f'|format(hk30.monto_hoy) }}{% if (hk30.pendientes_entrega_hoy or 0) > 0 %} · <strong>Pend.: {{ hk30.pendientes_entrega_hoy }}</strong>{% endif %}</div>
   </button>
 </div>
 
@@ -162,8 +162,8 @@
   {% set s30 = res.stock.ICE3KG %}
 
   <div class="card bg-white border border-cyan-100 shadow-2xs">
-    <div class="card-body p-4 flex-row items-center justify-between gap-4">
-      <div class="space-y-1">
+    <div class="card-body p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
+      <div class="space-y-1 min-w-0">
         <div class="flex items-center gap-2 flex-wrap">
           <span class="text-lg">❄️</span>
           <h3 class="font-bold text-sm text-slate-900">Hielo Bolsa 1.5 kg</h3>
@@ -179,7 +179,7 @@
           {{ p15.pedidos }} entreg. · {{ p15.bonificacion }} bono · Ingresado: +{{ p15.producido_periodo }} bol.
         </div>
       </div>
-      <div class="text-right tabular-nums shrink-0">
+      <div class="text-left sm:text-right tabular-nums shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
         <div class="text-lg font-extrabold text-slate-900">{{ p15.unidades }} <span class="text-xs font-semibold text-slate-500">vend.</span></div>
         <div class="text-xs font-bold text-sky-700">S/ {{ '%.2f'|format(p15.total) }} <span class="font-normal text-slate-400">(cob. S/ {{ '%.2f'|format(p15.cobrado) }})</span></div>
       </div>
@@ -187,8 +187,8 @@
   </div>
 
   <div class="card bg-white border border-sky-100 shadow-2xs">
-    <div class="card-body p-4 flex-row items-center justify-between gap-4">
-      <div class="space-y-1">
+    <div class="card-body p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
+      <div class="space-y-1 min-w-0">
         <div class="flex items-center gap-2 flex-wrap">
           <span class="text-lg">🧊</span>
           <h3 class="font-bold text-sm text-slate-900">Hielo Bolsa 3 kg</h3>
@@ -204,7 +204,7 @@
           {{ p30.pedidos }} entreg. · {{ p30.bonificacion }} bono · Ingresado: +{{ p30.producido_periodo }} bol.
         </div>
       </div>
-      <div class="text-right tabular-nums shrink-0">
+      <div class="text-left sm:text-right tabular-nums shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
         <div class="text-lg font-extrabold text-slate-900">{{ p30.unidades }} <span class="text-xs font-semibold text-slate-500">vend.</span></div>
         <div class="text-xs font-bold text-sky-700">S/ {{ '%.2f'|format(p30.total) }} <span class="font-normal text-slate-400">(cob. S/ {{ '%.2f'|format(p30.cobrado) }})</span></div>
       </div>
@@ -225,7 +225,7 @@
   {% set pstat = res.por_producto.get(pp.codigo, {}) %}
   {% set pstk = res.stock.get(pp.codigo, {}) %}
   <div class="card bg-white border border-slate-200 shadow-2xs">
-    <div class="card-body p-3.5 flex-row items-center justify-between gap-3">
+    <div class="card-body p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
       <div class="min-w-0 space-y-1">
         <div class="flex items-center gap-1.5 flex-wrap">
           <span class="cat-chip cat-{{ pp.categoria }}">{{ pp.categoria_icono }} {{ pp.sku }}</span>
@@ -274,12 +274,12 @@
     <div class="grid grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
       {% for ub_cod, ub_nom in UBICACIONES_HIELO %}
       {% set ust = stock_ubicaciones.get(ub_cod, {'ICE15KG': 0, 'ICE3KG': 0, 'total_bolsas': 0, 'kg_total': 0}) %}
-      <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 flex items-center justify-between gap-2">
-        <div>
-          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">{{ ub_nom }}</div>
+      <div class="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 flex items-center justify-between gap-2 min-w-0">
+        <div class="min-w-0">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate" title="{{ ub_nom }}">{{ ub_nom }}</div>
           <div class="text-[10px] text-slate-500 tabular-nums">1.5kg: {{ ust.ICE15KG }} · 3kg: {{ ust.ICE3KG }}</div>
         </div>
-        <div class="text-right tabular-nums">
+        <div class="text-right tabular-nums shrink-0">
           <div class="text-sm font-extrabold text-slate-900">{{ ust.total_bolsas }} bol.</div>
           <div class="text-[10px] text-cyan-700">~{{ ust.kg_total }} kg</div>
         </div>

@@ -9,6 +9,8 @@
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" href="/static/icon.svg" />
   <title>{{ title }} · {{ cfg.nombre_comercial }} ERP</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin />
   <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
   <script src="https://cdn.tailwindcss.com"></script>
   {% block head_extra %}{% endblock %}
@@ -128,10 +130,11 @@
       </div>
     </div>
   </aside>
+  <div id="sidebar-backdrop" onclick="closeSidebarMobile()" class="hidden fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-[1px] lg:hidden" aria-hidden="true"></div>
 
   <!-- Main Workspace -->
   <div id="main-wrap" class="flex-1 lg:ml-64 flex flex-col min-w-0 transition-all duration-200">
-    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 shadow-2xs">
+    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 sm:gap-3 shadow-2xs">
       <div class="flex items-center gap-3 min-w-0">
         <button onclick="toggleSidebar()" class="btn btn-ghost btn-sm border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shrink-0" title="Mostrar / ocultar menú de módulos">☰</button>
         <div class="min-w-0">
@@ -148,7 +151,7 @@
         </div>
       </div>
 
-      <div class="flex items-center gap-2 relative shrink-0">
+      <div class="flex items-center gap-1.5 sm:gap-2 relative shrink-0">
         <button type="button" id="btn-dark-toggle" onclick="toggleDarkMode()" class="btn btn-ghost btn-xs border border-slate-200 bg-white hover:bg-slate-50 text-slate-600" title="Cambiar modo claro / oscuro">🌙</button>
         <button type="button" onclick="toggleCompactMode()" class="hidden sm:inline-flex btn btn-ghost btn-xs border border-slate-200 bg-white hover:bg-slate-50 text-slate-600" title="Alternar densidad compacta de tablas">↕</button>
         <button type="button" onclick="abrirCmdPalette()" class="hidden sm:inline-flex items-center gap-1.5 btn btn-ghost btn-xs border border-slate-200 bg-white hover:bg-slate-50 text-slate-600" title="Ir rápido a cualquier módulo (Ctrl+K)">
@@ -185,7 +188,7 @@
           {% if alertas|length > 0 %}
           <span class="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span>
           {% endif %}
-          <span>🔔 Alertas</span>
+          <span>🔔<span class="hidden sm:inline"> Alertas</span></span>
           {% if alertas|length > 0 %}
           <span class="pill pill-red">{{ alertas|length }}</span>
           {% else %}
@@ -195,8 +198,8 @@
 
         <div class="dropdown dropdown-end">
           <label tabindex="0" class="btn btn-ghost btn-xs border border-slate-200 bg-slate-50 hover:bg-slate-100 gap-1.5">
-            <span class="font-semibold text-slate-700">{{ user.usuario }}</span>
-            <span class="pill pill-sky">{{ user.rol }}</span>
+            <span class="font-semibold text-slate-700 max-w-[4.5rem] sm:max-w-none truncate">{{ user.usuario }}</span>
+            <span class="hidden sm:inline-flex pill pill-sky">{{ user.rol }}</span>
           </label>
           <ul tabindex="0" class="dropdown-content menu p-2 shadow-xl bg-white border border-slate-200 rounded-xl w-56 text-xs z-50 mt-1 space-y-1">
             <li class="menu-title text-[10px]">{{ user.nombre }}</li>
@@ -222,7 +225,7 @@
           </ul>
         </div>
 
-        <div id="alerts-popover" class="hidden absolute right-0 top-10 w-[22rem] sm:w-[27rem] bg-white border border-slate-200 rounded-2xl shadow-2xl p-3.5 z-50 space-y-2.5 max-h-[30rem] overflow-y-auto">
+        <div id="alerts-popover" class="hidden fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:right-0 sm:top-10 sm:w-[27rem] bg-white border border-slate-200 rounded-2xl shadow-2xl p-3.5 z-50 space-y-2.5 max-h-[75dvh] sm:max-h-[30rem] overflow-y-auto">
           <div class="flex items-center justify-between border-b border-slate-200 pb-2">
             <div class="text-xs font-bold text-slate-900">Centro de Alertas Operativas y Sanitarias</div>
             <span class="text-[10px] font-semibold text-slate-500">{{ alertas|length }} activa(s)</span>
@@ -247,7 +250,7 @@
       </div>
     </header>
 
-    <main class="flex-1 p-3 sm:p-5 pb-20 lg:pb-5 space-y-4 max-w-[1600px] w-full mx-auto">
+    <main class="flex-1 p-2.5 sm:p-4 pb-20 lg:pb-5 space-y-3 max-w-[1600px] w-full mx-auto min-w-0">
       {% if msg %}
       <div class="erp-flash-msg alert alert-success text-xs sm:text-sm py-2.5 shadow-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl">
         <span>✅ {{ msg }}</span>
@@ -280,10 +283,11 @@
   </dialog>
 
   <!-- Barra inferior fija para celular -->
-  <nav aria-label="Navegación rápida móvil" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-4 h-14 text-[10px] font-semibold text-slate-600 no-print">
+  <nav aria-label="Navegación rápida móvil" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 h-14 text-[10px] font-semibold text-slate-600 no-print">
     <a href="/" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav == 'dashboard' else '' }}"><span class="text-base leading-none">📊</span><span>Inicio</span></a>
     <a href="/hielo" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav == 'hielo' else '' }}"><span class="text-base leading-none">🧊</span><span>Hielo</span></a>
-    <a href="/productos" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav == 'productos' else '' }}"><span class="text-base leading-none">🏷️</span><span>Productos</span></a>
+    <a href="/productos" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav == 'productos' else '' }}"><span class="text-base leading-none">🏷️</span><span>Prod.</span></a>
+    <a href="/clientes" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav in ('clientes', 'radar', 'logistica') else '' }}"><span class="text-base leading-none">👥</span><span>Clientes</span></a>
     <button type="button" onclick="toggleSidebar()" class="flex flex-col items-center justify-center gap-0.5"><span class="text-base leading-none">☰</span><span>Menú</span></button>
   </nav>
 

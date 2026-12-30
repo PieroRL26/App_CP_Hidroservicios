@@ -95,6 +95,12 @@ details.erp-collapsible[open] > summary .erp-chevron {
 
 /* KPIs clickables con vista previa de detalle */
 .kpi-card-clickable {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
   cursor: pointer;
   transition: transform 0.14s ease, box-shadow 0.16s ease, border-color 0.16s ease;
   text-align: left;
@@ -266,6 +272,101 @@ table.table tbody tr:hover {
   opacity: 0;
   transform: translateY(-4px);
 }
+
+/* Anti-desborde global (no rompe sticky header) */
+html, body, #main-wrap {
+  overflow-x: clip;
+  max-width: 100%;
+}
+.card, .card-body, section, details {
+  min-width: 0;
+  max-width: 100%;
+}
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+/* Reglas mobile-first: evitar solapamientos y recortes en celular */
+@media (max-width: 640px) {
+  .pill, .cat-chip {
+    white-space: normal;
+    line-height: 1.25;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  .erp-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 0.25rem;
+    gap: 0.25rem;
+  }
+  .erp-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .erp-tab-btn {
+    flex: 0 0 auto;
+    padding: 0.38rem 0.65rem;
+    font-size: 11px;
+  }
+  dialog.modal .modal-box {
+    width: calc(100vw - 1rem);
+    max-width: calc(100vw - 1rem);
+    max-height: calc(100dvh - 1.5rem);
+    padding: 0.9rem;
+    overflow-y: auto;
+  }
+  .btn {
+    max-width: 100%;
+  }
+  .card-body {
+    padding: 0.85rem;
+  }
+  table.table th,
+  table.table td {
+    padding: 0.35rem 0.45rem;
+  }
+}
+
+/* Refinamiento de contraste en modo oscuro para tarjetas y alertas con tintes */
+body.erp-dark .bg-sky-50,
+body.erp-dark .bg-sky-50\/70,
+body.erp-dark .bg-cyan-50,
+body.erp-dark .bg-cyan-50\/50 { background-color: rgba(14, 116, 144, 0.16) !important; border-color: rgba(56, 189, 248, 0.28) !important; }
+body.erp-dark .bg-indigo-50,
+body.erp-dark .bg-indigo-50\/70,
+body.erp-dark .bg-indigo-50\/80,
+body.erp-dark .bg-indigo-50\/60 { background-color: rgba(67, 56, 202, 0.18) !important; border-color: rgba(129, 140, 248, 0.28) !important; }
+body.erp-dark .bg-amber-50,
+body.erp-dark .bg-amber-50\/90 { background-color: rgba(180, 83, 9, 0.18) !important; border-color: rgba(251, 191, 36, 0.28) !important; }
+body.erp-dark .bg-emerald-50,
+body.erp-dark .bg-emerald-50\/70 { background-color: rgba(4, 120, 87, 0.18) !important; border-color: rgba(52, 211, 153, 0.28) !important; }
+body.erp-dark .bg-rose-50,
+body.erp-dark .bg-rose-50\/40,
+body.erp-dark .bg-red-50,
+body.erp-dark .bg-red-50\/90 { background-color: rgba(190, 18, 60, 0.18) !important; border-color: rgba(251, 113, 133, 0.28) !important; }
+body.erp-dark .from-sky-50,
+body.erp-dark .from-indigo-50 { background-image: none !important; background-color: #132238 !important; }
+body.erp-dark .text-cyan-800,
+body.erp-dark .text-cyan-900,
+body.erp-dark .text-sky-700,
+body.erp-dark .text-sky-800,
+body.erp-dark .text-sky-900,
+body.erp-dark .text-indigo-800,
+body.erp-dark .text-indigo-900,
+body.erp-dark .text-indigo-950 { color: #bae6fd !important; }
+body.erp-dark .text-amber-800,
+body.erp-dark .text-amber-900,
+body.erp-dark .text-amber-950 { color: #fde68a !important; }
+body.erp-dark .text-emerald-700,
+body.erp-dark .text-emerald-800,
+body.erp-dark .text-emerald-900 { color: #6ee7b7 !important; }
+body.erp-dark .text-rose-700,
+body.erp-dark .text-red-700,
+body.erp-dark .text-red-900 { color: #fda4af !important; }
 
 /* Mejor lectura de tablas densas en pantallas pequeñas */
 table.table td {

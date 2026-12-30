@@ -83,7 +83,7 @@
 </section>
 
 <!-- 1. GESTOR COMPACTO DE PRODUCTOS, FOTOS, TARIFAS Y WEB -->
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3 overflow-x-auto">
+<section class="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-sm space-y-3">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
       <h2 class="text-sm font-bold text-slate-900">1. Gestor Compacto de Productos (Fotos, Tarifas y Publicación Web)</h2>
@@ -105,6 +105,7 @@
     <input id="buscar-prods" type="search" oninput="aplicarFiltroProductos()" placeholder="Buscar SKU, código o nombre..." class="input input-bordered input-xs w-full sm:w-60 bg-white" />
   </div>
 
+  <div class="overflow-x-auto -mx-1 px-1">
   <table class="table table-xs w-full align-middle">
     <thead>
       <tr class="text-slate-500">
@@ -236,6 +237,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </section>
 
 <!-- 2. MOVIMIENTOS RECIENTES DE STOCK DE CATÁLOGO (COLAPSABLE) -->
