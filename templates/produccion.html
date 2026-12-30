@@ -15,14 +15,15 @@
 </nav>
 
 <!-- Stock Producto Terminado + Estado Planta -->
-<div class="flex flex-wrap items-center justify-between gap-3">
-  <div class="text-xs text-slate-500">
-    Capacidad nominal: <strong class="text-slate-700">{{ cfg.capacidad_lph }} LPH</strong> ·
-    RS: <strong class="text-slate-700">{{ cfg.registro_sanitario }}</strong> ·
-    Bloqueo QC por defecto:
+<div class="flex flex-wrap items-center justify-between gap-2">
+  <div class="text-xs text-slate-500 flex flex-wrap items-center gap-1.5">
+    <span>Capacidad nominal: <strong class="text-slate-700">{{ cfg.capacidad_lph }} LPH</strong> · RS: <strong class="text-slate-700">{{ cfg.registro_sanitario }}</strong> · Bloqueo QC por defecto:</span>
     <span class="pill {{ 'pill-green' if cfg.bloqueo_calidad_activo != '0' else 'pill-amber' }}">
       {{ 'Activo' if cfg.bloqueo_calidad_activo != '0' else 'Opcional (con encargado)' }}
     </span>
+    {% if not lineas_activas.planta_agua %}
+    <a href="/configuracion#lineas" class="pill pill-amber hover:opacity-90" title="La planta embotelladora está marcada en pausa en Configuración; puedes usar este módulo normalmente.">🟡 Planta OI en pausa</a>
+    {% endif %}
   </div>
 </div>
 

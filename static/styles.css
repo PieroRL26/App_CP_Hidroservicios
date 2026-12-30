@@ -103,6 +103,19 @@ body.erp-dark .erp-row-clickable:hover {
   font-size: 13px;
   line-height: 1;
 }
+#det-reg-rows strong {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dropdown-content {
+  max-width: calc(100vw - 16px) !important;
+  box-sizing: border-box;
+}
+body.erp-dark .dropdown-content {
+  background-color: #111c2e !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
 .erp-card-compact {
   padding: 0.6rem 0.75rem;
   border-radius: 0.85rem;

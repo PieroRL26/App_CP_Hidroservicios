@@ -139,7 +139,7 @@
         </div>
         {% endif %}
       </div>
-      <div class="w-64 space-y-1 text-right border-t border-slate-200 pt-2">
+      <div class="w-full max-w-xs sm:w-64 space-y-1 text-right border-t border-slate-200 pt-2">
         {% if doc.descuento_monto and doc.descuento_monto > 0 %}
         <div class="flex justify-between text-amber-700"><span>Descuento Fidelidad:</span><span>- S/ {{ "%.2f"|format(doc.descuento_monto) }}</span></div>
         {% endif %}

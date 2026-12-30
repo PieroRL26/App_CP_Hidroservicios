@@ -189,7 +189,7 @@
             {{ '%g'|format(p.stock_efectivo) }} <span class="text-[10px] font-normal text-slate-500">{{ p.unidad }}</span>
           </div>
           {% if p.en_modulo_paralelo %}
-          <a href="/gestion-paralela" class="text-[10px] text-cyan-700 font-semibold hover:underline">Kardex Paralelo →</a>
+          <a href="/hielo#kardex" class="text-[10px] text-cyan-700 font-semibold hover:underline">Kardex Hielo →</a>
           {% elif p.requiere_lote %}
           <a href="/produccion" class="text-[10px] text-sky-700 font-semibold hover:underline">Lotes QC →</a>
           {% elif can('productos_admin') %}

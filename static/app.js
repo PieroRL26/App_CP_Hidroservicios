@@ -1062,3 +1062,84 @@ function abrirDetalleRegistro(cfg) {
 
   openModal('modal-detalle-registro');
 }
+
+// ===== Posicionamiento seguro anti-desborde para dropdowns en celular y escritorio (v6.3.1) =====
+function posicionarDropdownSeguro(dd) {
+  if (!dd) return;
+  const menu = dd.querySelector('.dropdown-content');
+  const trig = dd.querySelector('label[tabindex], summary, button');
+  if (!menu || !trig) return;
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const pad = 8;
+
+  menu.style.position = 'fixed';
+  menu.style.zIndex = '60';
+  menu.style.right = 'auto';
+  menu.style.bottom = 'auto';
+  menu.style.margin = '0';
+  menu.style.maxWidth = `${Math.max(180, vw - pad * 2)}px`;
+  menu.style.maxHeight = `${Math.max(180, vh - pad * 3)}px`;
+  menu.style.overflowY = 'auto';
+
+  const tRect = trig.getBoundingClientRect();
+  const mRect = menu.getBoundingClientRect();
+  const menuW = Math.min(mRect.width || 210, vw - pad * 2);
+  const menuH = Math.min(mRect.height || 200, vh - pad * 3);
+
+  const alignEnd = dd.classList.contains('dropdown-end');
+  let left = alignEnd ? (tRect.right - menuW) : tRect.left;
+  left = Math.max(pad, Math.min(left, vw - menuW - pad));
+
+  let top = tRect.bottom + 6;
+  if (top + menuH > vh - pad) {
+    const above = tRect.top - menuH - 6;
+    top = above >= pad ? above : Math.max(pad, vh - menuH - pad);
+  }
+
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+}
+
+function initSmartDropdowns() {
+  document.querySelectorAll('.dropdown').forEach((dd) => {
+    const trig = dd.querySelector('label[tabindex], summary, button');
+    if (!trig) return;
+    const recalc = () => {
+      requestAnimationFrame(() => {
+        if (dd.tagName === 'DETAILS' && !dd.open) return;
+        posicionarDropdownSeguro(dd);
+      });
+    };
+    trig.addEventListener('click', recalc);
+    trig.addEventListener('focus', recalc);
+    if (dd.tagName === 'DETAILS') {
+      dd.addEventListener('toggle', recalc);
+    }
+    const menu = dd.querySelector('.dropdown-content');
+    if (menu) {
+      menu.addEventListener('click', (ev) => {
+        const hit = ev.target && ev.target.closest ? ev.target.closest('a, button') : null;
+        if (!hit) return;
+        setTimeout(() => {
+          if (dd.tagName === 'DETAILS') dd.open = false;
+          if (document.activeElement && dd.contains(document.activeElement)) {
+            document.activeElement.blur();
+          }
+        }, 120);
+      });
+    }
+  });
+
+  const repositionActive = () => {
+    document.querySelectorAll('.dropdown').forEach((dd) => {
+      const open = (dd.tagName === 'DETAILS' && dd.open) || dd.matches(':focus-within');
+      if (open) posicionarDropdownSeguro(dd);
+    });
+  };
+  window.addEventListener('resize', repositionActive, { passive: true });
+  window.addEventListener('scroll', repositionActive, { passive: true, capture: true });
+}
+
+document.addEventListener('DOMContentLoaded', initSmartDropdowns);

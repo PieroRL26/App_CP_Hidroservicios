@@ -312,6 +312,9 @@
           </ul>
         </div>
         <button type="button" onclick="abrirNuevoStockHielo()" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Movimiento</button>
+        {% if can('inventario') %}
+        <a href="/inventario" class="btn btn-xs btn-outline border-slate-300 bg-white text-slate-700">📦 Inventario / BOM →</a>
+        {% endif %}
       </div>
     </div>
 
@@ -423,6 +426,9 @@
         <button type="button" onclick="abrirMovInsumoHielo()" class="btn btn-xs btn-primary text-white">+ Compra / Mov.</button>
         <button type="button" onclick="openModal('modal-bom-insumo-hielo')" class="btn btn-xs btn-outline border-slate-300 text-slate-700 bg-white">⚙️ Receta (BOM)</button>
         <button type="button" onclick="abrirNuevoInsumoHielo()" class="btn btn-xs btn-ghost border border-slate-200 bg-white">+ Insumo</button>
+        {% if can('inventario') %}
+        <a href="/inventario#bom" class="btn btn-xs btn-ghost border border-cyan-200 bg-cyan-50 text-cyan-800">📦 Inventario / BOM</a>
+        {% endif %}
       </div>
     </div>
 
