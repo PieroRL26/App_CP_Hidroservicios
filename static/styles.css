@@ -111,6 +111,11 @@ body.erp-dark .erp-row-clickable:hover {
   max-width: calc(100vw - 16px) !important;
   box-sizing: border-box;
 }
+.dropdown.dropdown-open > .dropdown-content {
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
 body.erp-dark .dropdown-content {
   background-color: #111c2e !important;
   border-color: #334155 !important;

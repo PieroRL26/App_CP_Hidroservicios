@@ -293,13 +293,8 @@
           </form>
           {% endif %}
         </td>
-        <td class="text-right whitespace-nowrap space-x-0.5">
-          <a href="/comprobantes/venta/{{ v.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 px-1.5" title="Imprimir Boleta/Factura">🖨️</a>
-          <button type="button" onclick="abrirDetalleVentaOficial({{ v.id }})" class="btn btn-xs btn-ghost text-slate-700 px-1.5" title="Ver detalle y WA">👁️</button>
-          <button type="button" onclick='editarVenta({{ v|tojson }})' class="btn btn-xs btn-ghost border border-slate-200 px-1.5" title="Editar venta">✏️</button>
-          <form method="post" action="/ventas/{{ v.id }}/anular" class="inline" onsubmit="return confirm('¿Anular venta y restaurar stock?')">
-            <button type="submit" class="btn btn-xs btn-ghost text-red-600 px-1.5" title="Anular venta">✕</button>
-          </form>
+        <td class="text-right whitespace-nowrap">
+          <button type="button" onclick="abrirDetalleVentaOficial({{ v.id }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle y todas las acciones">⋯</button>
         </td>
       </tr>
       {% endfor %}
@@ -753,7 +748,9 @@ function abrirDetalleVentaOficial(id) {
       { label: '🖨️ Imprimir', cls: 'btn-outline border-emerald-400 text-emerald-700 bg-white', href: `/comprobantes/venta/${v.id}`, target: '_blank' },
       { label: '📲 PDF WA', cls: 'btn-success text-white', keepOpen: true, onclick: (b) => compartirPdfWhatsApp(`/comprobantes/venta/${v.id}/pdf`, `comprobante_${v.comprobante}.pdf`, '', b) },
       { label: '🖼️ Imagen WA', cls: 'bg-emerald-600 text-white border-emerald-600', keepOpen: true, onclick: (b) => compartirImagenWhatsApp(`/api/comprobantes/venta/${v.id}/doc-data`, `comprobante_${v.comprobante}.png`, '', b) },
+      { label: '🏛️ Portal SUNAT', cls: 'btn-outline border-amber-400 text-amber-800 bg-amber-50', onclick: () => abrirPortalSunatModal(v.id, v.comprobante, v.sunat_portal_estado || 'PENDIENTE_PORTAL', v.sunat_portal_nro || '', v.sunat_nota_credito || '') },
       { label: '✏️ Editar', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => editarVenta(v) },
+      { label: '🚫 Anular', cls: 'btn-outline border-rose-300 text-rose-700 bg-white', postUrl: `/ventas/${v.id}/anular`, confirm: '¿Anular venta y restaurar stock?' },
     ],
   });
 }

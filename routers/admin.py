@@ -97,7 +97,8 @@ def post_login(request: Request, usuario: str = Form(...), password: str = Form(
         })
         security.log_audit(conn, u, "configuracion", "LOGIN", "usuario", u["id"],
                            f"Inicio de sesión de {u['usuario']} ({u['rol']}) desde {ip}")
-    resp = RedirectResponse(url="/", status_code=303)
+    destino = "/logistica" if (u.get("rol") or "").upper() == "REPARTIDOR" else "/"
+    resp = RedirectResponse(url=destino, status_code=303)
     resp.set_cookie(
         security.SESSION_COOKIE,
         token,

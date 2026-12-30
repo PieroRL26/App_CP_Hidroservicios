@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-ROLES: Tuple[str, ...] = ("ADMIN", "OPERADOR", "VENTAS")
+ROLES: Tuple[str, ...] = ("ADMIN", "OPERADOR", "VENTAS", "REPARTIDOR")
 
 PERMISOS_MODULO: Dict[str, set] = {
     "ADMIN": {
@@ -37,6 +37,9 @@ PERMISOS_MODULO: Dict[str, set] = {
     },
     "VENTAS": {
         "dashboard", "ventas", "cotizaciones", "hielo", "clientes", "radar", "logistica", "whatsapp", "productos", "comprobantes",
+    },
+    "REPARTIDOR": {
+        "logistica",
     },
 }
 

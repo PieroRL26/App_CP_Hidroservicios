@@ -38,6 +38,15 @@
 
     <!-- Navegación unificada en un solo ERP por procesos (6 módulos limpios) -->
     <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-3 text-xs font-medium erp-nav-scroll">
+      {% if user.rol == 'REPARTIDOR' %}
+      <div class="space-y-1">
+        <div class="px-2.5 text-[10px] font-bold uppercase tracking-widest text-slate-400">Reparto</div>
+        <a href="/logistica" class="flex items-center gap-2 px-2.5 py-2.5 rounded-lg bg-sky-500/15 text-sky-300 border-l-2 border-sky-400 font-semibold pl-2">
+          <span class="text-sm shrink-0">🚚</span>
+          <span>Mis Rutas</span>
+        </a>
+      </div>
+      {% else %}
       {% set badge_fase = 'RUC Activo' if modo_operacion == 'OPERATIVO' else 'Preop.' %}
       {% set badge_planta = 'En pausa' if not lineas_activas.planta_agua else '' %}
       {% set grupos = [
@@ -92,6 +101,7 @@
         </div>
         {% endif %}
       {% endfor %}
+      {% endif %}
     </nav>
 
     <!-- Pie de Sidebar: Perfil + Info Legal -->
@@ -136,10 +146,12 @@
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <h1 class="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight truncate">{{ title }}</h1>
+            {% if user.rol != 'REPARTIDOR' %}
             {% if modo_operacion == 'OPERATIVO' %}
             <a href="/configuracion#lineas" class="hidden sm:inline-flex items-center gap-1 pill pill-green hover:opacity-90" title="RUC activo — facturación oficial habilitada">🟢 Operativo RUC</a>
             {% else %}
             <a href="/configuracion#lineas" class="hidden sm:inline-flex items-center gap-1 pill pill-amber hover:opacity-90" title="Periodo preoperativo — fuera de contabilidad oficial hasta que actives Operativo">🟡 Preoperativo</a>
+            {% endif %}
             {% endif %}
             <span class="hidden lg:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 tabular-nums">{{ hoy }}</span>
           </div>
@@ -156,13 +168,13 @@
         </button>
         {% if can('tributario') or can('productos') %}
         <div class="dropdown dropdown-end">
-          <label tabindex="0" class="btn btn-ghost btn-xs border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 gap-1.5" title="Exportaciones y sincronización web">
+          <button type="button" data-dd-trigger="1" aria-haspopup="true" aria-expanded="false" class="btn btn-ghost btn-xs border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 gap-1.5" title="Exportaciones y sincronización web">
             {% if can('productos') and web_sync and web_sync.pendiente %}
             <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" title="Sync Web pendiente"></span>
             {% endif %}
             <span class="hidden sm:inline">⚡ Exportar / Web</span>
             <span class="sm:hidden">⚡</span>
-          </label>
+          </button>
           <ul tabindex="0" class="dropdown-content menu p-1.5 shadow-xl bg-white border border-slate-200 rounded-xl w-52 text-xs z-50 mt-1">
             {% if can('productos') and web_sync %}
             <li>
@@ -180,6 +192,7 @@
         </div>
         {% endif %}
 
+        {% if user.rol != 'REPARTIDOR' %}
         <button id="alerts-btn" onclick="toggleAlerts()" class="btn btn-ghost btn-xs border border-slate-200 bg-white hover:bg-slate-50 gap-1.5 relative">
           {% if alertas|length > 0 %}
           <span class="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span>
@@ -191,13 +204,15 @@
           <span class="pill pill-green">0</span>
           {% endif %}
         </button>
+        {% endif %}
 
         <div class="dropdown dropdown-end">
-          <label tabindex="0" class="btn btn-ghost btn-xs border border-slate-200 bg-slate-50 hover:bg-slate-100 gap-1.5">
+          <button type="button" id="user-menu-btn" data-dd-trigger="1" aria-haspopup="true" aria-expanded="false" class="btn btn-ghost btn-xs border border-slate-200 bg-slate-50 hover:bg-slate-100 gap-1.5">
             <span class="font-semibold text-slate-700 max-w-[4.5rem] sm:max-w-none truncate">{{ user.usuario }}</span>
             <span class="hidden sm:inline-flex pill pill-sky">{{ user.rol }}</span>
-          </label>
-          <ul tabindex="0" class="dropdown-content menu p-2 shadow-xl bg-white border border-slate-200 rounded-xl w-56 text-xs z-50 mt-1 space-y-1">
+            <span class="text-[10px] text-slate-400">▾</span>
+          </button>
+          <ul class="dropdown-content menu p-2 shadow-xl bg-white border border-slate-200 rounded-xl w-56 text-xs z-50 mt-1 space-y-1">
             <li class="menu-title text-[10px]">{{ user.nombre }}</li>
             <li class="px-2 py-1">
               <div class="flex flex-col items-start gap-1.5 hover:bg-transparent p-1 cursor-default">
@@ -211,6 +226,9 @@
               </div>
             </li>
             <li><a href="/login">🔄 Cambiar usuario / Rol</a></li>
+            {% if can('configuracion') %}
+            <li><a href="/configuracion#usuarios">👥 Gestionar usuarios</a></li>
+            {% endif %}
             {% if not user.get('local_bypass') %}
             <li>
               <form method="post" action="/logout" class="p-0">

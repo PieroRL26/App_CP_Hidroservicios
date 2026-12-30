@@ -982,6 +982,26 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("hoja_ruta_items", "sede_nombre", "TEXT DEFAULT ''")
     add_col("hoja_ruta_items", "maps_url", "TEXT DEFAULT ''")
     add_col("hoja_ruta_items", "hielo_venta_id", "INTEGER DEFAULT NULL")
+    # v6.7.0: arqueo / cierre de caja diario
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS cierres_caja_diario (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fecha TEXT NOT NULL,
+            esperado_efectivo REAL NOT NULL DEFAULT 0,
+            esperado_yape_plin REAL NOT NULL DEFAULT 0,
+            esperado_transferencia REAL NOT NULL DEFAULT 0,
+            contado_efectivo REAL NOT NULL DEFAULT 0,
+            contado_yape_plin REAL NOT NULL DEFAULT 0,
+            contado_transferencia REAL NOT NULL DEFAULT 0,
+            diferencia_efectivo REAL NOT NULL DEFAULT 0,
+            diferencia_total REAL NOT NULL DEFAULT 0,
+            estado TEXT NOT NULL DEFAULT 'CUADRADO',
+            observaciones TEXT DEFAULT '',
+            usuario TEXT DEFAULT '',
+            creado TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_cierres_caja_fecha ON cierres_caja_diario(fecha)")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS cliente_sedes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

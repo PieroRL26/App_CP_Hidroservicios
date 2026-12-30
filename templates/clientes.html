@@ -57,15 +57,11 @@
         <td class="font-bold {{ 'text-amber-700' if c.bidones_prestados > 0 else 'text-slate-400' }}">{{ c.bidones_prestados }}</td>
         <td class="tabular-nums">S/ {{ "{:,.2f}".format(c.total_compras or 0) }}</td>
         <td class="tabular-nums {{ 'text-red-600 font-bold' if c.cxc > 0 else 'text-slate-400' }}">S/ {{ "{:,.2f}".format(c.cxc or 0) }}</td>
-        <td class="whitespace-nowrap space-x-1">
+        <td class="whitespace-nowrap text-right space-x-1">
           {% if c.maps_link %}
-          <a href="{{ c.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white" title="Abrir ubicación en Google Maps">🗺️ Maps</a>
+          <a href="{{ c.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white" title="Abrir ubicación en Google Maps">🗺️</a>
           {% endif %}
-          <a href="/clientes/{{ c.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ficha 360°</a>
-          <button type="button" onclick='editarCliente({{ c|tojson }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar cliente">✏️</button>
-          <form method="post" action="/clientes/{{ c.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar o desactivar cliente?')">
-            <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
-          </form>
+          <button type="button" onclick="abrirDetalleCliente({{ c.id }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle, Ficha 360°, editar o eliminar">⋯</button>
         </td>
       </tr>
       {% endfor %}
@@ -248,6 +244,7 @@ function abrirDetalleCliente(id) {
   if (c.maps_link) acts.push({ label: '🗺️ Google Maps', cls: 'btn-outline border-emerald-400 text-emerald-700 bg-white', href: c.maps_link, target: '_blank' });
   acts.push({ label: '📄 Ficha 360°', cls: 'btn-primary text-white', href: `/clientes/${c.id}` });
   acts.push({ label: '✏️ Editar', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => editarCliente(c) });
+  acts.push({ label: '🗑️ Eliminar', cls: 'btn-outline border-rose-300 text-rose-700 bg-white', postUrl: `/clientes/${c.id}/eliminar`, confirm: '¿Eliminar o desactivar este cliente?' });
   abrirDetalleRegistro({
     title: c.nombre || 'Cliente',
     subtitle: `${docLbl} ${c.doc_num || '-'} · ${c.zona || '—'}`,

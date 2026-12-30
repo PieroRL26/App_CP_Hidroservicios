@@ -247,18 +247,11 @@
           {% endif %}
         </td>
         <td class="font-bold tabular-nums whitespace-nowrap">S/ {{ "%.2f"|format(q.total or 0) }}</td>
-        <td class="whitespace-nowrap space-x-1">
-          <a href="/comprobantes/cotizacion/{{ q.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-sky-300 text-sky-700" title="Ver o imprimir PDF">🖨️ PDF</a>
+        <td class="whitespace-nowrap text-right space-x-1">
           {% if q.estado == 'PENDIENTE' %}
           <button type="button" data-cot-id="{{ q.id }}" data-cot-cod="{{ q.codigo }}" data-cot-total="{{ "%.2f"|format(q.total or 0) }}" class="btn-convertir-pedido-cot btn btn-xs btn-info text-white" title="Crear pedido programado sin descontar stock físico">📦 A Pedido</button>
-          <button type="button" data-cot-id="{{ q.id }}" data-cot-cod="{{ q.codigo }}" data-cot-total="{{ "%.2f"|format(q.total or 0) }}" data-cot-doctipo="{{ q.doc_tipo }}" class="btn-convertir-cot btn btn-xs btn-success text-white">✅ A Venta</button>
-          <form method="post" action="/cotizaciones/{{ q.id }}/anular" class="inline">
-            <button type="submit" class="btn btn-xs btn-ghost text-amber-700" title="Anular cotización">Anular</button>
-          </form>
           {% endif %}
-          <form method="post" action="/cotizaciones/{{ q.id }}/eliminar" class="inline form-del-cot" data-cod="{{ q.codigo }}">
-            <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Eliminar cotización">Eliminar</button>
-          </form>
+          <button type="button" onclick="abrirDetalleCotizacion({{ q.id }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle, PDF, convertir, anular o eliminar">⋯</button>
         </td>
       </tr>
       {% else %}
@@ -662,6 +655,31 @@ function abrirDetalleCotizacion(id) {
       { label: '🖨️ Ver / PDF', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', href: `/comprobantes/cotizacion/${q.id}`, target: '_blank' },
       { label: '📲 PDF WA', cls: 'btn-success text-white', keepOpen: true, onclick: (b) => compartirPdfWhatsApp(`/comprobantes/cotizacion/${q.id}/pdf`, `cotizacion_${q.codigo}.pdf`, '', b) },
       { label: '🖼️ Imagen WA', cls: 'bg-emerald-600 text-white border-emerald-600', keepOpen: true, onclick: (b) => compartirImagenWhatsApp(`/api/comprobantes/cotizacion/${q.id}/doc-data`, `cotizacion_${q.codigo}.png`, '', b) },
+      ...(q.estado === 'PENDIENTE' ? [
+        {
+          label: '📦 A Pedido',
+          cls: 'btn-info text-white',
+          onclick: () => {
+            document.getElementById('convp-cod').textContent = q.codigo;
+            document.getElementById('convp-total').textContent = 'S/ ' + Number(q.total || 0).toFixed(2);
+            document.getElementById('convp-form').action = `/cotizaciones/${q.id}/convertir-pedido`;
+            openModal('modal-convertir-pedido-cot');
+          },
+        },
+        {
+          label: '✅ A Venta',
+          cls: 'btn-success text-white',
+          onclick: () => {
+            document.getElementById('conv-cod').textContent = q.codigo;
+            document.getElementById('conv-total').textContent = 'S/ ' + Number(q.total || 0).toFixed(2);
+            document.getElementById('conv-tipodoc').value = q.doc_tipo === '6' ? '01' : '03';
+            document.getElementById('conv-form').action = `/cotizaciones/${q.id}/convertir-venta`;
+            openModal('modal-convertir-cot');
+          },
+        },
+        { label: '🚫 Anular', cls: 'btn-outline border-amber-300 text-amber-700 bg-white', postUrl: `/cotizaciones/${q.id}/anular`, confirm: `¿Anular la cotización ${q.codigo}?` },
+      ] : []),
+      { label: '🗑️ Eliminar', cls: 'btn-outline border-rose-300 text-rose-700 bg-white', postUrl: `/cotizaciones/${q.id}/eliminar`, confirm: `¿Eliminar la cotización ${q.codigo}?` },
     ],
   });
 }

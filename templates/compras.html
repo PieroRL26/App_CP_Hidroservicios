@@ -217,8 +217,7 @@
           {% if c.retencion or c.impuesto_1683 %}<div class="text-[10px] text-slate-500">{% if c.retencion %}Ret: {{ "%.2f"|format(c.retencion) }}{% endif %}{% if c.impuesto_1683 %} 1683: {{ "%.2f"|format(c.impuesto_1683) }}{% endif %}</div>{% endif %}
         </td>
         <td class="text-right whitespace-nowrap">
-          <button type="button" onclick='abrirEditarCompra({{ c|tojson }})' class="btn btn-xs btn-ghost border border-slate-200 px-1.5" title="Editar">✏️</button>
-          <form method="post" action="/compras/{{ c.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar registro?')"><button type="submit" class="btn btn-xs btn-ghost text-red-600 px-1.5">✕</button></form>
+          <button type="button" onclick="abrirDetalleCompra({{ c.id }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle, editar o eliminar">⋯</button>
         </td>
       </tr>
       {% endfor %}
@@ -260,12 +259,7 @@
         </td>
         <td class="text-right font-bold tabular-nums text-rose-700 whitespace-nowrap">S/ {{ '%.2f'|format(g.monto) }}</td>
         <td class="text-right whitespace-nowrap no-print">
-          <button type="button" onclick="abrirEditarGastoRapido({{ loop.index0 }})" class="btn btn-xs btn-ghost text-sky-700 hover:bg-sky-50 px-1.5" title="Editar gasto">✏️</button>
-          <form method="post" action="/hielo/gastos/{{ g.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este gasto rápido? (Si ingresó al almacén también se revertirá el stock)')">
-            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-            <input type="hidden" name="next_url" value="/compras?anio={{ anio }}&fase={{ fase }}" />
-            <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50 px-1.5" title="Eliminar gasto">🗑️</button>
-          </form>
+          <button type="button" onclick="abrirDetalleGastoRapido({{ loop.index0 }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle, editar o eliminar">⋯</button>
         </td>
       </tr>
       {% else %}
@@ -538,6 +532,7 @@ function abrirDetalleCompra(id) {
     ],
     actions: [
       { label: '✏️ Editar', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarCompra(c) },
+      { label: '🗑️ Eliminar', cls: 'btn-outline border-rose-300 text-rose-700 bg-white', postUrl: `/compras/${c.id}/eliminar`, confirm: '¿Eliminar este registro de compra?' },
     ],
   });
 }
@@ -597,6 +592,13 @@ function abrirDetalleGastoRapido(idx) {
   const acts = [];
   if (!g.item_id) acts.push({ label: '📦 Ingresar a Almacén', cls: 'btn-outline border-cyan-400 text-cyan-800 bg-white', onclick: () => abrirVincularAlmacenGasto(idx) });
   acts.push({ label: '✏️ Editar gasto', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarGastoRapido(idx) });
+  acts.push({
+    label: '🗑️ Eliminar',
+    cls: 'btn-outline border-rose-300 text-rose-700 bg-white',
+    postUrl: `/hielo/gastos/${g.id}/eliminar`,
+    confirm: '¿Eliminar este gasto rápido? (Si ingresó al almacén también se revertirá el stock)',
+    fields: { next_url: '/compras?anio={{ anio }}&fase={{ fase }}' },
+  });
   abrirDetalleRegistro({
     title: `Gasto Rápido · ${g.categoria || ''}`,
     subtitle: g.descripcion || '',

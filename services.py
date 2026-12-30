@@ -3724,13 +3724,23 @@ def hoja_ruta_detalle(conn, hoja_id: int) -> Dict[str, Any]:
     if not h:
         raise BusinessError("Hoja de Ruta no encontrada.")
     items = rows(conn.execute(
-        "SELECT hi.*, c.nombre AS cliente, c.telefono, c.direccion, c.zona, c.maps_url AS cli_maps_url "
-        "FROM hoja_ruta_items hi JOIN clientes c ON c.id=hi.cliente_id "
+        "SELECT hi.*, c.nombre AS cliente, c.telefono, c.direccion, c.zona, c.maps_url AS cli_maps_url, "
+        "hv.estado_entrega AS hv_estado_entrega, hv.total AS hv_total, hv.pagado AS hv_pagado, "
+        "hv.medio_pago AS hv_medio_pago, hv.anulada AS hv_anulada, hv.producto AS hv_producto "
+        "FROM hoja_ruta_items hi "
+        "JOIN clientes c ON c.id=hi.cliente_id "
+        "LEFT JOIN hielo_ventas hv ON hv.id=hi.hielo_venta_id "
         "WHERE hi.hoja_id=? ORDER BY c.zona, hi.orden, hi.id", (hoja_id,)
     ))
     for it in items:
         it["ice15"] = int(it.get("ice15") or 0)
         it["ice30"] = int(it.get("ice30") or 0)
+        it["hv_saldo"] = r2(max(float(it.get("hv_total") or 0) - float(it.get("hv_pagado") or 0), 0.0))
+        it["hv_pendiente_entrega"] = bool(
+            it.get("hielo_venta_id")
+            and not int(it.get("hv_anulada") or 0)
+            and (it.get("hv_estado_entrega") or "") == "PROGRAMADO"
+        )
         it["maps_link"] = build_google_maps_link(
             it.get("maps_url") or it.get("cli_maps_url") or "",
             it.get("direccion") or "",
@@ -3759,6 +3769,62 @@ def hoja_ruta_detalle(conn, hoja_id: int) -> Dict[str, Any]:
         "monto_estimado": r2(sum(x["monto_estimado"] for x in items)),
     }
     return {"hoja": dict(h), "items": items, "totales": totales}
+
+
+def entregar_parada_hoja_ruta(
+    conn,
+    item_id: int,
+    monto_cobrado: Optional[float] = None,
+    medio_pago: Optional[str] = None,
+    observaciones: str = "",
+    creado_por: str = "",
+) -> Dict[str, Any]:
+    """Confirma entrega de una parada desde Hoja de Ruta; si tiene hielo_venta PROGRAMADA, descuenta stock y cobra."""
+    row = conn.execute("SELECT * FROM hoja_ruta_items WHERE id=?", (int(item_id),)).fetchone()
+    if not row:
+        raise BusinessError("Parada no encontrada en la Hoja de Ruta.")
+    hoja_id = int(row["hoja_id"])
+    hielo_entregado = False
+    bolsas_desc = 0
+    cobrado = 0.0
+
+    hv_id = row["hielo_venta_id"]
+    if hv_id:
+        hv = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(hv_id),)).fetchone()
+        if hv and not int(hv["anulada"] or 0) and (hv["estado_entrega"] or "ENTREGADO") == "PROGRAMADO":
+            saldo_hv = max(0.0, r2(float(hv["total"] or 0.0) - float(hv["pagado"] or 0.0)))
+            m_cob = saldo_hv if monto_cobrado is None else max(0.0, float(monto_cobrado or 0.0))
+            res_hv = entregar_venta_hielo(
+                conn,
+                venta_id=int(hv_id),
+                fecha_entrega=date.today().isoformat(),
+                monto_cobrar=m_cob,
+                medio_pago=medio_pago,
+                observaciones=observaciones,
+                creado_por=creado_por,
+            )
+            hielo_entregado = True
+            bolsas_desc = int(res_hv.get("bolsas_descontadas") or 0)
+            cobrado = float(res_hv.get("monto_cobrado") or 0.0)
+
+    conn.execute("UPDATE hoja_ruta_items SET entregado=1 WHERE id=?", (int(item_id),))
+    pend = conn.execute(
+        "SELECT COUNT(*) FROM hoja_ruta_items WHERE hoja_id=? AND COALESCE(entregado,0)=0",
+        (hoja_id,),
+    ).fetchone()[0]
+    hoja_completada = (int(pend or 0) == 0)
+    if hoja_completada:
+        conn.execute("UPDATE hojas_ruta SET estado='COMPLETADA' WHERE id=?", (hoja_id,))
+    else:
+        conn.execute("UPDATE hojas_ruta SET estado='EN_RUTA' WHERE id=? AND estado='PLANIFICADA'", (hoja_id,))
+
+    return {
+        "hoja_id": hoja_id,
+        "hielo_entregado": hielo_entregado,
+        "monto_cobrado": cobrado,
+        "bolsas_descontadas": bolsas_desc,
+        "hoja_completada": hoja_completada,
+    }
 
 
 def listar_hojas_ruta(conn) -> List[Dict[str, Any]]:

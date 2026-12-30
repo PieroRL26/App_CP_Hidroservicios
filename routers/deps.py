@@ -223,8 +223,8 @@ def base_ctx(
     radar_data: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     cfg = get_config(conn)
-    alertas = alertas_sistema(conn, radar_data=radar_data)
     u = user or get_current_user(request, conn) or {"usuario": "invitado", "nombre": "Invitado", "rol": "VENTAS"}
+    alertas = [] if (u.get("rol") or "").upper() == "REPARTIDOR" else alertas_sistema(conn, radar_data=radar_data)
     zonas_ent = zonas_entrega_listado(conn, solo_activos=True)
     zonas_cat: list[str] = []
     for z in [x["distrito"] for x in zonas_ent] + obtener_catalogo(conn, "ZONA", ZONAS):

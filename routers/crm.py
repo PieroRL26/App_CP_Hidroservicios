@@ -12,6 +12,7 @@ from pydantic import BaseModel
 import prediction_engine
 import security
 from database import PROMOS_DIR, db_session, rows
+from models import MEDIOS_PAGO_VENTA
 from routers.deps import base_ctx, read_upload_limited, redir, require_module, safe_next_url, sanitize_filename, templates, to_float, validate_file_magic
 from services import (
     BusinessError,
@@ -20,6 +21,7 @@ from services import (
     crear_hoja_ruta_desde_programados_hielo,
     eliminar_cliente,
     eliminar_sede_cliente,
+    entregar_parada_hoja_ruta,
     ficha_cliente,
     guardar_cliente,
     guardar_sede_cliente,
@@ -341,6 +343,8 @@ def post_crear_hoja_ruta_desde_hielo(
     try:
         with db_session() as conn:
             user = require_module(request, conn, "logistica")
+            if (user.get("rol") or "").upper() == "REPARTIDOR":
+                return redir(fallback, err="El rol Repartidor no puede crear nuevas hojas de ruta.")
             res = crear_hoja_ruta_desde_programados_hielo(
                 conn, fecha=f_val, chofer=chofer.strip() or "Reparto Hielo",
                 vehiculo=vehiculo.strip() or "Movilidad Reparto", incluir_todos=True,
@@ -379,6 +383,8 @@ async def post_crear_hoja_ruta(request: Request):
     try:
         with db_session() as conn:
             user = require_module(request, conn, "logistica")
+            if (user.get("rol") or "").upper() == "REPARTIDOR":
+                return redir("/logistica", err="El rol Repartidor no puede crear nuevas hojas de ruta.")
             hid = crear_hoja_ruta(conn, fecha, chofer, vehiculo, items_input, observaciones)
             cod = conn.execute("SELECT codigo FROM hojas_ruta WHERE id=?", (hid,)).fetchone()[0]
             security.log_audit(conn, user, "logistica", "CREAR", "hoja_ruta", hid,
@@ -398,6 +404,7 @@ def hoja_ruta_page(request: Request, hoja_id: int):
             return redir("/logistica", err=str(e))
         ctx = base_ctx(request, "logistica", f"Hoja de Reparto {det['hoja']['codigo']}", conn, user)
         ctx.update(det)
+        ctx["MEDIOS_PAGO_VENTA"] = MEDIOS_PAGO_VENTA
         return templates.TemplateResponse(request, "hoja_ruta.html", ctx)
 
 
@@ -424,6 +431,46 @@ def post_toggle_entrega_item(request: Request, item_id: int):
         security.log_audit(conn, user, "logistica", "EDITAR", "hoja_ruta_item", item_id,
                            f"Parada {'entregada' if nuevo else 'pendiente'}")
         return redir(f"/logistica/hoja-ruta/{row['hoja_id']}")
+
+
+@router.post("/logistica/hoja-ruta/item/{item_id}/entregar")
+def post_entregar_parada_hoja_ruta(
+    request: Request,
+    item_id: int,
+    monto_cobrado: Optional[str] = Form(None),
+    medio_pago: str = Form("EFECTIVO"),
+    observaciones: str = Form(""),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "logistica")
+            res = entregar_parada_hoja_ruta(
+                conn,
+                item_id=item_id,
+                monto_cobrado=to_float(monto_cobrado) if (monto_cobrado not in (None, "")) else None,
+                medio_pago=medio_pago,
+                observaciones=observaciones,
+                creado_por=user.get("usuario", ""),
+            )
+            det_msg = f"Entregó parada #{item_id}"
+            if res["hielo_entregado"]:
+                det_msg += f" · descontó {res['bolsas_descontadas']} bol. hielo · cobró S/ {res['monto_cobrado']:.2f}"
+            security.log_audit(conn, user, "logistica", "ENTREGAR", "hoja_ruta_item", item_id, det_msg)
+        if res["hielo_entregado"]:
+            msg_ok = (
+                f"Entrega confirmada: {res['bolsas_descontadas']} bol. descontadas del Kardex"
+                + (f" y S/ {res['monto_cobrado']:.2f} cobrados." if res["monto_cobrado"] > 0 else ".")
+            )
+        else:
+            msg_ok = "Parada marcada como entregada."
+        if res["hoja_completada"]:
+            msg_ok += " ¡Hoja de Ruta COMPLETADA!"
+        return redir(f"/logistica/hoja-ruta/{res['hoja_id']}", msg=msg_ok)
+    except (BusinessError, ValueError) as e:
+        with db_session() as conn:
+            r_it = conn.execute("SELECT hoja_id FROM hoja_ruta_items WHERE id=?", (item_id,)).fetchone()
+            hid_fb = int(r_it["hoja_id"]) if r_it else 0
+        return redir(f"/logistica/hoja-ruta/{hid_fb}" if hid_fb else "/logistica", err=str(e))
 
 
 # =============================================================================

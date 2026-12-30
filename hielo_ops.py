@@ -472,6 +472,25 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
         f"*Efectivo en mano: S/ {efectivo_en_mano:.2f}*",
     ])
 
+    esperado_efectivo = _r2(ingresos_medio.get("EFECTIVO", 0.0) - gastos_medio.get("EFECTIVO", 0.0) - reembolsos_total)
+    esperado_yape_plin = _r2(ingresos_medio.get("YAPE_PLIN", 0.0) - gastos_medio.get("YAPE_PLIN", 0.0))
+    esperado_transferencia = _r2(ingresos_medio.get("TRANSFERENCIA", 0.0) - gastos_medio.get("TRANSFERENCIA", 0.0))
+
+    arqueo_guardado = None
+    historial_cierres: List[Dict[str, Any]] = []
+    try:
+        r_arq = conn.execute(
+            "SELECT * FROM cierres_caja_diario WHERE fecha=? ORDER BY id DESC LIMIT 1",
+            (f,),
+        ).fetchone()
+        if r_arq:
+            arqueo_guardado = dict(r_arq)
+        historial_cierres = rows(conn.execute(
+            "SELECT * FROM cierres_caja_diario ORDER BY fecha DESC, id DESC LIMIT 7"
+        ))
+    except Exception:
+        pass
+
     return {
         "fecha": f,
         "ventas_activas": len(activas),
@@ -489,7 +508,58 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
         "reembolsos_total": reembolsos_total,
         "caja_neta_dia": caja_neta,
         "efectivo_en_mano": efectivo_en_mano,
+        "esperado_efectivo": esperado_efectivo,
+        "esperado_yape_plin": esperado_yape_plin,
+        "esperado_transferencia": esperado_transferencia,
         "ingresos_por_medio": ingresos_medio,
         "gastos_por_medio": gastos_medio,
+        "arqueo_guardado": arqueo_guardado,
+        "historial_cierres": historial_cierres,
         "texto_whatsapp": "\n".join(lineas_wa),
     }
+
+
+def guardar_arqueo_caja_diario(
+    conn,
+    fecha_iso: str,
+    contado_efectivo: float,
+    contado_yape_plin: float,
+    contado_transferencia: float,
+    observaciones: str = "",
+    usuario: str = "",
+) -> Dict[str, Any]:
+    """Registra el arqueo/cierre físico del día comparando dinero real vs sistema."""
+    actual = cierre_caja_diario_hielo(conn, fecha_iso)
+    f = actual["fecha"]
+    esp_ef = float(actual["esperado_efectivo"])
+    esp_yp = float(actual["esperado_yape_plin"])
+    esp_tr = float(actual["esperado_transferencia"])
+
+    c_ef = _r2(float(contado_efectivo or 0.0))
+    c_yp = _r2(float(contado_yape_plin or 0.0))
+    c_tr = _r2(float(contado_transferencia or 0.0))
+    dif_ef = _r2(c_ef - esp_ef)
+    dif_yp = _r2(c_yp - esp_yp)
+    dif_tr = _r2(c_tr - esp_tr)
+    dif_tot = _r2(dif_ef + dif_yp + dif_tr)
+
+    if abs(dif_tot) <= 0.01:
+        estado = "CUADRADO"
+    elif dif_tot > 0.01:
+        estado = "SOBRANTE"
+    else:
+        estado = "FALTANTE"
+
+    conn.execute(
+        "INSERT INTO cierres_caja_diario("
+        "fecha, esperado_efectivo, esperado_yape_plin, esperado_transferencia, "
+        "contado_efectivo, contado_yape_plin, contado_transferencia, "
+        "diferencia_efectivo, diferencia_total, estado, observaciones, usuario"
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            f, esp_ef, esp_yp, esp_tr,
+            c_ef, c_yp, c_tr,
+            dif_ef, dif_tot, estado, (observaciones or "").strip()[:300], (usuario or "").strip()[:64],
+        ),
+    )
+    return cierre_caja_diario_hielo(conn, f)

@@ -60,6 +60,7 @@
       </form>
       <button type="button" onclick="abrirNuevaVentaHielo('ENTREGADO')" class="btn btn-xs btn-primary text-white">+ Venta</button>
       <button type="button" onclick="abrirNuevaVentaHielo('PROGRAMADO')" class="btn btn-xs btn-outline border-indigo-400 text-indigo-800 bg-white">📅 + Prog.</button>
+      <button type="button" onclick="abrirCierreDiaHielo()" class="btn btn-xs btn-outline border-emerald-400 text-emerald-800 bg-white" title="Arqueo / Cierre de caja diario">🧮 Arqueo</button>
       <button type="button" onclick="abrirNuevoStockHielo()" class="hidden sm:inline-flex btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Stock</button>
       <button type="button" onclick="openModal('modal-nuevo-gasto-hielo')" class="hidden sm:inline-flex btn btn-xs bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">+ Gasto</button>
       <div class="dropdown dropdown-end">
@@ -836,7 +837,7 @@
         {% elif es_prog %}
         <div class="text-[11px] font-semibold text-indigo-700">📅 Entrega prog.: {{ v.fecha_entrega_programada or v.fecha }}{% if v.hora_entrega_programada %} {{ v.hora_entrega_programada }}{% endif %}</div>
         {% endif %}
-        <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 no-print">
+        <div class="flex items-center gap-1.5 pt-2 border-t border-slate-100 no-print">
           {% if es_anul %}
           <form method="post" action="/hielo/ventas/{{ v.id }}/reactivar" class="flex-1" onsubmit="return confirm('¿Reactivar esta venta y volver a descontarla del Kardex?')">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
@@ -844,29 +845,12 @@
             <input type="hidden" name="fase" value="{{ fase }}" />
             <button type="submit" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700 w-full">↩ Reactivar</button>
           </form>
-          {% else %}
-            {% if es_prog %}
-            <button type="button" onclick="abrirModalEntregarHielo({{ v.id }})" class="btn btn-sm btn-success text-white flex-1 min-w-[105px]">✅ Entregar</button>
-            {% endif %}
-            {% if saldo > 0.01 %}
-            <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700">Cobrar</button>
-            {% endif %}
-            {% if v.maps_link %}
-            <a href="{{ v.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700 bg-white">🗺️ Maps</a>
-            {% endif %}
-            <a href="/hielo/ventas/{{ v.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost border border-slate-200" title="Nota de Pedido / PDF">🧾</a>
-            <button type="button" onclick="abrirModalComprobanteHielo({{ v.id }})" class="btn btn-sm btn-outline border-amber-400 text-amber-800 bg-amber-50" title="Emitir Boleta / Factura">B/F</button>
-            <button type="button" onclick="abrirEditarVentaHielo({{ v.id }})" class="btn btn-sm btn-ghost border border-slate-200 text-sky-700">✏️</button>
-            {% if not es_prog and not v.venta_oficial_id %}
-            <form method="post" action="/hielo/ventas/{{ v.id }}/marcar-programado" class="inline" onsubmit="return confirm('¿Marcar como PROGRAMADO y devolver stock?')">
-              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-              <input type="hidden" name="periodo" value="{{ periodo }}" />
-              <input type="hidden" name="fase" value="{{ fase }}" />
-              <button type="submit" class="btn btn-sm btn-ghost border border-slate-200 text-indigo-700">📅</button>
-            </form>
-            {% endif %}
-            <button type="button" onclick="abrirAnularVentaHielo({{ v.id }})" class="btn btn-sm btn-ghost border border-slate-200 text-amber-700">🚫</button>
+          {% elif es_prog %}
+          <button type="button" onclick="abrirModalEntregarHielo({{ v.id }})" class="btn btn-sm btn-success text-white flex-1">✅ Entregar</button>
+          {% elif saldo > 0.01 %}
+          <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700 flex-1">💵 Cobrar</button>
           {% endif %}
+          <button type="button" onclick="abrirDetalleVentaHielo({{ v.id }})" class="btn btn-sm btn-ghost border border-slate-200 text-slate-700 {{ '' if (es_anul or es_prog or saldo > 0.01) else 'w-full' }}">⋯ Detalle / Acciones</button>
         </div>
       </article>
       {% else %}
@@ -955,7 +939,7 @@
               {% endif %}
             </td>
             <td class="text-right whitespace-nowrap no-print">
-              <div class="flex items-center justify-end gap-0.5">
+              <div class="flex items-center justify-end gap-1">
                 {% if es_anul %}
                 <form method="post" action="/hielo/ventas/{{ v.id }}/reactivar" onsubmit="return confirm('¿Reactivar esta venta y volver a descontarla del Kardex?')">
                   <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
@@ -963,21 +947,12 @@
                   <input type="hidden" name="fase" value="{{ fase }}" />
                   <button type="submit" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700" title="Reactivar venta">↩</button>
                 </form>
-                {% else %}
-                  {% if es_prog %}
-                  <button type="button" onclick="abrirModalEntregarHielo({{ v.id }})" class="btn btn-xs btn-success text-white px-2" title="Confirmar entrega y descontar Kardex">✅</button>
-                  {% endif %}
-                  {% if saldo > 0.01 %}
-                  <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 px-1.5" title="Registrar cobro">S/</button>
-                  {% endif %}
-                  <button type="button" onclick="abrirDetalleVentaHielo({{ v.id }})" class="btn btn-xs btn-ghost text-slate-700 hover:bg-slate-100 px-1.5" title="Ver detalle, PDF/Imagen WA, B/F, Anular">👁️</button>
-                  <button type="button" onclick="abrirEditarVentaHielo({{ v.id }})" class="btn btn-xs btn-ghost text-sky-700 hover:bg-sky-50 px-1.5" title="Editar venta">✏️</button>
+                {% elif es_prog %}
+                <button type="button" onclick="abrirModalEntregarHielo({{ v.id }})" class="btn btn-xs btn-success text-white px-2" title="Confirmar entrega y descontar Kardex">✅</button>
+                {% elif saldo > 0.01 %}
+                <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 px-1.5" title="Registrar cobro">S/</button>
                 {% endif %}
-                <form method="post" action="/hielo/ventas/{{ v.id }}/eliminar" onsubmit="return confirm('¿Eliminar permanentemente esta venta? (Para conservar historial usa Detalle → Anular)')">
-                  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-                  <input type="hidden" name="periodo" value="{{ periodo }}" />
-                  <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50 px-1.5" title="Eliminar permanentemente">🗑️</button>
-                </form>
+                <button type="button" onclick="abrirDetalleVentaHielo({{ v.id }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle y todas las acciones">⋯</button>
               </div>
             </td>
           </tr>
@@ -1035,14 +1010,7 @@
             </td>
             <td class="text-right tabular-nums font-bold text-rose-700 whitespace-nowrap">S/ {{ '%.2f'|format(g.monto) }}</td>
             <td class="text-right whitespace-nowrap no-print">
-              <div class="flex items-center justify-end gap-0.5">
-                <button type="button" onclick="abrirEditarGastoHielo({{ g.id }})" class="btn btn-xs btn-ghost text-sky-700 hover:bg-sky-50 px-1.5" title="Editar gasto">✏️</button>
-                <form method="post" action="/hielo/gastos/{{ g.id }}/eliminar" onsubmit="return confirm('¿Eliminar este gasto de hielo?')">
-                  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-                  <input type="hidden" name="periodo" value="{{ periodo }}" />
-                  <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50 px-1.5" title="Eliminar gasto">🗑️</button>
-                </form>
-              </div>
+              <button type="button" onclick="abrirDetalleGastoHielo({{ g.id }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle, editar o eliminar">⋯</button>
             </td>
           </tr>
           {% else %}
@@ -1305,12 +1273,45 @@
       <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5"><div class="text-[10px] text-emerald-700">Caja Neta</div><div id="cd-neta" class="font-extrabold text-sm tabular-nums">S/ 0.00</div></div>
     </div>
     <div class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 flex items-center justify-between text-xs">
-      <span class="font-semibold text-slate-700">💵 Efectivo en mano (Efectivo cobr. − gast. − reemb.)</span>
+      <span class="font-semibold text-slate-700">💵 Efectivo esperado en mano (cobr. − gast. − reemb.)</span>
       <strong id="cd-efectivo" class="text-sm text-slate-900 tabular-nums">S/ 0.00</strong>
+    </div>
+    <!-- Arqueo Físico vs Sistema -->
+    <div class="rounded-xl border border-sky-200 bg-sky-50/50 p-3 space-y-2 text-xs">
+      <div class="flex items-center justify-between gap-2">
+        <strong class="text-sky-950">🧮 Arqueo Real vs Sistema</strong>
+        <span id="cd-arq-estado" class="pill pill-slate py-0 text-[10px]">Sin arqueo</span>
+      </div>
+      <div class="grid grid-cols-3 gap-2 text-[11px]">
+        <div>
+          <label class="block text-slate-600 mb-0.5">Efectivo real <span id="cd-esp-ef" class="text-[10px] text-slate-400"></span></label>
+          <input type="number" step="0.01" id="cd-cont-ef" oninput="recalcularArqueoLive()" placeholder="0.00" class="input input-bordered input-xs w-full bg-white tabular-nums" />
+          <div id="cd-dif-ef" class="text-[10px] tabular-nums mt-0.5 text-slate-500">Dif: —</div>
+        </div>
+        <div>
+          <label class="block text-slate-600 mb-0.5">Yape / Plin <span id="cd-esp-yp" class="text-[10px] text-slate-400"></span></label>
+          <input type="number" step="0.01" id="cd-cont-yp" oninput="recalcularArqueoLive()" placeholder="0.00" class="input input-bordered input-xs w-full bg-white tabular-nums" />
+          <div id="cd-dif-yp" class="text-[10px] tabular-nums mt-0.5 text-slate-500">Dif: —</div>
+        </div>
+        <div>
+          <label class="block text-slate-600 mb-0.5">Transferencia <span id="cd-esp-tr" class="text-[10px] text-slate-400"></span></label>
+          <input type="number" step="0.01" id="cd-cont-tr" oninput="recalcularArqueoLive()" placeholder="0.00" class="input input-bordered input-xs w-full bg-white tabular-nums" />
+          <div id="cd-dif-tr" class="text-[10px] tabular-nums mt-0.5 text-slate-500">Dif: —</div>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <input type="text" id="cd-obs" maxlength="250" placeholder="Observación de arqueo (ej. billete roto, vuelto...)" class="input input-bordered input-xs flex-1 bg-white" />
+        <button type="button" id="cd-save-arq-btn" onclick="guardarArqueoDiaHielo()" class="btn btn-xs btn-primary text-white">💾 Guardar Arqueo</button>
+      </div>
+      <div id="cd-arq-msg" class="hidden text-[11px] font-semibold"></div>
+      <details class="pt-1 border-t border-sky-200/70">
+        <summary class="cursor-pointer text-[11px] font-semibold text-sky-900">Ver últimos arqueos guardados</summary>
+        <div id="cd-hist-list" class="mt-1.5 space-y-1 text-[10.5px] text-slate-700"></div>
+      </details>
     </div>
     <div class="space-y-1 text-xs">
       <label class="font-semibold text-slate-600">Resumen listo para WhatsApp:</label>
-      <textarea id="cd-wa-text" readonly rows="8" class="textarea textarea-bordered textarea-xs w-full bg-white font-mono text-[11px]"></textarea>
+      <textarea id="cd-wa-text" readonly rows="6" class="textarea textarea-bordered textarea-xs w-full bg-white font-mono text-[11px]"></textarea>
     </div>
     <div class="flex items-center justify-between gap-2">
       <button type="button" id="cd-copy-btn" onclick="copiarCierreWhatsApp()" class="btn btn-success btn-sm text-white">📋 Copiar para WhatsApp</button>
@@ -2555,8 +2556,32 @@
       actions.push({ label: 'B/F', cls: 'btn-outline border-amber-400 text-amber-800 bg-amber-50', onclick: () => abrirModalComprobanteHielo(id) });
       if (mapsUrl) actions.push({ label: '🗺️ Maps', cls: 'btn-outline border-emerald-400 text-emerald-700 bg-white', href: mapsUrl, target: '_blank' });
       actions.push({ label: '✏️ Editar', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarVentaHielo(id) });
+      if (!esProg && !v.venta_oficial_id) {
+        actions.push({
+          label: '📅 A Prog.',
+          cls: 'btn-outline border-indigo-300 text-indigo-700 bg-white',
+          postUrl: `/hielo/ventas/${v.id}/marcar-programado`,
+          confirm: '¿Marcar como PROGRAMADO y devolver stock físico?',
+          fields: { periodo: '{{ periodo }}', fase: '{{ fase }}' },
+        });
+      }
       actions.push({ label: '🚫 Anular', cls: 'btn-outline border-amber-300 text-amber-700 bg-white', onclick: () => abrirAnularVentaHielo(id) });
+    } else {
+      actions.push({
+        label: '↩ Reactivar',
+        cls: 'btn-outline border-emerald-400 text-emerald-700 bg-white',
+        postUrl: `/hielo/ventas/${v.id}/reactivar`,
+        confirm: '¿Reactivar esta venta y volver a descontarla del Kardex?',
+        fields: { periodo: '{{ periodo }}', fase: '{{ fase }}' },
+      });
     }
+    actions.push({
+      label: '🗑️ Eliminar',
+      cls: 'btn-outline border-rose-300 text-rose-700 bg-white',
+      postUrl: `/hielo/ventas/${v.id}/eliminar`,
+      confirm: '¿Eliminar permanentemente esta venta? (Para conservar historial usa Anular)',
+      fields: { periodo: '{{ periodo }}' },
+    });
     abrirDetalleRegistro({ title: `${v.cliente_nombre || 'Pedido'} · ${codNp}`, subtitle: `${v.cantidad}× ${prodTxt} · S/ ${Number(v.total || 0).toFixed(2)}`, badges, rows, actions });
   }
 
@@ -2581,6 +2606,13 @@
       ],
       actions: [
         { label: '✏️ Editar gasto', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarGastoHielo(id) },
+        {
+          label: '🗑️ Eliminar',
+          cls: 'btn-outline border-rose-300 text-rose-700 bg-white',
+          postUrl: `/hielo/gastos/${id}/eliminar`,
+          confirm: '¿Eliminar este gasto de hielo?',
+          fields: { periodo: '{{ periodo }}' },
+        },
       ],
     });
   }
@@ -3171,6 +3203,7 @@
     });
   }
 
+  let _ultimoCierreData = null;
   async function abrirCierreDiaHielo() {
     openModal('modal-cierre-hielo');
     await cargarCierreDiaHielo();
@@ -3181,12 +3214,125 @@
       const r = await fetch(`/api/hielo/cierre-dia?fecha=${encodeURIComponent(f)}`);
       if (!r.ok) return;
       const d = await r.json();
+      _ultimoCierreData = d;
       document.getElementById('cd-cobrado').textContent = `S/ ${Number(d.cobrado_total || 0).toFixed(2)}`;
       document.getElementById('cd-gastos').textContent = `S/ ${Number(d.gastos_total || 0).toFixed(2)}`;
       document.getElementById('cd-reemb').textContent = `S/ ${Number(d.reembolsos_total || 0).toFixed(2)}`;
       document.getElementById('cd-neta').textContent = `S/ ${Number(d.caja_neta_dia || 0).toFixed(2)}`;
       document.getElementById('cd-efectivo').textContent = `S/ ${Number(d.efectivo_en_mano || 0).toFixed(2)}`;
       document.getElementById('cd-wa-text').value = d.texto_whatsapp || '';
+
+      const espEf = Number(d.esperado_efectivo || 0);
+      const espYp = Number(d.esperado_yape_plin || 0);
+      const espTr = Number(d.esperado_transferencia || 0);
+      document.getElementById('cd-esp-ef').textContent = `(esp. ${espEf.toFixed(2)})`;
+      document.getElementById('cd-esp-yp').textContent = `(esp. ${espYp.toFixed(2)})`;
+      document.getElementById('cd-esp-tr').textContent = `(esp. ${espTr.toFixed(2)})`;
+
+      const arq = d.arqueo_guardado;
+      document.getElementById('cd-cont-ef').value = arq ? Number(arq.contado_efectivo || 0).toFixed(2) : espEf.toFixed(2);
+      document.getElementById('cd-cont-yp').value = arq ? Number(arq.contado_yape_plin || 0).toFixed(2) : espYp.toFixed(2);
+      document.getElementById('cd-cont-tr').value = arq ? Number(arq.contado_transferencia || 0).toFixed(2) : espTr.toFixed(2);
+      document.getElementById('cd-obs').value = arq ? (arq.observaciones || '') : '';
+      const msgEl = document.getElementById('cd-arq-msg');
+      if (msgEl) msgEl.classList.add('hidden');
+      recalcularArqueoLive();
+      renderHistorialArqueos(d.historial_cierres || []);
+    } catch (_e) {}
+  }
+  function recalcularArqueoLive() {
+    if (!_ultimoCierreData) return;
+    const espEf = Number(_ultimoCierreData.esperado_efectivo || 0);
+    const espYp = Number(_ultimoCierreData.esperado_yape_plin || 0);
+    const espTr = Number(_ultimoCierreData.esperado_transferencia || 0);
+    const cEf = parseFloat(document.getElementById('cd-cont-ef')?.value || '0') || 0;
+    const cYp = parseFloat(document.getElementById('cd-cont-yp')?.value || '0') || 0;
+    const cTr = parseFloat(document.getElementById('cd-cont-tr')?.value || '0') || 0;
+    const dEf = +(cEf - espEf).toFixed(2);
+    const dYp = +(cYp - espYp).toFixed(2);
+    const dTr = +(cTr - espTr).toFixed(2);
+    const dTot = +(dEf + dYp + dTr).toFixed(2);
+    const setDif = (id, val) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = `Dif: ${val >= 0 ? '+' : ''}S/ ${val.toFixed(2)}`;
+      el.className = 'text-[10px] tabular-nums mt-0.5 font-semibold ' + (Math.abs(val) <= 0.01 ? 'text-emerald-700' : (val > 0 ? 'text-sky-700' : 'text-rose-700'));
+    };
+    setDif('cd-dif-ef', dEf);
+    setDif('cd-dif-yp', dYp);
+    setDif('cd-dif-tr', dTr);
+    const estEl = document.getElementById('cd-arq-estado');
+    if (estEl) {
+      if (Math.abs(dTot) <= 0.01) {
+        estEl.textContent = '✅ CUADRADO';
+        estEl.className = 'pill pill-green py-0 text-[10px]';
+      } else if (dTot > 0.01) {
+        estEl.textContent = `SOBRANTE +S/ ${dTot.toFixed(2)}`;
+        estEl.className = 'pill pill-sky py-0 text-[10px]';
+      } else {
+        estEl.textContent = `FALTANTE S/ ${dTot.toFixed(2)}`;
+        estEl.className = 'pill pill-red py-0 text-[10px]';
+      }
+    }
+  }
+  function renderHistorialArqueos(list) {
+    const wrap = document.getElementById('cd-hist-list');
+    if (!wrap) return;
+    wrap.textContent = '';
+    if (!list.length) {
+      const em = document.createElement('div');
+      em.className = 'text-slate-400 italic';
+      em.textContent = 'Aún no hay arqueos guardados.';
+      wrap.appendChild(em);
+      return;
+    }
+    list.forEach((h) => {
+      const row = document.createElement('div');
+      row.className = 'flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-2 py-1';
+      const left = document.createElement('span');
+      left.textContent = `${h.fecha} · ${h.estado} (${h.usuario || '-'})`;
+      const right = document.createElement('strong');
+      right.className = 'tabular-nums ' + (h.estado === 'CUADRADO' ? 'text-emerald-700' : (h.estado === 'SOBRANTE' ? 'text-sky-700' : 'text-rose-700'));
+      const dt = Number(h.diferencia_total || 0);
+      right.textContent = `${dt >= 0 ? '+' : ''}S/ ${dt.toFixed(2)}`;
+      row.appendChild(left);
+      row.appendChild(right);
+      wrap.appendChild(row);
+    });
+  }
+  async function guardarArqueoDiaHielo() {
+    const f = document.getElementById('cd-fecha')?.value || '';
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const msgEl = document.getElementById('cd-arq-msg');
+    const payload = {
+      fecha: f,
+      contado_efectivo: parseFloat(document.getElementById('cd-cont-ef')?.value || '0') || 0,
+      contado_yape_plin: parseFloat(document.getElementById('cd-cont-yp')?.value || '0') || 0,
+      contado_transferencia: parseFloat(document.getElementById('cd-cont-tr')?.value || '0') || 0,
+      observaciones: (document.getElementById('cd-obs')?.value || '').trim(),
+    };
+    try {
+      const r = await fetch('/api/hielo/cierre-dia/arqueo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        if (msgEl) {
+          msgEl.textContent = '⚠️ ' + (d.detail || 'No se pudo guardar el arqueo.');
+          msgEl.className = 'text-[11px] font-semibold text-rose-700';
+        }
+        return;
+      }
+      _ultimoCierreData = d;
+      recalcularArqueoLive();
+      renderHistorialArqueos(d.historial_cierres || []);
+      if (msgEl) {
+        const st = (d.arqueo_guardado && d.arqueo_guardado.estado) || 'GUARDADO';
+        msgEl.textContent = `✅ Arqueo guardado (${st}).`;
+        msgEl.className = 'text-[11px] font-semibold text-emerald-700';
+      }
     } catch (_e) {}
   }
   function copiarCierreWhatsApp() {

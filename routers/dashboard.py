@@ -5,13 +5,13 @@ from datetime import date
 from typing import Dict, Optional
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 import prediction_engine
 from database import DB_PATH, db_session
 from hielo_ops import calcular_costo_real_bolsa, listar_maquinas_hielo, stock_hielo_por_ubicacion
 from models import APP_VERSION
-from routers.deps import base_ctx, require_module, templates
+from routers.deps import base_ctx, get_current_user, require_module, templates
 from services import compute_kpis, periodos_activos, rango_periodo, resumen_consolidado_negocio, resumen_hielo
 
 router = APIRouter()
@@ -34,6 +34,9 @@ def dashboard_page(
     if fase_ok not in ("TODOS", "PREOPERATIVO", "OPERATIVO"):
         fase_ok = "TODOS"
     with db_session() as conn:
+        u_cur = get_current_user(request, conn)
+        if u_cur and (u_cur.get("rol") or "").upper() == "REPARTIDOR":
+            return RedirectResponse(url="/logistica", status_code=303)
         user = require_module(request, conn, "dashboard")
         periodos = periodos_activos(conn)
         hoy = date.today()

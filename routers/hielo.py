@@ -29,6 +29,7 @@ from hielo_ops import (
     calcular_costo_real_bolsa,
     cierre_caja_diario_hielo,
     eliminar_maquina_hielo,
+    guardar_arqueo_caja_diario,
     guardar_maquina_hielo,
     listar_maquinas_hielo,
     simular_inversion_hielo,
@@ -957,6 +958,42 @@ def api_hielo_cierre_dia(request: Request, fecha: str = Query("")):
         require_module(request, conn, "hielo")
         try:
             data = cierre_caja_diario_hielo(conn, fecha)
+            return JSONResponse(data)
+        except BusinessError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
+@router.post("/api/hielo/cierre-dia/arqueo")
+async def api_hielo_guardar_arqueo(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"detail": "Cuerpo JSON inválido."}, status_code=400)
+    fecha = str(body.get("fecha") or "").strip()
+    obs = str(body.get("observaciones") or "").strip()
+    try:
+        c_ef = float(body.get("contado_efectivo") or 0.0)
+        c_yp = float(body.get("contado_yape_plin") or 0.0)
+        c_tr = float(body.get("contado_transferencia") or 0.0)
+    except (TypeError, ValueError):
+        return JSONResponse({"detail": "Los montos contados deben ser numéricos."}, status_code=400)
+    with db_session() as conn:
+        user = require_module(request, conn, "hielo")
+        try:
+            data = guardar_arqueo_caja_diario(
+                conn,
+                fecha_iso=fecha,
+                contado_efectivo=c_ef,
+                contado_yape_plin=c_yp,
+                contado_transferencia=c_tr,
+                observaciones=obs,
+                usuario=user.get("usuario", ""),
+            )
+            arq = data.get("arqueo_guardado") or {}
+            security.log_audit(
+                conn, user, "hielo", "ARQUEO_CAJA", "cierres_caja_diario", arq.get("id", 0),
+                f"Arqueo {data['fecha']}: {arq.get('estado')} (dif. S/ {float(arq.get('diferencia_total') or 0):.2f})",
+            )
             return JSONResponse(data)
         except BusinessError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=400)

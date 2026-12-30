@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 
+{% if user.rol != 'REPARTIDOR' %}
 <nav aria-label="Hub Clientes y Reparto" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
     {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 👥 Clientes</a>{% endif %}
@@ -20,6 +21,14 @@
     <button type="button" onclick="openModal('modal-nueva-hoja-manual')" class="btn btn-xs btn-primary text-white">+ Nueva Hoja</button>
   </div>
 </nav>
+{% else %}
+<div class="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 flex items-center justify-between gap-2">
+  <div>
+    <h2 class="text-sm font-bold text-sky-950">🚚 Mis Hojas de Reparto</h2>
+    <p class="text-[11px] text-sky-800">Toca <strong>Ver / Repartir</strong> para abrir Maps, WhatsApp y confirmar entregas.</p>
+  </div>
+</div>
+{% endif %}
 
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
   <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -46,7 +55,7 @@
         </td>
         <td class="tabular-nums font-semibold">S/ {{ "%.2f"|format(h.monto_estimado) }}</td>
         <td><span class="pill {{ 'pill-green' if h.estado=='COMPLETADA' else ('pill-amber' if h.estado=='EN_RUTA' else 'pill-sky') }}">{{ h.estado }}</span></td>
-        <td><a href="/logistica/hoja-ruta/{{ h.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver / Imprimir</a></td>
+        <td><a href="/logistica/hoja-ruta/{{ h.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">{{ 'Ver / Repartir' if user.rol == 'REPARTIDOR' else 'Ver / Imprimir' }}</a></td>
       </tr>
       {% else %}
       <tr><td colspan="9" class="text-center text-slate-400 py-8">Aún no hay hojas de ruta generadas. Crea una desde Radar o usando "+ Nueva Hoja Manual".</td></tr>

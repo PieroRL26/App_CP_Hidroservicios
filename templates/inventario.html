@@ -112,13 +112,7 @@
             </td>
             <td class="text-right whitespace-nowrap space-x-1">
               <button type="button" onclick='abrirIngresoRapido({{ it.id }})' class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white" title="Registrar compra / ingreso al Kardex">+ Ingreso</button>
-              <button type="button" onclick='abrirEditarItem({{ it|tojson }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar">✏️</button>
-              {% if it.codigo not in ('BOT10','TAPA10','PREC10','ETIQ10','BID20N','TAPA20','PREC20','ETIQ20','CANO20','DET','SAN','AI','CART2','DISPV','BOLSA_15KG','BOLSA_3KG','PRECINTO_HIELO') %}
-              <form method="post" action="/inventario/item/{{ it.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar insumo?')">
-                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-                <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Eliminar">✕</button>
-              </form>
-              {% endif %}
+              <button type="button" onclick="abrirDetalleInsumo({{ it.id }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle, Kardex, editar o eliminar">⋯</button>
             </td>
           </tr>
           {% endfor %}
@@ -564,6 +558,9 @@ function abrirDetalleInsumo(id) {
       { label: '+ Ingreso / Compra', cls: 'btn-success text-white', onclick: () => abrirIngresoRapido(it.id) },
       { label: '📋 Ver Kardex', cls: 'btn-outline border-slate-300 bg-white', href: `/inventario?item_id=${it.id}#kardex` },
       { label: '✏️ Editar', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarItem(it) },
+      ...(!['BOT10','TAPA10','PREC10','ETIQ10','BID20N','TAPA20','PREC20','ETIQ20','CANO20','DET','SAN','AI','CART2','DISPV','BOLSA_15KG','BOLSA_3KG','PRECINTO_HIELO'].includes(it.codigo)
+        ? [{ label: '🗑️ Eliminar', cls: 'btn-outline border-rose-300 text-rose-700 bg-white', postUrl: `/inventario/item/${it.id}/eliminar`, confirm: '¿Eliminar este insumo?' }]
+        : []),
     ],
   });
 }
