@@ -40,7 +40,7 @@
         </thead>
         <tbody id="tbody-comprobantes">
           {% for v in ventas %}
-          <tr class="hover">
+          <tr class="hover erp-row-clickable" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleCompVenta({{ v.id }})">
             <td class="font-mono font-bold text-emerald-700 whitespace-nowrap">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
             <td class="whitespace-nowrap">{{ v.fecha }}</td>
             <td>{{ v.cliente }}</td>
@@ -90,7 +90,7 @@
         </thead>
         <tbody>
           {% for q in cotizaciones %}
-          <tr class="hover">
+          <tr class="hover erp-row-clickable" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleCompCot({{ q.id }})">
             <td class="font-mono font-bold text-sky-700 whitespace-nowrap">{{ q.codigo }}</td>
             <td class="whitespace-nowrap">{{ q.fecha }} ({{ q.vigencia_dias }}d)</td>
             <td>
@@ -156,4 +156,62 @@
     </form>
   </section>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const COMP_VENTAS_MAP = Object.fromEntries(({{ ventas | tojson }}).map(x => [x.id, x]));
+const COMP_COTS_MAP = Object.fromEntries(({{ cotizaciones | tojson }}).map(x => [x.id, x]));
+
+function abrirDetalleCompVenta(id) {
+  const v = COMP_VENTAS_MAP[id];
+  if (!v) return;
+  abrirDetalleRegistro({
+    title: `${v.tipo_doc} · ${v.comprobante}`,
+    subtitle: `${v.cliente || ''} · ${v.fecha || ''}`,
+    badges: [
+      { text: v.sunat_portal_estado === 'EMITIDO_PORTAL' ? '✅ SOL Emitido' : (v.sunat_portal_estado === 'NO_APLICA' ? 'No aplica' : '⏳ Pendiente SOL'), cls: v.sunat_portal_estado === 'EMITIDO_PORTAL' ? 'pill-green' : 'pill-amber' },
+      { text: `S/ ${Number(v.total || 0).toFixed(2)}`, cls: 'pill-sky' },
+    ],
+    rows: [
+      ['Comprobante', `${v.tipo_doc} · ${v.comprobante}`],
+      ['Fecha', v.fecha],
+      ['Cliente', v.cliente || '—'],
+      ['Total', `S/ ${Number(v.total || 0).toFixed(2)}`],
+      ['Portal SUNAT SOL', v.sunat_portal_nro || v.sunat_portal_estado || 'PENDIENTE_PORTAL'],
+    ],
+    actions: [
+      { label: '🖨️ Imprimir', cls: 'btn-outline border-emerald-400 text-emerald-700 bg-white', href: `/comprobantes/venta/${v.id}`, target: '_blank' },
+      { label: '📲 PDF WA', cls: 'btn-success text-white', keepOpen: true, onclick: (b) => compartirPdfWhatsApp(`/comprobantes/venta/${v.id}/pdf`, `comprobante_${v.comprobante}.pdf`, '', b) },
+      { label: '🖼️ Imagen WA', cls: 'bg-emerald-600 text-white border-emerald-600', keepOpen: true, onclick: (b) => compartirImagenWhatsApp(`/api/comprobantes/venta/${v.id}/doc-data`, `comprobante_${v.comprobante}.png`, '', b) },
+      { label: '📄 UBL JSON', cls: 'btn-outline border-slate-300 bg-white', href: `/comprobantes/venta/${v.id}/ubl-json` },
+    ],
+  });
+}
+
+function abrirDetalleCompCot(id) {
+  const q = COMP_COTS_MAP[id];
+  if (!q) return;
+  abrirDetalleRegistro({
+    title: `${q.codigo} · ${q.cliente || ''}`,
+    subtitle: `${q.fecha || ''} · Vigencia ${q.vigencia_dias || 7}d`,
+    badges: [
+      { text: q.estado || 'PENDIENTE', cls: q.estado === 'CONVERTIDA' ? 'pill-green' : (q.estado === 'ANULADA' ? 'pill-slate' : 'pill-amber') },
+      { text: `S/ ${Number(q.total || 0).toFixed(2)}`, cls: 'pill-sky' },
+    ],
+    rows: [
+      ['Código', q.codigo],
+      ['Fecha', q.fecha],
+      ['Cliente', q.cliente || '—'],
+      ['Distrito / Modalidad', q.es_recojo_planta ? 'Recojo en planta' : (q.zona || '—')],
+      ['Total', `S/ ${Number(q.total || 0).toFixed(2)}`],
+    ],
+    actions: [
+      { label: '🖨️ Ver / PDF', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', href: `/comprobantes/cotizacion/${q.id}`, target: '_blank' },
+      { label: '📲 PDF WA', cls: 'btn-success text-white', keepOpen: true, onclick: (b) => compartirPdfWhatsApp(`/comprobantes/cotizacion/${q.id}/pdf`, `cotizacion_${q.codigo}.pdf`, '', b) },
+      { label: '🖼️ Imagen WA', cls: 'bg-emerald-600 text-white border-emerald-600', keepOpen: true, onclick: (b) => compartirImagenWhatsApp(`/api/comprobantes/cotizacion/${q.id}/doc-data`, `cotizacion_${q.codigo}.png`, '', b) },
+    ],
+  });
+}
+</script>
 {% endblock %}

@@ -428,7 +428,7 @@
 
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
       {% for ins in ins_data['items'] %}
-      <div class="rounded-xl border {{ 'border-rose-300 bg-rose-50/60' if ins.bajo_minimo else 'border-slate-200 bg-slate-50/60' }} p-3 flex flex-col justify-between gap-1.5">
+      <div class="erp-row-clickable rounded-xl border {{ 'border-rose-300 bg-rose-50/60' if ins.bajo_minimo else 'border-slate-200 bg-slate-50/60' }} p-3 flex flex-col justify-between gap-1.5" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleInsumoHielo('{{ ins.codigo }}')">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="font-bold text-xs text-slate-900 truncate">{{ ins.nombre }}</div>
@@ -449,6 +449,19 @@
       <div class="col-span-full text-center text-xs text-slate-400 py-3">Sin insumos configurados.</div>
       {% endfor %}
     </div>
+
+    {% if ins_data.capacidad_empaque %}
+    <div class="flex flex-wrap items-center gap-1.5 text-[11px] pt-0.5">
+      <span class="font-semibold text-slate-500">Capacidad de empaque:</span>
+      {% for ce in ins_data.capacidad_empaque %}
+      <span class="pill {{ 'pill-red' if ce.estado == 'CRITICO' else ('pill-amber' if ce.estado == 'BAJO' else 'pill-green') }}" title="Insumo limitante: {{ ce.insumo_limitante }} ({{ '%g'|format(ce.limitante_stock) }} {{ ce.unidad }})">
+        {{ '❄️ 1.5 kg' if ce.producto_codigo == 'ICE15KG' else ('🧊 3 kg' if ce.producto_codigo == 'ICE3KG' else ce.producto_codigo) }}:
+        alcanza para <strong>{{ ce.unidades_posibles }}</strong> bol.
+        {% if ce.estado != 'OK' %}· Limita: {{ ce.insumo_limitante }}{% endif %}
+      </span>
+      {% endfor %}
+    </div>
+    {% endif %}
 
     {% if ins_data.bom_por_producto %}
     <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 pt-1">
@@ -2256,6 +2269,33 @@
     document.getElementById('ni-costo').value = ins.costo_unit ?? 0;
     document.getElementById('ni-notas').value = ins.notas || '';
     openModal('modal-nuevo-insumo-hielo');
+  }
+
+  function abrirDetalleInsumoHielo(codigo) {
+    const ins = HIELO_INSUMOS_MAP[codigo];
+    if (!ins) return;
+    abrirDetalleRegistro({
+      title: `${ins.nombre || codigo}`,
+      subtitle: `Código: ${ins.codigo} · Empaque / Insumo de Hielo`,
+      badges: [
+        { text: ins.bajo_minimo ? '⚠️ Bajo mínimo' : '✅ Stock OK', cls: ins.bajo_minimo ? 'pill-red' : 'pill-green' },
+        { text: `${ins.stock_actual} ${ins.unidad || 'und'}`, cls: 'pill-sky' },
+      ],
+      rows: [
+        ['Código', ins.codigo],
+        ['Nombre', ins.nombre],
+        ['Stock actual', `${ins.stock_actual} ${ins.unidad || 'und'}`],
+        ['Stock mínimo', `${ins.stock_minimo} ${ins.unidad || 'und'}`],
+        ['Costo unitario', `S/ ${Number(ins.costo_unit || 0).toFixed(4)} / ${ins.unidad || 'und'}`],
+        ['Stock valorizado', `S/ ${Number(ins.valor_stock || 0).toFixed(2)}`],
+        ['Notas', ins.notas || ''],
+      ],
+      actions: [
+        { label: '+ Compra / Mov.', cls: 'btn-primary text-white', onclick: () => abrirMovInsumoHielo() },
+        { label: '⚙️ Receta (BOM)', cls: 'btn-outline border-slate-300 bg-white', onclick: () => openModal('modal-bom-insumo-hielo') },
+        { label: '✏️ Editar', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarInsumoHielo(codigo) },
+      ],
+    });
   }
   const HIELO_GASTOS_MAP = Object.fromEntries(({{ res.gastos | tojson }}).map(x => [x.id, x]));
   const HIELO_KARDEX_MAP = Object.fromEntries(({{ res.kardex | tojson }}).map(x => [x.id, x]));

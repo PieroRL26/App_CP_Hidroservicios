@@ -468,8 +468,14 @@ function abrirIngresoRapido(itemId) {
   openModal('modal-ingreso-inv');
 }
 
-function abrirNuevoBom() {
-  document.getElementById('bom-modal-title').textContent = 'Agregar / Actualizar Línea BOM';
+function abrirNuevoBom(prodCod) {
+  document.getElementById('bom-modal-title').textContent = prodCod
+    ? `Agregar / Actualizar BOM · ${prodCod}`
+    : 'Agregar / Actualizar Línea BOM';
+  if (prodCod) {
+    const sel = document.getElementById('bom-prod');
+    if (sel && Array.from(sel.options).some(o => o.value === prodCod)) sel.value = prodCod;
+  }
   document.getElementById('bom-qty').value = '1';
   openModal('modal-nuevo-bom');
 }
@@ -508,10 +514,15 @@ function abrirEditarItem(it) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  const params = new URLSearchParams(window.location.search);
   const h = (window.location.hash || '').replace('#', '');
-  const hasItemFilter = new URLSearchParams(window.location.search).has('item_id');
+  const hasItemFilter = params.has('item_id');
+  const bomProd = (params.get('bom_prod') || '').trim().toUpperCase();
   if (hasItemFilter) activarTabInv('kardex');
-  else if (['stock', 'bom', 'kardex', 'empaque'].includes(h)) activarTabInv(h);
+  else if (bomProd) {
+    activarTabInv('bom');
+    abrirNuevoBom(bomProd);
+  } else if (['stock', 'bom', 'kardex', 'empaque'].includes(h)) activarTabInv(h);
   else {
     try { activarTabInv(localStorage.getItem('acqua_inv_tab') || 'stock'); } catch (_e) {}
   }

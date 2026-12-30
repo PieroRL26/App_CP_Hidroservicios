@@ -57,7 +57,7 @@
     </thead>
     <tbody id="tbody-lotes">
       {% for l in lotes %}
-      <tr class="hover">
+      <tr class="hover erp-row-clickable" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleLote({{ l.id }})">
         <td class="font-bold text-sky-700">{{ l.codigo }}</td>
         <td>
           <div>{{ l.fecha }} ({{ l.horas }}h)</div>
@@ -317,6 +317,37 @@ function abrirEditarLote(l) {
   document.getElementById('el-encargado').value = l.encargado_liberacion || '';
   toggleEncargadoEditLote();
   openModal('modal-edit-lote');
+}
+const LOTES_MAP = Object.fromEntries(({{ lotes | tojson }}).map(x => [x.id, x]));
+function abrirDetalleLote(id) {
+  const l = LOTES_MAP[id];
+  if (!l) return;
+  const presTxt = (l.lineas || []).map(ln =>
+    `${ln.producto}: ${ln.cantidad} prod. (vend: ${ln.vendido || 0}, merma: ${ln.merma || 0})`
+  ).join(' · ');
+  const estCls = l.estado === 'LIBERADO' ? 'pill-green' : (l.estado === 'CUARENTENA' ? 'pill-red' : (l.estado === 'DESCARTADO' ? 'pill-slate' : 'pill-amber'));
+  abrirDetalleRegistro({
+    title: `Lote ${l.codigo}`,
+    subtitle: `${l.fecha || ''} · ${l.turno || ''} · ${l.operador || ''}`,
+    badges: [
+      { text: l.estado || 'EN_ANALISIS', cls: estCls },
+      ...(l.liberado_sin_qc ? [{ text: 'Sin bloqueo QC', cls: 'pill-amber' }] : []),
+    ],
+    rows: [
+      ['Fecha / Horas', `${l.fecha || '—'} (${l.horas || 0}h)`],
+      ['Vencimiento', l.fecha_vencimiento || '—'],
+      ['Turno / Operador', `${l.turno || '—'} · ${l.operador || '—'}`],
+      ['Presentaciones', presTxt || '—'],
+      ['Balance hídrico', `Cruda: ${l.agua_cruda_l || 0} L · Perm.: ${l.permeado_l || 0} L · Rech.: ${l.rechazo_l || 0} L (${Number(l.recuperacion || 0).toFixed(1)}%)`],
+      ['Costo materiales', `S/ ${Number(l.costo_materiales || 0).toFixed(2)}`],
+      ['Encargado liberación', l.encargado_liberacion || ''],
+      ['Observaciones', l.observaciones || ''],
+    ],
+    actions: [
+      { label: '🏷️ Rótulo', cls: 'btn-outline border-slate-300 bg-white', href: `/lote/${l.id}/rotulo`, target: '_blank' },
+      { label: '✏️ Editar', cls: 'btn-primary text-white', onclick: () => abrirEditarLote(l) },
+    ],
+  });
 }
 </script>
 {% endblock %}

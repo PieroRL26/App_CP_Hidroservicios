@@ -114,6 +114,7 @@
     <input id="buscar-prods" type="search" oninput="aplicarFiltroProductos()" placeholder="Buscar SKU, código o nombre..." class="input input-bordered input-xs w-full sm:w-60 bg-white" />
   </div>
 
+  <div class="text-[10.5px] text-slate-400 -mt-1 no-print">💡 Toca cualquier producto para ver sus tarifas completas, receta de insumos (BOM) y acciones rápidas.</div>
   <div class="overflow-x-auto -mx-1 px-1">
   <table class="table table-xs w-full align-middle">
     <thead>
@@ -135,7 +136,7 @@
       {% set ptars = tarifas_por_prod.get(p.codigo, []) %}
       {% set p_first = ptars[0].precio if ptars else None %}
       {% set p_min = (ptars|map(attribute='precio')|min) if ptars else None %}
-      <tr class="hover prod-row" data-cat="{{ p.categoria }}">
+      <tr class="hover prod-row erp-row-clickable" data-cat="{{ p.categoria }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleProducto('{{ p.codigo }}')">
         <td class="whitespace-nowrap">
           <div class="flex items-center gap-1.5">
             {% if p.imagen_web %}
@@ -1011,6 +1012,62 @@ function resetZonaForm() {
   document.getElementById('ze-rec').value = 0;
   document.getElementById('ze-ord').value = 20;
   document.getElementById('ze-act').checked = true;
+}
+
+const PRODS_MAP = Object.fromEntries(({{ productos_lista | tojson }}).map(x => [x.codigo, x]));
+const PRODS_TARIFAS_MAP = {{ tarifas_por_prod | tojson }};
+const PRODS_BOM_MAP = {{ bom_por_prod | tojson }};
+
+function abrirDetalleProducto(codigo) {
+  const p = PRODS_MAP[codigo];
+  if (!p) return;
+  const ptars = PRODS_TARIFAS_MAP[codigo] || [];
+  const pbom = PRODS_BOM_MAP[codigo] || [];
+  const tarTxt = ptars.length
+    ? ptars.map(t => {
+        const rng = t.max_qty ? `${t.min_qty}-${t.max_qty}` : `${t.min_qty}+`;
+        const bono = Number(t.bonificacion_unidades || 0) > 0 ? ` (+${t.bonificacion_unidades} ${t.bonificacion_producto || ''})` : '';
+        return `${rng}: S/ ${Number(t.precio || 0).toFixed(2)}${bono}`;
+      }).join(' · ')
+    : 'Sin tramos configurados';
+  const bomTxt = pbom.length
+    ? pbom.map(b => `${b.cantidad}× ${b.item_nombre || b.item_codigo}`).join(' · ')
+    : 'Sin receta BOM (puedes agregarla desde Inventario)';
+  const dispWeb = p.disponible_web === null || p.disponible_web === undefined ? 1 : Number(p.disponible_web);
+  const badges = [
+    { text: p.sku || p.codigo, cls: 'pill-slate' },
+    { text: p.publicar_web ? '🌐 En Web' : '🔒 Oculto Web', cls: p.publicar_web ? 'pill-sky' : 'pill-slate' },
+    { text: dispWeb ? '✅ En stock' : '⛔ Agotado', cls: dispWeb ? 'pill-green' : 'pill-amber' },
+  ];
+  if (p.en_modulo_paralelo) badges.push({ text: '🧊 Caja Paralela', cls: 'pill-sky' });
+  if (p.requiere_lote) badges.push({ text: 'Lote QC', cls: 'pill-sky' });
+
+  const acts = [];
+  acts.push({ label: '⚙️ Insumos BOM', cls: 'btn-outline border-cyan-400 text-cyan-800 bg-white', href: `/inventario?bom_prod=${encodeURIComponent(codigo)}#bom` });
+  {% if can('productos_admin') %}
+  acts.push({ label: '📷 Foto', cls: 'btn-outline border-slate-300 bg-white', onclick: () => abrirFotoProducto(p) });
+  acts.push({ label: '💰 Tarifas', cls: 'btn-outline border-emerald-400 text-emerald-800 bg-white', onclick: () => abrirTarifasProducto(p) });
+  acts.push({ label: '📄 SDS', cls: 'btn-outline border-slate-300 bg-white', onclick: () => abrirSdsProducto(p) });
+  acts.push({ label: '✏️ Editar', cls: 'btn-primary text-white', onclick: () => editarProducto(p) });
+  {% endif %}
+
+  abrirDetalleRegistro({
+    title: p.nombre || codigo,
+    subtitle: `${p.categoria_nombre || p.categoria || ''} · Código: ${p.codigo}`,
+    badges,
+    rows: [
+      ['SKU', p.sku || p.codigo],
+      ['Categoría', p.categoria_nombre || p.categoria || '—'],
+      ['Unidad / Litros', `${p.unidad || 'und'}${Number(p.litros || 0) > 0 ? ' · ' + p.litros + ' L' : ''}`],
+      ['Origen', p.origen_producto || 'PROPIO'],
+      ['Stock ERP', `${p.stock_efectivo ?? 0} ${p.unidad || 'und'}`],
+      ['Registro Sanitario', p.registro_sanitario || ''],
+      ['Tarifas / Bonos', tarTxt],
+      ['Receta Insumos (BOM)', bomTxt],
+      ['Slug Web', p.slug_web ? '/productos/' + p.slug_web : ''],
+    ],
+    actions: acts,
+  });
 }
 </script>
 {% endblock %}

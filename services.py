@@ -5261,6 +5261,44 @@ def listar_insumos_hielo(conn, limit_movs: int = 80) -> Dict[str, Any]:
         if ins["bajo_minimo"]:
             alertas_bajo_min.append(ins)
 
+    ins_by_cod = {i["codigo"]: i for i in insumos}
+    capacidad_empaque: List[Dict[str, Any]] = []
+    for pcod, blist in bom_por_prod.items():
+        posible_min: Optional[int] = None
+        limitante_nom = ""
+        limitante_stk = 0.0
+        limitante_uni = "und"
+        algun_bajo = False
+        for br in blist:
+            ic = br["insumo_codigo"]
+            req = float(br.get("cantidad_por_bolsa") or 0.0)
+            if req <= 0:
+                continue
+            ins_info = ins_by_cod.get(ic) or {}
+            if int(ins_info.get("activo") or 1) != 1:
+                continue
+            stk = float(ins_info.get("stock_actual") or 0.0)
+            pos = max(0, int(stk // req)) if stk >= 0 else 0
+            if ins_info.get("bajo_minimo"):
+                algun_bajo = True
+            if posible_min is None or pos < posible_min:
+                posible_min = pos
+                limitante_nom = ins_info.get("nombre") or br.get("insumo_nombre") or ic
+                limitante_stk = stk
+                limitante_uni = ins_info.get("unidad") or br.get("unidad") or "und"
+        if posible_min is None:
+            continue
+        est = "CRITICO" if posible_min <= 0 else ("BAJO" if (posible_min < 50 or algun_bajo) else "OK")
+        capacidad_empaque.append({
+            "producto_codigo": pcod,
+            "unidades_posibles": posible_min,
+            "insumo_limitante": limitante_nom,
+            "limitante_stock": limitante_stk,
+            "unidad": limitante_uni,
+            "costo_empaque": costo_empaque_por_prod.get(pcod, 0.0),
+            "estado": est,
+        })
+
     movs = rows(conn.execute(
         "SELECT m.*, COALESCE(i.nombre, m.insumo_codigo) AS insumo_nombre, "
         "COALESCE(i.unidad, 'und') AS unidad "
@@ -5274,6 +5312,7 @@ def listar_insumos_hielo(conn, limit_movs: int = 80) -> Dict[str, Any]:
         "bom": bom_rows,
         "bom_por_producto": bom_por_prod,
         "costo_empaque_por_producto": costo_empaque_por_prod,
+        "capacidad_empaque": capacidad_empaque,
         "alertas_bajo_min": alertas_bajo_min,
         "movimientos": movs,
     }
@@ -5329,12 +5368,25 @@ def guardar_bom_hielo(
             "DELETE FROM hielo_insumos_bom WHERE producto_codigo=? AND insumo_codigo=?",
             (pcod, icod),
         )
+        conn.execute(
+            "DELETE FROM producto_bom WHERE producto_codigo=? AND item_codigo=?",
+            (pcod, icod),
+        )
     else:
         conn.execute(
             "INSERT INTO hielo_insumos_bom(producto_codigo, insumo_codigo, cantidad_por_bolsa) "
             "VALUES (?,?,?) ON CONFLICT(producto_codigo, insumo_codigo) DO UPDATE SET cantidad_por_bolsa=excluded.cantidad_por_bolsa",
             (pcod, icod, round(qty, 4)),
         )
+        if (
+            conn.execute("SELECT 1 FROM productos WHERE codigo=?", (pcod,)).fetchone()
+            and conn.execute("SELECT 1 FROM items WHERE codigo=?", (icod,)).fetchone()
+        ):
+            conn.execute(
+                "INSERT INTO producto_bom(producto_codigo, item_codigo, cantidad) VALUES (?,?,?) "
+                "ON CONFLICT(producto_codigo, item_codigo) DO UPDATE SET cantidad=excluded.cantidad",
+                (pcod, icod, round(qty, 4)),
+            )
 
 
 def registrar_mov_insumo_hielo(

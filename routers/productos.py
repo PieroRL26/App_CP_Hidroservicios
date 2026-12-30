@@ -24,6 +24,7 @@ from services import (
     ALLOWED_PRODUCT_IMG_EXT,
     BusinessError,
     agregar_catalogo,
+    bom_listado,
     cambiar_disponibilidad_web,
     cambiar_modulo_paralelo,
     cambiar_publicar_web,
@@ -142,11 +143,15 @@ def productos_page(request: Request):
         tarifas_por_prod = defaultdict(list)
         for t in tars:
             tarifas_por_prod[t["producto"]].append(t)
+        bom_por_prod = defaultdict(list)
+        for br in bom_listado(conn):
+            bom_por_prod[br["producto_codigo"]].append(br)
         ctx.update({
             "productos_lista": prods_lista,
             "movimientos_stock": movs_stock,
             "tarifas_lista": tars,
             "tarifas_por_prod": dict(tarifas_por_prod),
+            "bom_por_prod": dict(bom_por_prod),
             "zonas_entrega_lista": zonas_entrega_listado(conn, solo_activos=False),
             "github_sync_configurado": bool((os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()),
             "github_web_repo": (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip(),

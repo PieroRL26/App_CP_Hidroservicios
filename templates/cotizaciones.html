@@ -215,6 +215,7 @@
     </div>
   </div>
 
+  <div class="text-[10.5px] text-slate-400 -mt-1 no-print">💡 Toca cualquier cotización para ver los ítems, IGV y compartir PDF o Imagen por WhatsApp.</div>
   <table class="table table-xs w-full">
     <thead>
       <tr class="text-slate-500">
@@ -223,7 +224,7 @@
     </thead>
     <tbody id="tbody-cotizaciones">
       {% for q in cotizaciones %}
-      <tr class="hover">
+      <tr class="hover erp-row-clickable" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleCotizacion({{ q.id }})">
         <td class="font-mono font-bold text-sky-700 whitespace-nowrap">{{ q.codigo }}</td>
         <td class="whitespace-nowrap">
           <div>{{ q.fecha }} ({{ q.vigencia_dias }}d)</div>
@@ -584,5 +585,40 @@ document.addEventListener('DOMContentLoaded', () => {
   syncDistritoCotFromCliente();
   agregarLineaCot('BID20R', 1);
 });
+
+const COTS_MAP = Object.fromEntries(({{ cotizaciones | tojson }}).map(x => [x.id, x]));
+function abrirDetalleCotizacion(id) {
+  const q = COTS_MAP[id];
+  if (!q) return;
+  const itemsTxt = (q.items || []).map(it =>
+    `${it.cantidad}× ${it.producto} @ S/ ${Number(it.precio_unit || 0).toFixed(2)}${it.bonificacion_unidades ? ' (+' + it.bonificacion_unidades + ')' : ''}`
+  ).join(' · ');
+  const badges = [
+    { text: q.codigo || `COT-${id}`, cls: 'pill-sky' },
+    { text: q.estado || 'PENDIENTE', cls: q.estado === 'CONVERTIDA' ? 'pill-green' : (q.estado === 'ANULADA' ? 'pill-slate' : 'pill-amber') },
+  ];
+  if (q.vencida) badges.push({ text: 'Vencida', cls: 'pill-red' });
+  if (q.es_prospecto) badges.push({ text: 'Prospecto', cls: 'pill-sky' });
+  abrirDetalleRegistro({
+    title: `${q.codigo || 'Cotización'} · ${q.cliente || ''}`,
+    subtitle: `${q.fecha || ''} · Vigencia ${q.vigencia_dias || 7} día(s)`,
+    badges,
+    rows: [
+      ['Cliente', q.cliente || '—'],
+      ['Modalidad / Distrito', q.es_recojo_planta ? 'Recojo en planta' : (q.zona || '—')],
+      ['Ítems', itemsTxt || '—'],
+      ['Base Imponible', `S/ ${Number(q.base || 0).toFixed(2)}`],
+      ['IGV (18%)', `S/ ${Number(q.igv || 0).toFixed(2)}`],
+      ['Total', `S/ ${Number(q.total || 0).toFixed(2)}`],
+      ['Comprobante generado', q.venta_comprobante || ''],
+      ['Observaciones', q.observaciones || ''],
+    ],
+    actions: [
+      { label: '🖨️ Ver / PDF', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', href: `/comprobantes/cotizacion/${q.id}`, target: '_blank' },
+      { label: '📲 PDF WA', cls: 'btn-success text-white', keepOpen: true, onclick: (b) => compartirPdfWhatsApp(`/comprobantes/cotizacion/${q.id}/pdf`, `cotizacion_${q.codigo}.pdf`, '', b) },
+      { label: '🖼️ Imagen WA', cls: 'bg-emerald-600 text-white border-emerald-600', keepOpen: true, onclick: (b) => compartirImagenWhatsApp(`/api/comprobantes/cotizacion/${q.id}/doc-data`, `cotizacion_${q.codigo}.png`, '', b) },
+    ],
+  });
+}
 </script>
 {% endblock %}
