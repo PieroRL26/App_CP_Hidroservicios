@@ -21,6 +21,7 @@ from models import (
     SUBCATEGORIAS_QUIMICOS, TIPOS_ADQ_EQUIPO, TIPOS_EQUIPO_HIELO, TURNOS,
     UBICACIONES_HIELO, UNIDADES_PRODUCTO, ZONAS,
 )
+from pdf_docs import codigo_nota_pedido_hielo, metodos_pago_lineas
 from services import (
     alertas_sistema,
     estado_sync_web,
@@ -40,6 +41,8 @@ def has_compiled_css() -> bool:
 
 templates.env.globals["has_compiled_css"] = has_compiled_css
 templates.env.globals["APP_VERSION"] = APP_VERSION
+templates.env.globals["codigo_nota_pedido_hielo"] = codigo_nota_pedido_hielo
+templates.env.globals["metodos_pago_lineas"] = metodos_pago_lineas
 
 _SAFE_MIME_BY_EXT = {
     ".pdf": "application/pdf",

@@ -4585,6 +4585,70 @@ def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
             r_qpdf = client.get(f"/comprobantes/cotizacion/{qid}/pdf")
             assert r_qpdf.status_code == 200 and r_qpdf.content.startswith(b"%PDF-1.4")
 
+        # 8. Código mensual YYYYMM-00000# y métodos de pago editables (Yape / Plin / Cuenta Bancaria)
+        cod_np_esperado = f"{hoy.replace('-', '')[:6]}-{vid_prog:06d}"
+        r_np_pdf = client.get(f"/hielo/ventas/{vid_prog}/pdf?formato=NOTA&download=1")
+        assert r_np_pdf.status_code == 200
+        assert f'filename="NotaPedido_{cod_np_esperado}.pdf"' in r_np_pdf.headers.get("content-disposition", "")
+        assert cod_np_esperado.encode("latin-1") in r_np_pdf.content
+        assert b"950 156 536" in r_np_pdf.content
+        assert b"930 341 213" in r_np_pdf.content
+
+        r_np_tk = client.get(f"/hielo/ventas/{vid_prog}/ticket?formato=NOTA")
+        assert r_np_tk.status_code == 200
+        assert cod_np_esperado in r_np_tk.text
+        assert "950 156 536" in r_np_tk.text
+        assert "930 341 213" in r_np_tk.text
+
+        # Editar métodos de pago desde /hielo/metodos-pago agregando cuenta bancaria
+        r_mp = client.post("/hielo/metodos-pago", data={
+            "pago_yape_numero": "950156536",
+            "pago_yape_titular": "Piero Rondan",
+            "pago_plin_numero": "930341213",
+            "pago_plin_titular": "Cristian Del Rio",
+            "pago_banco_nombre": "BCP",
+            "pago_banco_cuenta": "191-12345678-0-99",
+            "pago_banco_cci": "00219111234567809950",
+            "pago_banco_titular": "C&P Hidroservicios",
+            "periodo": hoy[:7],
+            "fase": "TODOS",
+        }, follow_redirects=False)
+        assert r_mp.status_code in (302, 303)
+        r_np_pdf2 = client.get(f"/hielo/ventas/{vid_prog}/pdf?formato=NOTA")
+        assert b"191-12345678-0-99" in r_np_pdf2.content
+        assert b"00219111234567809950" in r_np_pdf2.content
+        assert b"BCP" in r_np_pdf2.content
+        r_np_tk2 = client.get(f"/hielo/ventas/{vid_prog}/ticket?formato=NOTA")
+        assert "191-12345678-0-99" in r_np_tk2.text
+        assert "Piero Rondan" in r_np_tk2.text
+        with database.db_session(seeded_env) as conn:
+            cta_cfg = conn.execute("SELECT valor FROM config WHERE clave='doc_cuentas_pago'").fetchone()[0]
+            assert "191-12345678-0-99" in cta_cfg
+
+        # Editar desde /configuracion/empresa con pago_metodos_present=1
+        r_cfg = client.post("/configuracion/empresa", data={
+            "nombre_comercial": "ACQUA Nova",
+            "razon_social": "C&P HIDROSERVICIOS S.A.C.",
+            "ruc": "20617024960",
+            "registro_sanitario": "DIGESA P1234526N-NAAQUA",
+            "telefono": "981190707",
+            "pago_metodos_present": "1",
+            "pago_yape_numero": "950156536",
+            "pago_yape_titular": "Piero Rondan",
+            "pago_plin_numero": "930341213",
+            "pago_plin_titular": "",
+            "pago_banco_nombre": "Interbank",
+            "pago_banco_cuenta": "200-300400500",
+            "pago_banco_cci": "",
+            "pago_banco_titular": "",
+        }, follow_redirects=False)
+        assert r_cfg.status_code in (302, 303)
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT valor FROM config WHERE clave='pago_banco_nombre'").fetchone()[0] == "Interbank"
+            assert conn.execute("SELECT valor FROM config WHERE clave='pago_banco_cuenta'").fetchone()[0] == "200-300400500"
+            assert "200-300400500" in conn.execute("SELECT valor FROM config WHERE clave='doc_cuentas_pago'").fetchone()[0]
+
+
 
 
 

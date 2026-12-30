@@ -18,7 +18,12 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 import security
 from database import db_session, reconciliar_kardex_hielo
-from pdf_docs import generar_pdf_nota_pedido_hielo
+from pdf_docs import (
+    codigo_nota_pedido_hielo,
+    generar_pdf_nota_pedido_hielo,
+    metodos_pago_lineas,
+    resumen_metodos_pago_texto,
+)
 from hielo_ops import (
     calcular_costo_real_bolsa,
     cierre_caja_diario_hielo,
@@ -108,15 +113,17 @@ def _build_wa_url_hielo(cfg: dict, v: dict, formato: str = "NOTA", oficial_codig
         f"Entrega programada: {v.get('fecha_entrega_programada') or v['fecha']} {v.get('hora_entrega_programada') or ''}".strip()
         if es_prog else f"Entregado el: {v.get('fecha_entrega_real') or v['fecha']}"
     )
+    cod_np = codigo_nota_pedido_hielo(v)
     if fmt == "FACTURA":
-        pref_cod = oficial_codigo or ("PRE-F-%05d" % int(v["id"]))
+        pref_cod = oficial_codigo or f"PRE-F-{cod_np}"
         lbl_doc = f"Factura {pref_cod}"
     elif fmt == "BOLETA":
-        pref_cod = oficial_codigo or ("PRE-B-%05d" % int(v["id"]))
+        pref_cod = oficial_codigo or f"PRE-B-{cod_np}"
         lbl_doc = f"Boleta {pref_cod}"
     else:
-        lbl_doc = f"Nota de Pedido #{int(v['id']):05d}"
+        lbl_doc = f"Nota de Pedido {cod_np}"
 
+    mp_resumen = resumen_metodos_pago_texto(cfg)
     msg_wa = (
         f"Hola {v['cliente_nombre']}, te enviamos tu {lbl_doc} en {cfg.get('nombre_comercial') or 'ACQUA Nova'}:\n"
         f"• {v['cantidad']}x {prod_lbl}" + (f" (+{v['bonificacion']} gratis)" if v.get("bonificacion") else "") + "\n"
@@ -124,6 +131,8 @@ def _build_wa_url_hielo(cfg: dict, v: dict, formato: str = "NOTA", oficial_codig
         + (f" | Saldo: S/ {saldo:.2f}" if saldo > 0.01 else " (Cancelado)") + "\n"
         f"• {est_txt}"
     )
+    if mp_resumen and (saldo > 0.01 or fmt == "NOTA"):
+        msg_wa += f"\n• Medios de pago: {mp_resumen}"
     tel_d = re.sub(r"\D", "", v.get("telefono") or "")
     if len(tel_d) == 9:
         tel_d = "51" + tel_d
@@ -170,15 +179,18 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS", last_ve
         last_venta_pdf_url = ""
         last_venta_pdf_filename = ""
         last_venta_oficial_cod = ""
+        last_venta_codigo_np = ""
         if last_venta_id and last_venta_id > 0:
             lv_row = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(last_venta_id),)).fetchone()
             if lv_row:
                 last_venta = dict(lv_row)
+                last_venta_codigo_np = codigo_nota_pedido_hielo(last_venta)
                 last_venta_oficial_cod = _codigo_oficial_hielo(conn, last_venta)
                 fmt_lv = _formato_doc_hielo(last_venta.get("tipo_comprobante") or "NOTA")
                 last_venta_wa_url = _build_wa_url_hielo(ctx["cfg"], last_venta, fmt_lv, last_venta_oficial_cod)
                 last_venta_pdf_url = f"/hielo/ventas/{last_venta['id']}/pdf?formato={fmt_lv}"
-                last_venta_pdf_filename = f"{fmt_lv}_{last_venta['id']:05d}.pdf"
+                pref_lv = {"FACTURA": "Factura", "BOLETA": "Boleta"}.get(fmt_lv, "NotaPedido")
+                last_venta_pdf_filename = f"{pref_lv}_{last_venta_codigo_np}.pdf"
         ctx.update({
             "periodo": per,
             "fase": fase_ok,
@@ -189,6 +201,7 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS", last_ve
             "costo_bolsa": costo_bolsa,
             "sim_default": sim_default,
             "last_venta": last_venta,
+            "last_venta_codigo_np": last_venta_codigo_np,
             "last_venta_wa_url": last_venta_wa_url,
             "last_venta_pdf_url": last_venta_pdf_url,
             "last_venta_pdf_filename": last_venta_pdf_filename,
@@ -605,12 +618,13 @@ def hielo_venta_pdf(
         if not row:
             return redir("/hielo", err="Pedido de hielo no encontrado.")
         v = dict(row)
-        ctx = base_ctx(request, "hielo", f"PDF #{venta_id:05d}", conn, user)
+        cod_np = codigo_nota_pedido_hielo(v)
+        ctx = base_ctx(request, "hielo", f"PDF {cod_np}", conn, user)
         fmt = _formato_doc_hielo(formato, v.get("tipo_comprobante") or "NOTA")
         oficial_cod = _codigo_oficial_hielo(conn, v)
         pdf_bytes = generar_pdf_nota_pedido_hielo(ctx["cfg"], v, formato=fmt, oficial_codigo=oficial_cod)
     pref = {"FACTURA": "Factura", "BOLETA": "Boleta"}.get(fmt, "NotaPedido")
-    filename = f"{pref}_Hielo_{int(venta_id):05d}.pdf"
+    filename = f"{pref}_{cod_np}.pdf"
     disp = "attachment" if download else "inline"
     return Response(
         content=pdf_bytes,
@@ -630,11 +644,12 @@ def hielo_ticket_page(request: Request, venta_id: int, formato: str = Query(""))
         if not row:
             return redir("/hielo", err="Pedido de hielo no encontrado.")
         v = dict(row)
+        cod_np = codigo_nota_pedido_hielo(v)
         fmt = _formato_doc_hielo(formato, v.get("tipo_comprobante") or "NOTA")
         oficial_cod = _codigo_oficial_hielo(conn, v)
         titulo = (
-            f"Factura #{venta_id:05d}" if fmt == "FACTURA"
-            else (f"Boleta #{venta_id:05d}" if fmt == "BOLETA" else f"Nota de Pedido #{venta_id:05d}")
+            f"Factura {oficial_cod or cod_np}" if fmt == "FACTURA"
+            else (f"Boleta {oficial_cod or cod_np}" if fmt == "BOLETA" else f"Nota de Pedido {cod_np}")
         )
         ctx = base_ctx(request, "hielo", titulo, conn, user)
         wa_url = _build_wa_url_hielo(ctx["cfg"], v, formato=fmt, oficial_codigo=oficial_cod)
@@ -644,9 +659,11 @@ def hielo_ticket_page(request: Request, venta_id: int, formato: str = Query(""))
         )
         pref = {"FACTURA": "Factura", "BOLETA": "Boleta"}.get(fmt, "NotaPedido")
         pdf_url = f"/hielo/ventas/{venta_id}/pdf?formato={fmt}"
-        pdf_filename = f"{pref}_Hielo_{int(venta_id):05d}.pdf"
+        pdf_filename = f"{pref}_{cod_np}.pdf"
         ctx.update({
             "v": v,
+            "codigo_np": cod_np,
+            "metodos_pago": metodos_pago_lineas(ctx["cfg"]),
             "formato_doc": fmt,
             "oficial_codigo": oficial_cod,
             "pdf_url": pdf_url,
@@ -655,6 +672,46 @@ def hielo_ticket_page(request: Request, venta_id: int, formato: str = Query(""))
             "maps_link": maps_link,
         })
         return templates.TemplateResponse(request, "hielo_ticket.html", ctx)
+
+
+@router.post("/hielo/metodos-pago")
+def post_hielo_metodos_pago(
+    request: Request,
+    pago_yape_numero: str = Form(""),
+    pago_yape_titular: str = Form(""),
+    pago_plin_numero: str = Form(""),
+    pago_plin_titular: str = Form(""),
+    pago_banco_nombre: str = Form(""),
+    pago_banco_cuenta: str = Form(""),
+    pago_banco_cci: str = Form(""),
+    pago_banco_titular: str = Form(""),
+    periodo: str = Form(""),
+    fase: str = Form("TODOS"),
+):
+    per = _periodo_valido(periodo)
+    fase_ok = _fase_valida(fase)
+    updates = {
+        "pago_yape_numero": "".join(ch for ch in (pago_yape_numero or "") if ch.isdigit())[:15],
+        "pago_yape_titular": (pago_yape_titular or "").strip()[:80],
+        "pago_plin_numero": "".join(ch for ch in (pago_plin_numero or "") if ch.isdigit())[:15],
+        "pago_plin_titular": (pago_plin_titular or "").strip()[:80],
+        "pago_banco_nombre": (pago_banco_nombre or "").strip()[:60],
+        "pago_banco_cuenta": (pago_banco_cuenta or "").strip()[:60],
+        "pago_banco_cci": (pago_banco_cci or "").strip()[:60],
+        "pago_banco_titular": (pago_banco_titular or "").strip()[:80],
+    }
+    resumen_mp = resumen_metodos_pago_texto(updates)
+    if resumen_mp:
+        updates["doc_cuentas_pago"] = resumen_mp
+    with db_session() as conn:
+        user = require_module(request, conn, "hielo")
+        for k, v in updates.items():
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES (?, ?)", (k, v))
+        security.log_audit(
+            conn, user, "hielo", "EDITAR", "config", "metodos_pago",
+            f"Actualizó métodos de pago: {resumen_mp or '(vacío)'}",
+        )
+    return redir(f"/hielo?periodo={per}&fase={fase_ok}", msg="Métodos de pago actualizados para Notas de Pedido y PDF.")
 
 
 @router.post("/hielo/ventas/{venta_id}/emitir-comprobante")

@@ -182,6 +182,15 @@ def post_config_empresa(
     bloqueo_calidad_present: Optional[str] = Form(None),
     web_auto_sync: Optional[str] = Form(None),
     web_auto_sync_present: Optional[str] = Form(None),
+    pago_metodos_present: Optional[str] = Form(None),
+    pago_yape_numero: Optional[str] = Form(None),
+    pago_yape_titular: Optional[str] = Form(None),
+    pago_plin_numero: Optional[str] = Form(None),
+    pago_plin_titular: Optional[str] = Form(None),
+    pago_banco_nombre: Optional[str] = Form(None),
+    pago_banco_cuenta: Optional[str] = Form(None),
+    pago_banco_cci: Optional[str] = Form(None),
+    pago_banco_titular: Optional[str] = Form(None),
 ):
     if len(ruc.strip()) != 11 or not ruc.strip().isdigit():
         return redir("/configuracion", err="El RUC debe tener exactamente 11 dígitos numéricos.")
@@ -209,6 +218,22 @@ def post_config_empresa(
     }
     if web_auto_sync_present == "1":
         updates["web_auto_sync"] = "1" if web_auto_sync else "0"
+    if pago_metodos_present == "1":
+        from pdf_docs import resumen_metodos_pago_texto
+        pago_updates = {
+            "pago_yape_numero": "".join(ch for ch in (pago_yape_numero or "") if ch.isdigit())[:15],
+            "pago_yape_titular": (pago_yape_titular or "").strip()[:80],
+            "pago_plin_numero": "".join(ch for ch in (pago_plin_numero or "") if ch.isdigit())[:15],
+            "pago_plin_titular": (pago_plin_titular or "").strip()[:80],
+            "pago_banco_nombre": (pago_banco_nombre or "").strip()[:60],
+            "pago_banco_cuenta": (pago_banco_cuenta or "").strip()[:60],
+            "pago_banco_cci": (pago_banco_cci or "").strip()[:60],
+            "pago_banco_titular": (pago_banco_titular or "").strip()[:80],
+        }
+        updates.update(pago_updates)
+        resumen_mp = resumen_metodos_pago_texto(pago_updates)
+        if resumen_mp:
+            updates["doc_cuentas_pago"] = resumen_mp
     from services import marcar_sync_web_pendiente
     with db_session() as conn:
         user = require_module(request, conn, "configuracion")

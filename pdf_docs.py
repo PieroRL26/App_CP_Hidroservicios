@@ -11,9 +11,73 @@ Utiliza fuentes base PDF Type1 (/Helvetica y /Helvetica-Bold) con /WinAnsiEncodi
 from __future__ import annotations
 
 import textwrap
+from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 IGV_RATE = 0.18
+
+
+def codigo_nota_pedido_hielo(venta: Dict[str, Any]) -> str:
+    """Genera el código identificador mensual YYYYMM-00000# para Notas de Pedido de Hielo."""
+    raw_fecha = str(venta.get("fecha") or "").strip()
+    digits = "".join(ch for ch in raw_fecha if ch.isdigit())
+    if len(digits) >= 6:
+        ym = digits[:6]
+    else:
+        ym = date.today().strftime("%Y%m")
+    try:
+        vid = int(venta.get("id") or 0)
+    except (TypeError, ValueError):
+        vid = 0
+    return f"{ym}-{vid:06d}"
+
+
+def _fmt_tel_pe(raw: Any) -> str:
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if len(digits) == 9:
+        return f"{digits[:3]} {digits[3:6]} {digits[6:]}"
+    return str(raw or "").strip()
+
+
+def metodos_pago_lineas(cfg: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """Devuelve lista ordenada de (etiqueta, detalle) para Yape, Plin y Cuenta Bancaria."""
+    lineas: List[Tuple[str, str]] = []
+    yape_num = _fmt_tel_pe(cfg.get("pago_yape_numero") or "")
+    yape_tit = str(cfg.get("pago_yape_titular") or "").strip()
+    if yape_num:
+        lineas.append(("Yape", f"{yape_num} ({yape_tit})" if yape_tit else yape_num))
+
+    plin_num = _fmt_tel_pe(cfg.get("pago_plin_numero") or "")
+    plin_tit = str(cfg.get("pago_plin_titular") or "").strip()
+    if plin_num:
+        lineas.append(("Plin", f"{plin_num} ({plin_tit})" if plin_tit else plin_num))
+
+    banco_nom = str(cfg.get("pago_banco_nombre") or "").strip()
+    banco_cta = str(cfg.get("pago_banco_cuenta") or "").strip()
+    banco_cci = str(cfg.get("pago_banco_cci") or "").strip()
+    banco_tit = str(cfg.get("pago_banco_titular") or "").strip()
+    if banco_cta or banco_cci:
+        partes: List[str] = []
+        if banco_cta:
+            partes.append(f"Cta: {banco_cta}")
+        if banco_cci:
+            partes.append(f"CCI: {banco_cci}")
+        if banco_tit:
+            partes.append(f"({banco_tit})")
+        etiq = f"Banco ({banco_nom})" if banco_nom else "Cuenta Bancaria"
+        lineas.append((etiq, " | ".join(partes)))
+
+    if not lineas:
+        fallback = str(cfg.get("doc_cuentas_pago") or "").strip()
+        if fallback:
+            lineas.append(("Cuentas de pago", fallback))
+    return lineas
+
+
+def resumen_metodos_pago_texto(cfg: Dict[str, Any]) -> str:
+    """Resumen en una línea de los métodos de pago configurados."""
+    lineas = metodos_pago_lineas(cfg)
+    return " · ".join(f"{lbl}: {det}" for lbl, det in lineas)
 
 # Mapa seguro de caracteres Unicode fuera de CP1252 hacia texto imprimible WinAnsi
 _SAFE_CHAR_MAP = {
@@ -311,15 +375,16 @@ def generar_pdf_nota_pedido_hielo(
     box_y = hdr_y + 11.0
     pdf.rect(box_x, box_y, box_w, box_h, fill_rgb=(1, 1, 1), stroke_rgb=border, line_w=0.8)
 
+    cod_np = codigo_nota_pedido_hielo(venta)
     if fmt == "FACTURA":
         titulo_doc = "FACTURA ELECTRONICA" if tiene_oficial else "FACTURA (REFERENCIAL)"
-        codigo_doc = oficial_codigo or f"PRE-F-{int(venta['id']):05d}"
+        codigo_doc = oficial_codigo or f"PRE-F-{cod_np}"
     elif fmt == "BOLETA":
         titulo_doc = "BOLETA DE VENTA" if tiene_oficial else "BOLETA (REFERENCIAL)"
-        codigo_doc = oficial_codigo or f"PRE-B-{int(venta['id']):05d}"
+        codigo_doc = oficial_codigo or f"PRE-B-{cod_np}"
     else:
         titulo_doc = "NOTA DE PEDIDO HIELO"
-        codigo_doc = f"NP-{int(venta['id']):05d}"
+        codigo_doc = cod_np
 
     cx = box_x + box_w / 2.0
     pdf.text(cx, box_y + 44, titulo_doc, size=8.2, bold=True, rgb=brand_rgb, align="center")
@@ -477,13 +542,30 @@ def generar_pdf_nota_pedido_hielo(
         )
         y -= 40.0
 
-    # Pie con cuentas de pago
-    pdf.line(pdf.MARGIN_X, max(76.0, y), pdf.MARGIN_X + w_content, max(76.0, y), stroke_rgb=border, line_w=0.6, dashed=True)
-    y_foot = max(62.0, y - 14.0)
-    cuentas = str(cfg.get("doc_cuentas_pago") or f"Yape / Plin: {wa_txt}").strip()
-    pdf.text(pdf.MARGIN_X, y_foot, f"Cuentas de pago: {cuentas}", size=8.0, bold=True, rgb=slate)
+    # Recuadro de Métodos de Pago (Yape / Plin / Cuenta Bancaria editable)
+    mp_lineas = metodos_pago_lineas(cfg)
+    if mp_lineas:
+        mp_box_h = 20.0 + (len(mp_lineas) * 13.0)
+        if y - mp_box_h < 68.0:
+            pdf.new_page()
+            y = pdf.y
+        pdf.rect(pdf.MARGIN_X, y - mp_box_h + 6.0, w_content, mp_box_h, fill_rgb=soft_bg, stroke_rgb=border, line_w=0.6)
+        pdf.text(pdf.MARGIN_X + 10.0, y - 6.0, "METODOS DE PAGO:", size=7.8, bold=True, rgb=brand_rgb)
+        mp_y = y - 19.0
+        for lbl, det in mp_lineas:
+            pdf.text(pdf.MARGIN_X + 12.0, mp_y, f"{lbl}: {det}"[:105], size=8.0, bold=False, rgb=slate)
+            mp_y -= 13.0
+        y -= (mp_box_h + 8.0)
+
+    # Pie de página
+    y_line = min(y, 72.0) if y >= 72.0 else y
+    if y_line < 54.0:
+        pdf.new_page()
+        y_line = 72.0
+    pdf.line(pdf.MARGIN_X, y_line, pdf.MARGIN_X + w_content, y_line, stroke_rgb=border, line_w=0.6, dashed=True)
+    y_foot = y_line - 14.0
     pie = str(cfg.get("doc_pie_pagina") or "Gracias por su preferencia.").strip()
-    pdf.text(pdf.MARGIN_X, y_foot - 13.0, pie[:110], size=7.8, rgb=muted)
+    pdf.text(pdf.MARGIN_X, y_foot, pie[:110], size=7.8, rgb=muted)
     pdf.text(
         pdf.MARGIN_X + w_content, 24.0,
         f"Generado por {cfg.get('nombre_comercial') or 'ACQUA Nova'} ERP",
@@ -647,8 +729,9 @@ def generar_pdf_documento_comercial(cfg: Dict[str, Any], det: Dict[str, Any]) ->
     y_foot = min(ty - 36.0, 96.0)
     y_foot = max(56.0, y_foot)
     pdf.line(pdf.MARGIN_X, y_foot + 14.0, pdf.MARGIN_X + w_content, y_foot + 14.0, stroke_rgb=border, line_w=0.6, dashed=True)
-    if cfg.get("doc_cuentas_pago"):
-        pdf.text(pdf.MARGIN_X, y_foot, f"Cuentas de Pago: {str(cfg['doc_cuentas_pago'])[:95]}", size=7.8, bold=True, rgb=slate)
+    cuentas_com = str(cfg.get("doc_cuentas_pago") or "").strip() or resumen_metodos_pago_texto(cfg)
+    if cuentas_com:
+        pdf.text(pdf.MARGIN_X, y_foot, f"Cuentas de Pago: {cuentas_com[:95]}", size=7.8, bold=True, rgb=slate)
         y_foot -= 12.0
     if tipo_vista == "COTIZACION" and cfg.get("doc_terminos_cot"):
         pdf.text(pdf.MARGIN_X, y_foot, f"Condiciones: {str(cfg['doc_terminos_cot'])[:95]}", size=7.6, rgb=muted)

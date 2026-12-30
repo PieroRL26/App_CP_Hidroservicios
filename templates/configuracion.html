@@ -131,6 +131,22 @@
         <div><label class="block text-slate-500 mb-1">Vida (d)</label><input type="number" name="vida_util_dias" value="{{ cfg.vida_util_dias }}" class="input input-bordered input-sm w-full bg-white" /></div>
         <div><label class="block text-slate-500 mb-1">UIT S/</label><input type="number" name="uit" value="{{ cfg.uit }}" class="input input-bordered input-sm w-full bg-white" /></div>
       </div>
+
+      <!-- Métodos de Pago editables para Notas de Pedido y Comprobantes -->
+      <div class="md:col-span-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2">
+        <input type="hidden" name="pago_metodos_present" value="1" />
+        <div class="font-bold text-slate-800">💳 Métodos de Pago en Notas de Pedido y Comprobantes</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">Yape (Número)</label><input type="text" name="pago_yape_numero" value="{{ cfg.pago_yape_numero or '' }}" placeholder="950156536" class="input input-bordered input-xs w-full bg-white font-mono" /></div>
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">Yape (Titular opcional)</label><input type="text" name="pago_yape_titular" value="{{ cfg.pago_yape_titular or '' }}" placeholder="Opcional" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">Plin (Número)</label><input type="text" name="pago_plin_numero" value="{{ cfg.pago_plin_numero or '' }}" placeholder="930341213" class="input input-bordered input-xs w-full bg-white font-mono" /></div>
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">Plin (Titular opcional)</label><input type="text" name="pago_plin_titular" value="{{ cfg.pago_plin_titular or '' }}" placeholder="Opcional" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">Banco (cuando se tenga)</label><input type="text" name="pago_banco_nombre" value="{{ cfg.pago_banco_nombre or '' }}" placeholder="Ej. BCP / Interbank / BBVA" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">N° de Cuenta</label><input type="text" name="pago_banco_cuenta" value="{{ cfg.pago_banco_cuenta or '' }}" placeholder="Ej. 191-xxxxxxxx-0-xx" class="input input-bordered input-xs w-full bg-white font-mono" /></div>
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">CCI (20 dígitos)</label><input type="text" name="pago_banco_cci" value="{{ cfg.pago_banco_cci or '' }}" placeholder="Opcional" class="input input-bordered input-xs w-full bg-white font-mono" /></div>
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">Titular Cuenta Bancaria</label><input type="text" name="pago_banco_titular" value="{{ cfg.pago_banco_titular or '' }}" placeholder="Opcional" class="input input-bordered input-xs w-full bg-white" /></div>
+        </div>
+      </div>
     </div>
     <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
       <div class="space-y-1.5">

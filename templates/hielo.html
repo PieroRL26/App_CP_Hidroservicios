@@ -53,6 +53,7 @@
         <label tabindex="0" class="btn btn-xs btn-ghost border border-slate-200 bg-white font-semibold">⋯ Más</label>
         <ul tabindex="0" class="dropdown-content menu p-1.5 shadow-xl bg-white border border-slate-200 rounded-xl w-48 text-xs z-40 mt-1">
           <li><button type="button" onclick="abrirCierreDiaHielo()">📊 Cierre de caja diario</button></li>
+          <li><button type="button" onclick="openModal('modal-metodos-pago-hielo')">💳 Métodos de pago (Yape/Plin/Banco)</button></li>
           <li><button type="button" onclick="openModal('modal-habilitar-paralelo')">➕ Habilitar otro producto</button></li>
           <li class="menu-title text-[10px] pt-1">Exportar CSV</li>
           <li><a href="/hielo/export/csv?tipo=ventas&periodo={{ periodo }}&fase={{ fase }}">📥 Ventas (.csv)</a></li>
@@ -83,7 +84,7 @@
 <div class="rounded-2xl border border-emerald-300 bg-emerald-50/90 px-4 py-3 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 no-print" id="banner-last-venta-hielo">
   <div class="text-xs text-emerald-950 min-w-0">
     <div class="font-bold flex flex-wrap items-center gap-1.5">
-      <span>✅ Pedido #{{ '%05d'|format(last_venta.id) }} listo:</span>
+      <span>✅ Pedido <span class="font-mono">{{ last_venta_codigo_np }}</span> listo:</span>
       <span>{{ last_venta.cliente_nombre }}</span>
       <span class="pill pill-green py-0">{{ last_venta.cantidad }}x {{ '1.5 kg' if last_venta.producto == 'ICE15KG' else ('3 kg' if last_venta.producto == 'ICE3KG' else last_venta.producto) }}</span>
       <span class="font-extrabold tabular-nums">S/ {{ '%.2f'|format(last_venta.total) }}</span>
@@ -746,6 +747,7 @@
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0 space-y-0.5">
             <div class="flex items-center gap-1.5 flex-wrap text-[11px] text-slate-500 tabular-nums">
+              <span class="font-mono text-[10px] text-slate-500 bg-slate-100 px-1 rounded">{{ codigo_nota_pedido_hielo(v) }}</span>
               <span>{{ v.fecha }}</span>
               {% if es_anul %}
               <span class="pill pill-red">🚫 ANULADA</span>
@@ -845,6 +847,7 @@
           {% set saldo = (0.0 if es_anul else (v.total - v.pagado)|round(2)) %}
           <tr class="hv-row {{ 'opacity-65 bg-rose-50/40' if es_anul else ('bg-indigo-50/40' if es_prog else '') }}" data-anulada="{{ '1' if es_anul else '0' }}" data-entrega="{{ v.estado_entrega or 'ENTREGADO' }}" data-saldo="{{ saldo }}">
             <td class="whitespace-nowrap tabular-nums text-slate-600">
+              <div class="font-mono text-[10px] text-slate-400 leading-tight">{{ codigo_nota_pedido_hielo(v) }}</div>
               <div>{{ v.fecha }}</div>
               {% if es_prog %}
               <div class="text-[10px] font-bold text-indigo-700">📅 Ent.: {{ v.fecha_entrega_programada or v.fecha }}{% if v.hora_entrega_programada %} {{ v.hora_entrega_programada }}{% endif %}</div>
@@ -2087,6 +2090,48 @@
   </div>
 </dialog>
 
+<!-- Modal Editar Métodos de Pago (Yape / Plin / Cuenta Bancaria) -->
+<dialog id="modal-metodos-pago-hielo" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h3 class="font-bold text-sm text-slate-900">💳 Métodos de Pago en Notas de Pedido</h3>
+      <button type="button" onclick="closeModal('modal-metodos-pago-hielo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/hielo/metodos-pago" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <input type="hidden" name="fase" value="{{ fase }}" />
+      <div class="p-2.5 rounded-xl bg-purple-50/70 border border-purple-200 space-y-1.5">
+        <div class="font-bold text-purple-900 text-[11px]">Yape</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="block text-[10px] text-slate-600 mb-0.5">Número</label><input type="text" name="pago_yape_numero" value="{{ cfg.pago_yape_numero or '' }}" placeholder="950156536" class="input input-bordered input-xs w-full bg-white font-mono" /></div>
+          <div><label class="block text-[10px] text-slate-600 mb-0.5">Titular (opcional)</label><input type="text" name="pago_yape_titular" value="{{ cfg.pago_yape_titular or '' }}" placeholder="Nombre titular" class="input input-bordered input-xs w-full bg-white" /></div>
+        </div>
+      </div>
+      <div class="p-2.5 rounded-xl bg-teal-50/70 border border-teal-200 space-y-1.5">
+        <div class="font-bold text-teal-900 text-[11px]">Plin</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="block text-[10px] text-slate-600 mb-0.5">Número</label><input type="text" name="pago_plin_numero" value="{{ cfg.pago_plin_numero or '' }}" placeholder="930341213" class="input input-bordered input-xs w-full bg-white font-mono" /></div>
+          <div><label class="block text-[10px] text-slate-600 mb-0.5">Titular (opcional)</label><input type="text" name="pago_plin_titular" value="{{ cfg.pago_plin_titular or '' }}" placeholder="Nombre titular" class="input input-bordered input-xs w-full bg-white" /></div>
+        </div>
+      </div>
+      <div class="p-2.5 rounded-xl bg-sky-50/70 border border-sky-200 space-y-1.5">
+        <div class="font-bold text-sky-900 text-[11px]">Cuenta Bancaria (opcional — cuando se tenga)</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="block text-[10px] text-slate-600 mb-0.5">Banco</label><input type="text" name="pago_banco_nombre" value="{{ cfg.pago_banco_nombre or '' }}" placeholder="Ej. BCP / Interbank / BBVA" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] text-slate-600 mb-0.5">Titular / Razón Social</label><input type="text" name="pago_banco_titular" value="{{ cfg.pago_banco_titular or '' }}" placeholder="Opcional" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] text-slate-600 mb-0.5">N° de Cuenta</label><input type="text" name="pago_banco_cuenta" value="{{ cfg.pago_banco_cuenta or '' }}" placeholder="Ej. 191-xxxxxxxx-0-xx" class="input input-bordered input-xs w-full bg-white font-mono" /></div>
+          <div><label class="block text-[10px] text-slate-600 mb-0.5">CCI</label><input type="text" name="pago_banco_cci" value="{{ cfg.pago_banco_cci or '' }}" placeholder="20 dígitos" class="input input-bordered input-xs w-full bg-white font-mono" /></div>
+        </div>
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-metodos-pago-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Métodos de Pago</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 {% endblock %}
 
 {% block scripts %}
@@ -2149,8 +2194,10 @@
     if (!v) return;
     document.getElementById('ch-form').action = '/hielo/ventas/' + encodeURIComponent(String(id)) + '/emitir-comprobante';
     const prodTxt = v.producto === 'ICE15KG' ? 'Hielo 1.5 kg' : (v.producto === 'ICE3KG' ? 'Hielo 3 kg' : v.producto);
+    const ym = String(v.fecha || '').replace(/\D/g, '').slice(0, 6) || '000000';
+    const codNp = `${ym}-${String(v.id).padStart(6, '0')}`;
     document.getElementById('ch-resumen').textContent =
-      `#${String(v.id).padStart(5, '0')} · ${v.cliente_nombre} · ${v.cantidad}x ${prodTxt} · S/ ${Number(v.total || 0).toFixed(2)}`;
+      `${codNp} · ${v.cliente_nombre} · ${v.cantidad}x ${prodTxt} · S/ ${Number(v.total || 0).toFixed(2)}`;
     const sel = document.getElementById('ch-tipo-doc');
     if (sel) sel.value = (v.tipo_comprobante === 'FACTURA') ? '01' : '03';
     const dniRaw = String(v.dni || '').replace(/\D/g, '');

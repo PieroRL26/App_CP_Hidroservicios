@@ -753,7 +753,15 @@ CONFIG_DEFAULT: Dict[str, str] = {
     "doc_formato": "A4",
     "doc_color": "#0f2942",
     "doc_subtitulo": "Agua de Mesa Purificada por Ósmosis Inversa · 300 LPH",
-    "doc_cuentas_pago": "BCP Soles · Yape/Plin: 981 190 707",
+    "doc_cuentas_pago": "Yape: 950 156 536 · Plin: 930 341 213",
+    "pago_yape_numero": "950156536",
+    "pago_yape_titular": "",
+    "pago_plin_numero": "930341213",
+    "pago_plin_titular": "",
+    "pago_banco_nombre": "",
+    "pago_banco_cuenta": "",
+    "pago_banco_cci": "",
+    "pago_banco_titular": "",
     "doc_pie_pagina": "Gracias por su preferencia. Conserve el envase en un lugar fresco y alejado del sol.",
     "doc_terminos_cot": "Validez: 7 días calendario. Precios incluyen IGV (18%).",
     "doc_mostrar_lotes": "1",
@@ -1140,6 +1148,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_v40_fase1(conn)
         _migrar_v48_congeladora_y_sedes(conn)
         _migrar_v53_insumos_hielo(conn)
+        _migrar_v53_metodos_pago(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1722,6 +1731,35 @@ def _migrar_v53_insumos_hielo(conn: sqlite3.Connection) -> None:
             "VALUES (?,?,?)",
             (prod_cod, ins_cod, qty),
         )
+
+
+def _migrar_v53_metodos_pago(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v5.3: Yape 950156536, Plin 930341213 y campos bancarios editables."""
+    flag = conn.execute("SELECT valor FROM config WHERE clave='migracion_metodos_pago_v53'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+    defaults = {
+        "pago_yape_numero": "950156536",
+        "pago_yape_titular": "",
+        "pago_plin_numero": "930341213",
+        "pago_plin_titular": "",
+        "pago_banco_nombre": "",
+        "pago_banco_cuenta": "",
+        "pago_banco_cci": "",
+        "pago_banco_titular": "",
+    }
+    for k, v in defaults.items():
+        row = conn.execute("SELECT valor FROM config WHERE clave=?", (k,)).fetchone()
+        if row is None or (k in ("pago_yape_numero", "pago_plin_numero") and not (row["valor"] or "").strip()):
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES (?, ?)", (k, v))
+    cta_row = conn.execute("SELECT valor FROM config WHERE clave='doc_cuentas_pago'").fetchone()
+    cta_val = (cta_row["valor"] if cta_row else "") or ""
+    if not cta_val.strip() or cta_val.strip() == "BCP Soles · Yape/Plin: 981 190 707":
+        conn.execute(
+            "INSERT OR REPLACE INTO config(clave, valor) VALUES ('doc_cuentas_pago', ?)",
+            ("Yape: 950 156 536 · Plin: 930 341 213",),
+        )
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_metodos_pago_v53', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

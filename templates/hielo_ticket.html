@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="csrf-token" content="{{ csrf_token|default('') }}" />
   {% set fmt = formato_doc|default('NOTA') %}
-  <title>{{ 'Factura' if fmt == 'FACTURA' else ('Boleta' if fmt == 'BOLETA' else 'Nota de Pedido') }} Hielo #{{ '%05d'|format(v.id) }} · {{ cfg.nombre_comercial }}</title>
+  {% set cod_np = codigo_np|default(codigo_nota_pedido_hielo(v)) %}
+  {% set mp_list = metodos_pago|default(metodos_pago_lineas(cfg)) %}
+  <title>{{ 'Factura' if fmt == 'FACTURA' else ('Boleta' if fmt == 'BOLETA' else 'Nota de Pedido') }} {{ oficial_codigo or cod_np }} · {{ cfg.nombre_comercial }}</title>
   <link rel="stylesheet" href="/static/styles.css?v={{ APP_VERSION }}" />
   <style>
     body { background: #eef2f7; color: #0f172a; margin: 0; padding: 16px; font-family: system-ui, -apple-system, sans-serif; }
@@ -68,12 +70,13 @@
       <div style="margin-top:8px;font-weight:800;font-size:13px;">
         {% if fmt == 'FACTURA' %}
           {{ 'FACTURA ELECTRÓNICA' if oficial_codigo else 'FACTURA (REFERENCIAL)' }}<br/>
-          <span style="font-family:monospace;">{{ oficial_codigo or ('PRE-F-%05d'|format(v.id)) }}</span>
+          <span style="font-family:monospace;">{{ oficial_codigo or ('PRE-F-' ~ cod_np) }}</span>
         {% elif fmt == 'BOLETA' %}
           {{ 'BOLETA DE VENTA' if oficial_codigo else 'BOLETA (REFERENCIAL)' }}<br/>
-          <span style="font-family:monospace;">{{ oficial_codigo or ('PRE-B-%05d'|format(v.id)) }}</span>
+          <span style="font-family:monospace;">{{ oficial_codigo or ('PRE-B-' ~ cod_np) }}</span>
         {% else %}
-          NOTA DE PEDIDO HIELO #{{ '%05d'|format(v.id) }}
+          NOTA DE PEDIDO HIELO<br/>
+          <span style="font-family:monospace;">{{ cod_np }}</span>
         {% endif %}
       </div>
       <div style="margin-top:4px;">
@@ -147,9 +150,20 @@
       <strong>REFERENCIAL PREOPERATIVO:</strong> Esta venta está aislada de la contabilidad oficial. El comprobante tributario se emite en SUNAT al pasar a modo Operativo.
     </div>
     {% endif %}
+    {% if mp_list %}
+    <div class="sep"></div>
+    <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;font-size:11px;">
+      <div style="font-weight:800;font-size:10.5px;color:#0f2942;margin-bottom:4px;text-transform:uppercase;letter-spacing:.03em;">💳 Métodos de Pago</div>
+      {% for lbl, det in mp_list %}
+      <div class="row" style="padding:1.5px 0;">
+        <span style="font-weight:700;color:#334155;">{{ lbl }}:</span>
+        <span style="text-align:right;font-family:monospace;font-size:10.8px;color:#0f172a;">{{ det }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
     <div class="sep"></div>
     <div style="text-align:center;font-size:10px;color:#64748b;">
-      {{ cfg.doc_cuentas_pago or ('Yape / Plin: ' ~ (cfg.whatsapp_empresa or '981 190 707')) }}<br/>
       {{ cfg.doc_pie_pagina or '¡Gracias por su preferencia!' }}
     </div>
   </div>
@@ -174,7 +188,7 @@
     <form method="post" action="/hielo/ventas/{{ v.id }}/emitir-comprobante" class="comp-box">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token|default('') }}" />
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <strong style="font-size:14px;">🧾 Emitir Comprobante #{{ '%05d'|format(v.id) }}</strong>
+        <strong style="font-size:14px;">🧾 Emitir Comprobante {{ cod_np }}</strong>
         <button type="button" onclick="document.getElementById('dlg-emitir-comp').close()" style="border:none;background:none;font-size:16px;cursor:pointer;">✕</button>
       </div>
       <div style="margin-bottom:10px;">
