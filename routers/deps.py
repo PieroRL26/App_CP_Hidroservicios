@@ -33,6 +33,14 @@ from services import (
 BASE_DIR = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
+
+def has_compiled_css() -> bool:
+    return (BASE_DIR / "static" / "tailwind.min.css").is_file()
+
+
+templates.env.globals["has_compiled_css"] = has_compiled_css
+templates.env.globals["APP_VERSION"] = APP_VERSION
+
 _SAFE_MIME_BY_EXT = {
     ".pdf": "application/pdf",
     ".png": "image/png",

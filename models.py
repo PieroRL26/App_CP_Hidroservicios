@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "5.0.0"
+APP_VERSION = "5.1.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 ENCARGADOS_CALIDAD = (

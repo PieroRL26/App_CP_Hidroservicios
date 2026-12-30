@@ -4,9 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Acceso Restringido · {{ cfg.nombre_comercial }}</title>
+  {% if has_compiled_css() %}
+  <link rel="stylesheet" href="/static/tailwind.min.css?v={{ APP_VERSION }}" />
+  {% else %}
   <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="/static/styles.css" />
+  {% endif %}
+  <link rel="stylesheet" href="/static/styles.css?v={{ APP_VERSION }}" />
 </head>
 <body class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-950 via-[#0B172A] to-sky-950">
   <div class="card max-w-md w-full bg-white/95 backdrop-blur-md border border-red-200/80 shadow-2xl">

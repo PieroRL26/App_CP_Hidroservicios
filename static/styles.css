@@ -178,6 +178,65 @@ body[data-erp-skin="emerald"] .kpi-card-clickable:hover {
   font-weight: 800;
 }
 
+/* Skin 4: Pro (inspirado en Shadcn/ui + Tabler) */
+body[data-erp-skin="shadcn"] {
+  --brand-navy: #09090b;
+  --brand-sky: #18181b;
+  --brand-surface: #fafafa;
+  background-color: #fafafa;
+  color: #18181b;
+}
+body[data-erp-skin="shadcn"] #sidebar {
+  background-color: #09090b !important;
+  border-color: #27272a !important;
+}
+body[data-erp-skin="shadcn"] header {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-color: #e4e4e7 !important;
+}
+body[data-erp-skin="shadcn"] .card,
+body[data-erp-skin="shadcn"] .bg-white.border {
+  border-color: #e4e4e7 !important;
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
+}
+body[data-erp-skin="shadcn"] .btn-primary {
+  background-color: #18181b !important;
+  border-color: #18181b !important;
+  color: #fafafa !important;
+}
+body[data-erp-skin="shadcn"] .btn-primary:hover {
+  background-color: #27272a !important;
+  border-color: #27272a !important;
+}
+body[data-erp-skin="shadcn"] .erp-tabs {
+  background: #f4f4f5;
+  border: 1px solid #e4e4e7;
+}
+body[data-erp-skin="shadcn"] .erp-tab-btn.active {
+  color: #09090b;
+  border: 1px solid #e4e4e7;
+}
+body[data-erp-skin="shadcn"] .kpi-card-clickable:hover {
+  border-color: #18181b !important;
+  box-shadow: 0 4px 12px -4px rgba(9, 9, 11, 0.14);
+}
+body[data-erp-skin="shadcn"] .erp-skin-swatch.is-active {
+  box-shadow: 0 0 0 2px #18181b;
+}
+
+/* Tarjetas móviles para Pedidos Programados y Ventas de Hielo */
+.hielo-mobile-card {
+  border-radius: 0.9rem;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  padding: 0.75rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+body.erp-dark .hielo-mobile-card {
+  background: #111c2e;
+  border-color: #1e293b;
+}
+
 /* Tablas corporativas pulidas */
 table.table thead th {
   font-size: 11px;

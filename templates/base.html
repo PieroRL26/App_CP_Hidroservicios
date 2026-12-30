@@ -9,10 +9,14 @@
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" href="/static/icon.svg" />
   <title>{{ title }} · {{ cfg.nombre_comercial }} ERP</title>
+  {% if has_compiled_css() %}
+  <link rel="stylesheet" href="/static/tailwind.min.css?v={{ APP_VERSION }}" />
+  {% else %}
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin />
   <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
   <script src="https://cdn.tailwindcss.com"></script>
+  {% endif %}
   {% block head_extra %}{% endblock %}
   <link rel="stylesheet" href="/static/styles.css?v={{ APP_VERSION }}" />
 </head>
@@ -206,10 +210,11 @@
             <li class="px-2 py-1">
               <div class="flex flex-col items-start gap-1.5 hover:bg-transparent p-1 cursor-default">
                 <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Estilo visual</span>
-                <div class="flex items-center gap-1.5 w-full">
-                  <button type="button" data-skin="sky" onclick="setErpSkin('sky')" class="erp-skin-swatch flex-1 px-2 py-1 rounded-md text-[10px] border border-sky-200 bg-sky-50 text-sky-900">Azul</button>
-                  <button type="button" data-skin="slate" onclick="setErpSkin('slate')" class="erp-skin-swatch flex-1 px-2 py-1 rounded-md text-[10px] border border-slate-300 bg-slate-100 text-slate-800">Minimal</button>
-                  <button type="button" data-skin="emerald" onclick="setErpSkin('emerald')" class="erp-skin-swatch flex-1 px-2 py-1 rounded-md text-[10px] border border-teal-200 bg-teal-50 text-teal-900">Esmeralda</button>
+                <div class="grid grid-cols-2 gap-1.5 w-full">
+                  <button type="button" data-skin="sky" onclick="setErpSkin('sky')" class="erp-skin-swatch px-2 py-1 rounded-md text-[10px] border border-sky-200 bg-sky-50 text-sky-900">Azul</button>
+                  <button type="button" data-skin="slate" onclick="setErpSkin('slate')" class="erp-skin-swatch px-2 py-1 rounded-md text-[10px] border border-slate-300 bg-slate-100 text-slate-800">Minimal</button>
+                  <button type="button" data-skin="emerald" onclick="setErpSkin('emerald')" class="erp-skin-swatch px-2 py-1 rounded-md text-[10px] border border-teal-200 bg-teal-50 text-teal-900">Esmeralda</button>
+                  <button type="button" data-skin="shadcn" onclick="setErpSkin('shadcn')" class="erp-skin-swatch px-2 py-1 rounded-md text-[10px] border border-zinc-400 bg-zinc-900 text-zinc-50">Pro</button>
                 </div>
               </div>
             </li>

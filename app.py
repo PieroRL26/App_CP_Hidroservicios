@@ -132,11 +132,18 @@ async def security_headers_and_csrf_cookie(request: Request, call_next):
         response.headers.setdefault("Cache-Control", "public, max-age=604800")
     else:
         response.headers.setdefault("Cache-Control", "no-store")
+        has_local_tw = (BASE_DIR / "static" / "tailwind.min.css").is_file()
+        script_src = (
+            "'self' 'unsafe-inline' https://cdn.jsdelivr.net"
+            if has_local_tw
+            else "'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net"
+        )
+        style_src = "'self' 'unsafe-inline'" if has_local_tw else "'self' 'unsafe-inline' https://cdn.jsdelivr.net"
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; "
-            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+            f"script-src {script_src}; "
+            f"style-src {style_src}; "
             "img-src 'self' data: blob:; "
             "font-src 'self' data:; "
             "connect-src 'self'; "

@@ -1,3 +1,14 @@
+# Stage 1: compilar Tailwind CSS + DaisyUI localmente (carga rápida en 4G sin CDN runtime)
+FROM node:20-alpine AS css-builder
+
+WORKDIR /build
+COPY package.json tailwind.config.js ./
+RUN npm install --no-audit --no-fund
+COPY templates ./templates
+COPY static ./static
+RUN npm run build:css
+
+# Stage 2: imagen final Python ligera
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -14,6 +25,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
+COPY --from=css-builder /build/static/tailwind.min.css /app/static/tailwind.min.css
 RUN mkdir -p /app/data /app/uploads/documentos /app/uploads/productos /app/uploads/sds /app/static/promos /app/backups \
     && chown -R appuser:appuser /app
 

@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4232,7 +4232,7 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4284,7 +4284,7 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.0.0"
+    assert APP_VERSION == "5.1.0"
     with database.db_session(seeded_env) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) >= 15000
@@ -4315,6 +4315,77 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
 
         html_cli = client.get("/clientes").text
         assert "overflow-x-auto -mx-1 px-1" in html_cli
+
+
+def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monkeypatch):
+    """ERP v5.1.0:
+    1. Pipeline Tailwind+DaisyUI compilado localmente en Dockerfile multi-stage + fallback CDN en dev.
+    2. Vistas de tarjetas móviles táctiles en /hielo para Pedidos Programados e Historial de Ventas.
+    3. Skin ejecutivo 4 ('shadcn' / Pro) integrado en CSS, JS y selector visual.
+    """
+    import json
+    from pathlib import Path
+    import app as erp_app
+    import database
+    import routers.deps as deps
+    from models import APP_VERSION
+
+    assert APP_VERSION == "5.1.0"
+    base_dir = Path(__file__).resolve().parent
+    pkg = json.loads((base_dir / "package.json").read_text(encoding="utf-8"))
+    assert "tailwindcss" in pkg["devDependencies"] and "daisyui" in pkg["devDependencies"]
+    assert (base_dir / "tailwind.config.js").is_file()
+    assert (base_dir / "static" / "input.css").is_file()
+    df_txt = (base_dir / "Dockerfile").read_text(encoding="utf-8")
+    assert "AS css-builder" in df_txt and "tailwind.min.css" in df_txt
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+
+        # Fallback CDN cuando no existe static/tailwind.min.css en entorno local
+        monkeypatch.setitem(deps.templates.env.globals, "has_compiled_css", lambda: False)
+        html_cdn = client.get("/").text
+        assert "cdn.tailwindcss.com" in html_cdn
+        assert "setErpSkin('shadcn')" in html_cdn
+
+        # Modo compilado (producción Docker): usa /static/tailwind.min.css sin cdn.tailwindcss.com
+        monkeypatch.setitem(deps.templates.env.globals, "has_compiled_css", lambda: True)
+        html_prod = client.get("/").text
+        assert "/static/tailwind.min.css?v=5.1.0" in html_prod
+        assert "cdn.tailwindcss.com" not in html_prod
+        html_login = client.get("/login").text
+        assert "/static/tailwind.min.css?v=5.1.0" in html_login
+        assert "cdn.tailwindcss.com" not in html_login
+
+        # Crear pedido PROGRAMADO y venta ENTREGADA para comprobar tarjetas móviles + tablas escritorio
+        hoy = date.today().isoformat()
+        per = hoy[:7]
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy, "producto": "ICE15KG", "cantidad": "8",
+            "precio_unit": "3.50", "delivery_cobrado": "0",
+            "modo_cliente": "varios", "cliente_nombre": "Clientes varios",
+            "distrito": "Ancón", "medio_pago": "EFECTIVO",
+            "estado_entrega": "PROGRAMADO", "fecha_entrega_programada": hoy, "periodo": per,
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/hielo/ventas", data={
+            "fecha": hoy, "producto": "ICE3KG", "cantidad": "4",
+            "precio_unit": "6.50", "delivery_cobrado": "0",
+            "modo_cliente": "varios", "cliente_nombre": "Clientes varios",
+            "distrito": "Santa Rosa", "medio_pago": "YAPE_PLIN",
+            "estado_entrega": "ENTREGADO", "periodo": per,
+        }, follow_redirects=False).status_code == 303
+
+        html_h = client.get(f"/hielo?periodo={per}").text
+        assert 'id="cards-hielo-programados"' in html_h
+        assert 'id="cards-hielo-ventas"' in html_h
+        assert "hv-card hielo-mobile-card" in html_h
+        assert "hidden md:block overflow-x-auto" in html_h
+
+        css = client.get("/static/styles.css").text
+        assert 'body[data-erp-skin="shadcn"]' in css
+        assert ".hielo-mobile-card" in css
+
 
 
 

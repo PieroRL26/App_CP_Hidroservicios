@@ -105,7 +105,7 @@ function toggleCompactMode() {
   try { localStorage.setItem('acqua_compact_mode', on ? '1' : '0'); } catch (_e) {}
 }
 function setErpSkin(skin) {
-  const valid = ['sky', 'slate', 'emerald'];
+  const valid = ['sky', 'slate', 'emerald', 'shadcn'];
   const s = valid.includes(skin) ? skin : 'sky';
   document.body.dataset.erpSkin = s;
   try { localStorage.setItem('acqua_erp_skin', s); } catch (_e) {}

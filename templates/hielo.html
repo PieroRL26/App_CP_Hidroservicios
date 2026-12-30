@@ -442,7 +442,56 @@
         Saldo al entregar: <strong class="text-amber-700">S/ {{ '%.2f'|format(res.programados_resumen.por_cobrar) }}</strong>
       </div>
     </div>
-    <div class="overflow-x-auto">
+    <!-- Vista móvil en tarjetas táctiles para Pedidos Programados -->
+    <div id="cards-hielo-programados" class="md:hidden space-y-2.5">
+      {% for p in res.pedidos_programados %}
+      {% set prod_lbl_p = '1.5 kg' if p.producto == 'ICE15KG' else ('3 kg' if p.producto == 'ICE3KG' else p.producto) %}
+      <article class="hielo-mobile-card space-y-2 {{ 'border-red-300 bg-red-50/40' if p.urgencia == 'ATRASADO' else ('border-amber-300 bg-amber-50/40' if p.urgencia == 'HOY' else '') }}">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              {% if p.urgencia == 'ATRASADO' %}<span class="pill pill-red">Atrasado</span>
+              {% elif p.urgencia == 'HOY' %}<span class="pill pill-amber">HOY</span>
+              {% else %}<span class="pill pill-sky">Próximo</span>{% endif %}
+              <strong class="text-xs text-slate-900 tabular-nums">{{ p.fecha_ent_eff }}{% if p.hora_entrega_programada %} · {{ p.hora_entrega_programada }}{% endif %}</strong>
+            </div>
+            <div class="text-sm font-extrabold text-slate-900 leading-snug">{{ p.cliente_nombre }}</div>
+            {% if p.sede_nombre %}<div class="text-[11px] font-semibold text-cyan-800">📍 {{ p.sede_nombre }}</div>{% endif %}
+            <div class="text-[11px] text-slate-500">{{ p.distrito }}{% if p.telefono %} · 📱 {{ p.telefono }}{% endif %}</div>
+          </div>
+          <div class="text-right shrink-0 tabular-nums">
+            <div class="text-sm font-extrabold text-slate-900">S/ {{ '%.2f'|format(p.total) }}</div>
+            <div class="text-[11px] font-bold text-slate-700">{{ p.cantidad }}x {{ prod_lbl_p }}{% if p.bonificacion > 0 %} <span class="text-emerald-700">+{{ p.bonificacion }}</span>{% endif %}</div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          {% if p.estado_pago == 'PAGADO' %}
+          <span class="pill pill-green">✅ PAGADO</span>
+          {% elif p.estado_pago == 'PARCIAL' %}
+          <span class="pill pill-amber">Adel. S/ {{ '%.2f'|format(p.pagado) }} · Falta S/ {{ '%.2f'|format(p.saldo) }}</span>
+          {% else %}
+          <span class="pill pill-slate">Contra entrega: S/ {{ '%.2f'|format(p.saldo) }}</span>
+          {% endif %}
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 no-print">
+          <button type="button" onclick="abrirModalEntregarHielo({{ p.id }})" class="btn btn-sm btn-success text-white flex-1 min-w-[110px]">✅ Entregar</button>
+          {% if p.maps_link %}
+          <a href="{{ p.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700 bg-white">🗺️ Maps</a>
+          {% endif %}
+          {% if p.telefono %}
+          {% set tel_d = p.telefono|replace(' ','')|replace('-','')|replace('+','') %}
+          {% if tel_d.startswith('51') and tel_d|length >= 11 %}{% set wa_num = tel_d %}{% else %}{% set wa_num = '51' ~ tel_d %}{% endif %}
+          <a href="https://wa.me/{{ wa_num }}?text={{ ('Hola ' ~ p.cliente_nombre ~ ', confirmamos tu pedido de ' ~ p.cantidad ~ ' bolsa(s) de hielo (' ~ prod_lbl_p ~ ') programado para el ' ~ p.fecha_ent_eff ~ (', ' ~ p.hora_entrega_programada if p.hora_entrega_programada else '') ~ '.')|urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700">💬</a>
+          {% endif %}
+          <a href="/hielo/ventas/{{ p.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost border border-slate-200">🧾</a>
+          <button type="button" onclick="abrirEditarVentaHielo({{ p.id }})" class="btn btn-sm btn-ghost border border-slate-200 text-sky-700">✏️</button>
+          <button type="button" onclick="abrirAnularVentaHielo({{ p.id }})" class="btn btn-sm btn-ghost border border-slate-200 text-amber-700">🚫</button>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+
+    <div class="hidden md:block overflow-x-auto">
       <table class="table table-xs w-full">
         <thead>
           <tr class="text-slate-500">
@@ -558,7 +607,93 @@
         <input id="buscar-hielo-ventas" type="search" placeholder="Buscar cliente, DNI, producto..." oninput="aplicarFiltroVentasHielo()" class="input input-bordered input-xs w-full sm:w-56 bg-white" />
       </div>
     </div>
-    <div class="overflow-x-auto">
+    <!-- Vista móvil en tarjetas táctiles para Historial de Ventas -->
+    <div id="cards-hielo-ventas" class="md:hidden space-y-2.5">
+      {% for v in res.ventas %}
+      {% set es_anul = (v.anulada == 1) %}
+      {% set es_prog = (not es_anul and (v.estado_entrega or 'ENTREGADO') == 'PROGRAMADO') %}
+      {% set saldo = (0.0 if es_anul else (v.total - v.pagado)|round(2)) %}
+      {% set prod_lbl_v = '1.5 kg' if v.producto == 'ICE15KG' else ('3 kg' if v.producto == 'ICE3KG' else (PRODUCTOS[v.producto].sku if v.producto in PRODUCTOS else v.producto)) %}
+      <article class="hv-card hielo-mobile-card space-y-2 {{ 'opacity-65 bg-rose-50/40' if es_anul else ('bg-indigo-50/35 border-indigo-200' if es_prog else '') }}" data-anulada="{{ '1' if es_anul else '0' }}" data-entrega="{{ v.estado_entrega or 'ENTREGADO' }}" data-saldo="{{ saldo }}">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center gap-1.5 flex-wrap text-[11px] text-slate-500 tabular-nums">
+              <span>{{ v.fecha }}</span>
+              {% if es_anul %}
+              <span class="pill pill-red">🚫 ANULADA</span>
+              {% elif es_prog %}
+              <span class="pill bg-indigo-50 text-indigo-800 border border-indigo-200">📅 PEDIDO</span>
+              {% elif v.estado_pago == 'PAGADO' %}
+              <span class="pill pill-green">PAGADO</span>
+              {% elif v.estado_pago == 'PARCIAL' %}
+              <span class="pill pill-amber">PARCIAL</span>
+              {% else %}
+              <span class="pill pill-red">PENDIENTE</span>
+              {% endif %}
+            </div>
+            <div class="text-sm font-bold leading-snug {{ 'line-through text-slate-500' if es_anul else 'text-slate-900' }}">{{ v.cliente_nombre }}</div>
+            <div class="text-[11px] text-slate-500 flex flex-wrap items-center gap-1">
+              <span>{{ v.distrito }}</span>
+              {% if v.sede_nombre %}<span class="text-cyan-800 font-semibold">· 📍 {{ v.sede_nombre }}</span>{% endif %}
+              {% if v.telefono %}<span>· {{ v.telefono }}</span>{% endif %}
+            </div>
+          </div>
+          <div class="text-right shrink-0 tabular-nums">
+            <div class="text-sm font-extrabold {{ 'line-through text-slate-400' if es_anul else 'text-slate-900' }}">S/ {{ '%.2f'|format(v.total) }}</div>
+            <div class="text-[11px] {{ 'line-through text-slate-400' if es_anul else 'text-sky-700 font-semibold' }}">Cob: S/ {{ '%.2f'|format(v.pagado) }}</div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+          <span>
+            <strong class="text-slate-900">{{ v.cantidad }}x</strong>
+            <span class="pill {{ 'pill-sky' if v.producto == 'ICE15KG' else ('pill-purple' if v.producto == 'ICE3KG' else 'pill-slate') }}">{{ prod_lbl_v }}</span>
+            {% if v.bonificacion > 0 %}<span class="text-[10px] font-bold text-emerald-700">+{{ v.bonificacion }}</span>{% endif %}
+          </span>
+          <span class="text-[10px] text-slate-400">{{ v.medio_pago }}{{ ' · Oper.' if v.periodo_contable == 'OPERATIVO' else ' · Preop.' }}</span>
+        </div>
+        {% if es_anul and v.motivo_anulacion %}
+        <div class="text-[11px] text-rose-700 font-medium">Motivo: {{ v.motivo_anulacion }}</div>
+        {% elif es_prog %}
+        <div class="text-[11px] font-semibold text-indigo-700">📅 Entrega prog.: {{ v.fecha_entrega_programada or v.fecha }}{% if v.hora_entrega_programada %} {{ v.hora_entrega_programada }}{% endif %}</div>
+        {% endif %}
+        <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 no-print">
+          {% if es_anul %}
+          <form method="post" action="/hielo/ventas/{{ v.id }}/reactivar" class="flex-1" onsubmit="return confirm('¿Reactivar esta venta y volver a descontarla del Kardex?')">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+            <input type="hidden" name="periodo" value="{{ periodo }}" />
+            <input type="hidden" name="fase" value="{{ fase }}" />
+            <button type="submit" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700 w-full">↩ Reactivar</button>
+          </form>
+          {% else %}
+            {% if es_prog %}
+            <button type="button" onclick="abrirModalEntregarHielo({{ v.id }})" class="btn btn-sm btn-success text-white flex-1 min-w-[105px]">✅ Entregar</button>
+            {% endif %}
+            {% if saldo > 0.01 %}
+            <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700">Cobrar</button>
+            {% endif %}
+            {% if v.maps_link %}
+            <a href="{{ v.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700 bg-white">🗺️ Maps</a>
+            {% endif %}
+            <a href="/hielo/ventas/{{ v.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost border border-slate-200">🧾</a>
+            <button type="button" onclick="abrirEditarVentaHielo({{ v.id }})" class="btn btn-sm btn-ghost border border-slate-200 text-sky-700">✏️</button>
+            {% if not es_prog and not v.venta_oficial_id %}
+            <form method="post" action="/hielo/ventas/{{ v.id }}/marcar-programado" class="inline" onsubmit="return confirm('¿Marcar como PROGRAMADO y devolver stock?')">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+              <input type="hidden" name="periodo" value="{{ periodo }}" />
+              <input type="hidden" name="fase" value="{{ fase }}" />
+              <button type="submit" class="btn btn-sm btn-ghost border border-slate-200 text-indigo-700">📅</button>
+            </form>
+            {% endif %}
+            <button type="button" onclick="abrirAnularVentaHielo({{ v.id }})" class="btn btn-sm btn-ghost border border-slate-200 text-amber-700">🚫</button>
+          {% endif %}
+        </div>
+      </article>
+      {% else %}
+      <div class="text-center text-xs text-slate-400 py-5 border border-dashed border-slate-200 rounded-xl">No hay ventas de hielo registradas en este periodo.</div>
+      {% endfor %}
+    </div>
+
+    <div class="hidden md:block overflow-x-auto">
       <table id="tbl-hielo-ventas" class="table table-xs w-full">
         <thead>
           <tr>
@@ -2345,10 +2480,10 @@
   }
   function aplicarFiltroVentasHielo() {
     const q = normalizarTextoFiltro((document.getElementById('buscar-hielo-ventas')?.value || '').trim());
-    document.querySelectorAll('#tbody-hielo-ventas tr.hv-row').forEach((tr) => {
-      const anulada = tr.dataset.anulada === '1';
-      const entrega = tr.dataset.entrega || 'ENTREGADO';
-      const saldo = parseFloat(tr.dataset.saldo || '0');
+    document.querySelectorAll('#tbody-hielo-ventas tr.hv-row, #cards-hielo-ventas .hv-card').forEach((el) => {
+      const anulada = el.dataset.anulada === '1';
+      const entrega = el.dataset.entrega || 'ENTREGADO';
+      const saldo = parseFloat(el.dataset.saldo || '0');
       const okEst =
         HV_FILTRO_ACT === 'TODAS' ||
         (HV_FILTRO_ACT === 'ENTREGADAS' && !anulada && entrega === 'ENTREGADO') ||
@@ -2356,8 +2491,8 @@
         (HV_FILTRO_ACT === 'ACTIVAS' && !anulada) ||
         (HV_FILTRO_ACT === 'POR_COBRAR' && !anulada && saldo > 0.01) ||
         (HV_FILTRO_ACT === 'ANULADAS' && anulada);
-      const okTxt = !q || normalizarTextoFiltro(tr.textContent).includes(q);
-      tr.classList.toggle('hidden', !(okEst && okTxt));
+      const okTxt = !q || normalizarTextoFiltro(el.textContent).includes(q);
+      el.classList.toggle('hidden', !(okEst && okTxt));
     });
   }
 

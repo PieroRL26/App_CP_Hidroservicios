@@ -1,0 +1,11 @@
+{
+  "name": "acqua-nova-erp-css",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -i ./static/input.css -o ./static/tailwind.min.css --minify"
+  },
+  "devDependencies": {
+    "daisyui": "4.12.14",
+    "tailwindcss": "3.4.17"
+  }
+}
