@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 import security
 from database import db_session, reconciliar_kardex_hielo
+from pdf_docs import generar_pdf_nota_pedido_hielo
 from hielo_ops import (
     calcular_costo_real_bolsa,
     cierre_caja_diario_hielo,
@@ -48,13 +49,18 @@ from services import (
     crear_mov_stock_hielo,
     crear_venta_hielo,
     eliminar_gasto_hielo,
+    eliminar_mov_insumo_hielo,
     eliminar_mov_stock_hielo,
     eliminar_venta_hielo,
+    emitir_comprobante_desde_hielo,
     entregar_venta_hielo,
+    guardar_bom_hielo,
+    guardar_insumo_hielo,
     listar_todas_sedes_por_cliente,
     marcar_venta_hielo_programada,
     pasar_venta_hielo_a_oficial,
     reactivar_venta_hielo,
+    registrar_mov_insumo_hielo,
     resumen_hielo,
 )
 
@@ -78,9 +84,65 @@ def _periodo_valido(raw: Optional[str]) -> str:
     return f"{hoy.year:04d}-{hoy.month:02d}"
 
 
+def _formato_doc_hielo(raw: Optional[str], fallback: str = "NOTA") -> str:
+    f = (raw or fallback or "NOTA").strip().upper()
+    if f in ("01", "FACTURA"):
+        return "FACTURA"
+    if f in ("03", "BOLETA"):
+        return "BOLETA"
+    return "NOTA"
+
+
+def _build_wa_url_hielo(cfg: dict, v: dict, formato: str = "NOTA", oficial_codigo: str = "") -> str:
+    import re
+    from urllib.parse import quote
+    fmt = _formato_doc_hielo(formato, v.get("tipo_comprobante") or "NOTA")
+    prod_lbl = (
+        "Hielo bolsa 1.5 kg"
+        if v["producto"] == "ICE15KG"
+        else ("Hielo bolsa 3 kg" if v["producto"] == "ICE3KG" else v["producto"])
+    )
+    saldo = 0.0 if int(v.get("anulada") or 0) else max(0.0, float(v["total"] or 0.0) - float(v["pagado"] or 0.0))
+    es_prog = (v.get("estado_entrega") or "ENTREGADO") == "PROGRAMADO" and not int(v.get("anulada") or 0)
+    est_txt = (
+        f"Entrega programada: {v.get('fecha_entrega_programada') or v['fecha']} {v.get('hora_entrega_programada') or ''}".strip()
+        if es_prog else f"Entregado el: {v.get('fecha_entrega_real') or v['fecha']}"
+    )
+    if fmt == "FACTURA":
+        pref_cod = oficial_codigo or ("PRE-F-%05d" % int(v["id"]))
+        lbl_doc = f"Factura {pref_cod}"
+    elif fmt == "BOLETA":
+        pref_cod = oficial_codigo or ("PRE-B-%05d" % int(v["id"]))
+        lbl_doc = f"Boleta {pref_cod}"
+    else:
+        lbl_doc = f"Nota de Pedido #{int(v['id']):05d}"
+
+    msg_wa = (
+        f"Hola {v['cliente_nombre']}, te enviamos tu {lbl_doc} en {cfg.get('nombre_comercial') or 'ACQUA Nova'}:\n"
+        f"• {v['cantidad']}x {prod_lbl}" + (f" (+{v['bonificacion']} gratis)" if v.get("bonificacion") else "") + "\n"
+        f"• Total: S/ {float(v['total']):.2f} | Pagado: S/ {float(v['pagado']):.2f}"
+        + (f" | Saldo: S/ {saldo:.2f}" if saldo > 0.01 else " (Cancelado)") + "\n"
+        f"• {est_txt}"
+    )
+    tel_d = re.sub(r"\D", "", v.get("telefono") or "")
+    if len(tel_d) == 9:
+        tel_d = "51" + tel_d
+    if tel_d:
+        return f"https://wa.me/{tel_d}?text={quote(msg_wa, safe='')}"
+    return f"https://wa.me/?text={quote(msg_wa, safe='')}"
+
+
+def _codigo_oficial_hielo(conn, v: dict) -> str:
+    if v.get("venta_oficial_id"):
+        vof = conn.execute("SELECT serie, numero FROM ventas WHERE id=?", (int(v["venta_oficial_id"]),)).fetchone()
+        if vof:
+            return f"{vof['serie']}-{int(vof['numero']):08d}"
+    return ""
+
+
 @router.get("/hielo", response_class=HTMLResponse)
 @router.get("/gestion-paralela", response_class=HTMLResponse)
-def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS"):
+def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS", last_venta_id: int = 0):
     per = _periodo_valido(periodo)
     fase_ok = _fase_valida(fase)
     with db_session() as conn:
@@ -103,6 +165,20 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS"):
             "ocupacion_ventas_pct": 80,
         })
         ctx = base_ctx(request, "hielo", "Hielo, Congeladora 339L, Máquinas y Caja", conn, user)
+        last_venta = None
+        last_venta_wa_url = ""
+        last_venta_pdf_url = ""
+        last_venta_pdf_filename = ""
+        last_venta_oficial_cod = ""
+        if last_venta_id and last_venta_id > 0:
+            lv_row = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(last_venta_id),)).fetchone()
+            if lv_row:
+                last_venta = dict(lv_row)
+                last_venta_oficial_cod = _codigo_oficial_hielo(conn, last_venta)
+                fmt_lv = _formato_doc_hielo(last_venta.get("tipo_comprobante") or "NOTA")
+                last_venta_wa_url = _build_wa_url_hielo(ctx["cfg"], last_venta, fmt_lv, last_venta_oficial_cod)
+                last_venta_pdf_url = f"/hielo/ventas/{last_venta['id']}/pdf?formato={fmt_lv}"
+                last_venta_pdf_filename = f"{fmt_lv}_{last_venta['id']:05d}.pdf"
         ctx.update({
             "periodo": per,
             "fase": fase_ok,
@@ -112,6 +188,11 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS"):
             "stock_ubicaciones": stock_ub,
             "costo_bolsa": costo_bolsa,
             "sim_default": sim_default,
+            "last_venta": last_venta,
+            "last_venta_wa_url": last_venta_wa_url,
+            "last_venta_pdf_url": last_venta_pdf_url,
+            "last_venta_pdf_filename": last_venta_pdf_filename,
+            "last_venta_oficial_cod": last_venta_oficial_cod,
             "clientes": clientes_listado(conn),
             "sedes_por_cliente": listar_todas_sedes_por_cliente(conn),
             "productos_paralelos": res.get("productos_paralelos", []),
@@ -367,7 +448,7 @@ def post_hielo_venta(
             if (estado_entrega or "").strip().upper() == "PROGRAMADO"
             else "Venta de hielo registrada, cliente sincronizado y descontada del Kardex."
         )
-        return redir(f"/hielo?periodo={per}", msg=msg_ok)
+        return redir(f"/hielo?periodo={per}&last_venta_id={vid}", msg=msg_ok)
     except (BusinessError, ValueError) as exc:
         return redir(f"/hielo?periodo={per}", err=str(exc))
 
@@ -511,43 +592,234 @@ def post_hielo_marcar_programado(
         return redir(f"/hielo?periodo={per}&fase={fase_ok}", err=str(exc))
 
 
-@router.get("/hielo/ventas/{venta_id}/ticket", response_class=HTMLResponse)
-def hielo_ticket_page(request: Request, venta_id: int):
-    import re
-    from urllib.parse import quote
+@router.get("/hielo/ventas/{venta_id}/pdf")
+def hielo_venta_pdf(
+    request: Request,
+    venta_id: int,
+    formato: str = Query(""),
+    download: int = Query(0),
+):
     with db_session() as conn:
         user = require_module(request, conn, "hielo")
         row = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
         if not row:
             return redir("/hielo", err="Pedido de hielo no encontrado.")
         v = dict(row)
-        ctx = base_ctx(request, "hielo", f"Nota de Pedido #{venta_id:05d}", conn, user)
-        tel_d = re.sub(r"\D", "", v.get("telefono") or "")
-        wa_url = ""
-        if tel_d:
-            if len(tel_d) == 9:
-                tel_d = "51" + tel_d
-            prod_lbl = "Hielo bolsa 1.5 kg" if v["producto"] == "ICE15KG" else ("Hielo bolsa 3 kg" if v["producto"] == "ICE3KG" else v["producto"])
-            saldo = max(0.0, float(v["total"] or 0.0) - float(v["pagado"] or 0.0))
-            es_prog = (v.get("estado_entrega") or "ENTREGADO") == "PROGRAMADO" and not int(v.get("anulada") or 0)
-            est_txt = (
-                f"Entrega programada: {v.get('fecha_entrega_programada') or v['fecha']} {v.get('hora_entrega_programada') or ''}".strip()
-                if es_prog else f"Entregado el: {v.get('fecha_entrega_real') or v['fecha']}"
-            )
-            msg_wa = (
-                f"Hola {v['cliente_nombre']}, te enviamos el resumen de tu pedido #{v['id']:05d} en {ctx['cfg']['nombre_comercial']}:\n"
-                f"• {v['cantidad']}x {prod_lbl}" + (f" (+{v['bonificacion']} gratis)" if v.get("bonificacion") else "") + "\n"
-                f"• Total: S/ {float(v['total']):.2f} | Pagado: S/ {float(v['pagado']):.2f}"
-                + (f" | Saldo: S/ {saldo:.2f}" if saldo > 0.01 else " (Cancelado)") + "\n"
-                f"• {est_txt}"
-            )
-            wa_url = f"https://wa.me/{tel_d}?text={quote(msg_wa, safe='')}"
+        ctx = base_ctx(request, "hielo", f"PDF #{venta_id:05d}", conn, user)
+        fmt = _formato_doc_hielo(formato, v.get("tipo_comprobante") or "NOTA")
+        oficial_cod = _codigo_oficial_hielo(conn, v)
+        pdf_bytes = generar_pdf_nota_pedido_hielo(ctx["cfg"], v, formato=fmt, oficial_codigo=oficial_cod)
+    pref = {"FACTURA": "Factura", "BOLETA": "Boleta"}.get(fmt, "NotaPedido")
+    filename = f"{pref}_Hielo_{int(venta_id):05d}.pdf"
+    disp = "attachment" if download else "inline"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disp}; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/hielo/ventas/{venta_id}/ticket", response_class=HTMLResponse)
+def hielo_ticket_page(request: Request, venta_id: int, formato: str = Query("")):
+    with db_session() as conn:
+        user = require_module(request, conn, "hielo")
+        row = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
+        if not row:
+            return redir("/hielo", err="Pedido de hielo no encontrado.")
+        v = dict(row)
+        fmt = _formato_doc_hielo(formato, v.get("tipo_comprobante") or "NOTA")
+        oficial_cod = _codigo_oficial_hielo(conn, v)
+        titulo = (
+            f"Factura #{venta_id:05d}" if fmt == "FACTURA"
+            else (f"Boleta #{venta_id:05d}" if fmt == "BOLETA" else f"Nota de Pedido #{venta_id:05d}")
+        )
+        ctx = base_ctx(request, "hielo", titulo, conn, user)
+        wa_url = _build_wa_url_hielo(ctx["cfg"], v, formato=fmt, oficial_codigo=oficial_cod)
         maps_link = build_google_maps_link(
             v.get("ubicacion_maps", ""), "", v.get("distrito", ""),
             v.get("cliente_nombre", ""), v.get("sede_nombre", ""),
         )
-        ctx.update({"v": v, "wa_url": wa_url, "maps_link": maps_link})
+        pref = {"FACTURA": "Factura", "BOLETA": "Boleta"}.get(fmt, "NotaPedido")
+        pdf_url = f"/hielo/ventas/{venta_id}/pdf?formato={fmt}"
+        pdf_filename = f"{pref}_Hielo_{int(venta_id):05d}.pdf"
+        ctx.update({
+            "v": v,
+            "formato_doc": fmt,
+            "oficial_codigo": oficial_cod,
+            "pdf_url": pdf_url,
+            "pdf_filename": pdf_filename,
+            "wa_url": wa_url,
+            "maps_link": maps_link,
+        })
         return templates.TemplateResponse(request, "hielo_ticket.html", ctx)
+
+
+@router.post("/hielo/ventas/{venta_id}/emitir-comprobante")
+def post_hielo_emitir_comprobante(
+    request: Request,
+    venta_id: int,
+    tipo_doc: str = Form("03"),
+    ruc: str = Form(""),
+    razon_social: str = Form(""),
+    direccion: str = Form(""),
+    periodo: str = Form(""),
+    fase: str = Form("TODOS"),
+):
+    per = _periodo_valido(periodo)
+    fase_ok = _fase_valida(fase)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            res = emitir_comprobante_desde_hielo(
+                conn,
+                venta_id=venta_id,
+                tipo_doc=tipo_doc,
+                ruc=ruc,
+                razon_social=razon_social,
+                direccion=direccion,
+                creado_por=user.get("usuario", ""),
+            )
+            security.log_audit(
+                conn, user, "hielo", "EMITIR_COMPROBANTE_HIELO", "hielo_venta", venta_id,
+                f"Emitió {res['formato']} ({res['codigo']}) desde venta hielo #{venta_id}"
+                + (f" · RUC {res['ruc_guardado']}" if res.get("ruc_guardado") else "")
+                + (" [OFICIAL]" if res["es_oficial"] else " [REFERENCIAL PREOP]"),
+            )
+        if res["es_oficial"]:
+            return redir(
+                f"/hielo?periodo={per}&fase={fase_ok}&last_venta_id={venta_id}",
+                msg=f"{res['formato'].title()} oficial {res['codigo']} emitida y lista para enviar en PDF.",
+            )
+        return redir(
+            f"/hielo/ventas/{venta_id}/ticket?formato={res['formato']}",
+            msg=f"{res['formato'].title()} referencial ({res['codigo']}) generada (aislada en PREOPERATIVO).",
+        )
+    except (BusinessError, ValueError) as exc:
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}", err=str(exc))
+
+
+@router.post("/hielo/insumos")
+def post_hielo_insumo_guardar(
+    request: Request,
+    codigo: str = Form(...),
+    nombre: str = Form(...),
+    unidad: str = Form("und"),
+    stock_minimo: str = Form("0"),
+    costo_unit: str = Form("0"),
+    notas: str = Form(""),
+    periodo: str = Form(""),
+    fase: str = Form("TODOS"),
+):
+    per = _periodo_valido(periodo)
+    fase_ok = _fase_valida(fase)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            cod = guardar_insumo_hielo(
+                conn,
+                codigo=codigo,
+                nombre=nombre,
+                unidad=unidad,
+                stock_minimo=float(to_float(stock_minimo) or 0.0),
+                costo_unit=float(to_float(costo_unit) or 0.0),
+                notas=notas,
+            )
+            security.log_audit(conn, user, "hielo", "GUARDAR_INSUMO_HIELO", "hielo_insumo", cod, f"Guardó insumo hielo {cod} ({nombre})")
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}#kardex", msg=f"Insumo '{cod}' guardado correctamente.")
+    except (BusinessError, ValueError) as exc:
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}#kardex", err=str(exc))
+
+
+@router.post("/hielo/insumos/movimiento")
+def post_hielo_insumo_mov(
+    request: Request,
+    fecha: str = Form(...),
+    insumo_codigo: str = Form(...),
+    tipo: str = Form("COMPRA"),
+    cantidad: str = Form(...),
+    costo_total: str = Form("0"),
+    proveedor: str = Form(""),
+    medio_pago: str = Form("EFECTIVO"),
+    notas: str = Form(""),
+    registrar_gasto: Optional[str] = Form(None),
+    periodo: str = Form(""),
+    fase: str = Form("TODOS"),
+):
+    per = _periodo_valido(periodo or fecha[:7])
+    fase_ok = _fase_valida(fase)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            reg_g = str(registrar_gasto or "").strip().lower() in ("1", "on", "true", "si")
+            mid = registrar_mov_insumo_hielo(
+                conn,
+                fecha=fecha,
+                insumo_codigo=insumo_codigo,
+                tipo=tipo,
+                cantidad=float(to_float(cantidad) or 0.0),
+                costo_total=float(to_float(costo_total) or 0.0),
+                notas=notas,
+                creado_por=user.get("usuario", ""),
+                registrar_gasto=reg_g,
+                medio_pago=medio_pago,
+                proveedor=proveedor,
+            )
+            security.log_audit(
+                conn, user, "hielo", "MOV_INSUMO_HIELO", "hielo_insumo_mov", mid,
+                f"Movimiento insumo #{mid}: {tipo} {cantidad}x {insumo_codigo}" + (" (+gasto)" if reg_g else ""),
+            )
+        extra = " y gasto registrado en caja hielo" if (reg_g and tipo.upper() == "COMPRA") else ""
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}#kardex", msg=f"Stock de insumo actualizado{extra}.")
+    except (BusinessError, ValueError) as exc:
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}#kardex", err=str(exc))
+
+
+@router.post("/hielo/insumos/bom")
+def post_hielo_insumo_bom(
+    request: Request,
+    producto_codigo: str = Form(...),
+    insumo_codigo: str = Form(...),
+    cantidad_por_bolsa: str = Form(...),
+    periodo: str = Form(""),
+    fase: str = Form("TODOS"),
+):
+    per = _periodo_valido(periodo)
+    fase_ok = _fase_valida(fase)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            qty = float(to_float(cantidad_por_bolsa) or 0.0)
+            guardar_bom_hielo(conn, producto_codigo, insumo_codigo, qty)
+            security.log_audit(
+                conn, user, "hielo", "BOM_INSUMO_HIELO", "hielo_insumos_bom",
+                f"{producto_codigo}:{insumo_codigo}",
+                f"Receta empaque {producto_codigo} -> {qty}x {insumo_codigo}",
+            )
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}#kardex", msg="Receta de empaque actualizada.")
+    except (BusinessError, ValueError) as exc:
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}#kardex", err=str(exc))
+
+
+@router.post("/hielo/insumos/movimiento/{mov_id}/eliminar")
+def post_hielo_insumo_mov_eliminar(
+    request: Request,
+    mov_id: int,
+    periodo: str = Form(""),
+    fase: str = Form("TODOS"),
+):
+    per = _periodo_valido(periodo)
+    fase_ok = _fase_valida(fase)
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            eliminar_mov_insumo_hielo(conn, mov_id)
+            security.log_audit(conn, user, "hielo", "ELIMINAR_MOV_INSUMO_HIELO", "hielo_insumo_mov", mov_id, f"Eliminó mov. insumo #{mov_id}")
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}#kardex", msg="Movimiento de insumo eliminado y stock recalculado.")
+    except BusinessError as exc:
+        return redir(f"/hielo?periodo={per}&fase={fase_ok}#kardex", err=str(exc))
 
 
 @router.get("/hielo/ventas/{venta_id}/cobrar")

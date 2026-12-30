@@ -40,7 +40,11 @@
       {% endif %}
       <a href="/comprobantes" class="btn btn-ghost btn-sm border border-slate-200 text-slate-600">🖨️ Boletas y Plantilla</a>
     </div>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
+      {% if pdf_url %}
+      <button type="button" onclick="compartirPdfWhatsApp('{{ pdf_url }}', '{{ pdf_filename }}', '{{ wa_url|default('') }}', this)" class="btn btn-success btn-sm text-white">📲 Enviar PDF por WhatsApp</button>
+      <a href="{{ pdf_url }}?download=1" class="btn btn-outline btn-sm border-sky-300 text-sky-700">📄 Descargar PDF</a>
+      {% endif %}
       <a href="{{ '/comprobantes/cotizacion/' ~ doc.id ~ '/ubl-json' if tipo_vista == 'COTIZACION' else '/comprobantes/venta/' ~ doc.id ~ '/ubl-json' }}" class="btn btn-outline btn-sm border-slate-300 text-slate-700">📄 JSON UBL 2.1</a>
       <button onclick="window.print()" class="btn btn-primary btn-sm">🖨️ Imprimir / Guardar PDF</button>
     </div>

@@ -448,3 +448,58 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 });
+
+// ===== Compartir PDF real por WhatsApp (Web Share API Level 2 en móvil + descarga/WA en escritorio) =====
+async function compartirPdfWhatsApp(pdfUrl, filename, waUrl, btnEl) {
+  const safeName = String(filename || 'documento.pdf').replace(/[^\w.\-]+/g, '_');
+  const origHtml = btnEl ? btnEl.textContent : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = '⏳ Generando PDF...';
+  }
+  try {
+    const resp = await fetch(pdfUrl, { credentials: 'same-origin' });
+    if (!resp.ok) throw new Error('No se pudo generar el PDF.');
+    const blob = await resp.blob();
+    const file = new File([blob], safeName, { type: 'application/pdf' });
+
+    if (navigator.canShare && navigator.canShare({ files: [file] }) && typeof navigator.share === 'function') {
+      await navigator.share({
+        title: safeName.replace(/\.pdf$/i, ''),
+        text: 'Adjunto comprobante en PDF de ACQUA Nova.',
+        files: [file],
+      });
+      return;
+    }
+
+    // Fallback escritorio: descargar PDF y abrir WhatsApp Web / app
+    const urlObj = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = urlObj;
+    a.download = safeName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(urlObj), 4000);
+
+    if (waUrl) {
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+    }
+    if (btnEl) {
+      btnEl.textContent = '✅ PDF descargado — adjúntalo en WhatsApp';
+      setTimeout(() => { btnEl.textContent = origHtml; }, 3500);
+    } else {
+      alert('PDF descargado (' + safeName + '). Adjúntalo en la ventana de WhatsApp.');
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    alert((err && err.message) ? err.message : 'No se pudo compartir el PDF.');
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      if (btnEl.textContent === '⏳ Generando PDF...') {
+        btnEl.textContent = origHtml;
+      }
+    }
+  }
+}

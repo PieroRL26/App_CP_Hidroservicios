@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4232,7 +4232,7 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4284,7 +4284,7 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     with database.db_session(seeded_env) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) >= 15000
@@ -4330,7 +4330,7 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
     import routers.deps as deps
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     base_dir = Path(__file__).resolve().parent
     pkg = json.loads((base_dir / "package.json").read_text(encoding="utf-8"))
     assert "tailwindcss" in pkg["devDependencies"] and "daisyui" in pkg["devDependencies"]
@@ -4352,10 +4352,10 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
         # Modo compilado (producción Docker): usa /static/tailwind.min.css sin cdn.tailwindcss.com
         monkeypatch.setitem(deps.templates.env.globals, "has_compiled_css", lambda: True)
         html_prod = client.get("/").text
-        assert "/static/tailwind.min.css?v=5.2.0" in html_prod
+        assert "/static/tailwind.min.css?v=5.3.0" in html_prod
         assert "cdn.tailwindcss.com" not in html_prod
         html_login = client.get("/login").text
-        assert "/static/tailwind.min.css?v=5.2.0" in html_login
+        assert "/static/tailwind.min.css?v=5.3.0" in html_login
         assert "cdn.tailwindcss.com" not in html_login
 
         # Crear pedido PROGRAMADO y venta ENTREGADA para comprobar tarjetas móviles + tablas escritorio
@@ -4398,7 +4398,7 @@ def test_v52_fix_pills_movil_y_botones_info_compactos(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.2.0"
+    assert APP_VERSION == "5.3.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4426,6 +4426,165 @@ def test_v52_fix_pills_movil_y_botones_info_compactos(seeded_env):
             r = client.get(ruta)
             assert r.status_code == 200, f"Falló {ruta}"
             assert "erp-info-btn" in r.text, f"Falta botón info en {ruta}"
+
+
+def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
+    """Valida v5.3.0:
+    1. PDFs reales (%PDF-1.4) para Nota de Pedido, Boleta, Factura y documentos comerciales.
+    2. Emisión de Boleta/Factura desde Hielo con solicitud/validación de RUC 11 dígitos,
+       aislada en PREOPERATIVO y vinculada a `ventas` en OPERATIVO.
+    3. Consumo automático de insumos de empaque (bolsas + precintos) solo al ENTREGAR
+       (incluyendo bonificación), reversión al pasar a PROGRAMADO / DEVOLVER_STOCK,
+       conservación en MERMA y total aislamiento de `movimientos_inv`.
+    """
+    from datetime import date
+    import app as erp_app
+    import database
+    import services
+    from models import APP_VERSION
+
+    assert APP_VERSION == "5.3.0"
+    hoy = date.today().isoformat()
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('modo_operacion', 'PREOPERATIVO')")
+            mov_inv_antes = conn.execute("SELECT COUNT(*) FROM movimientos_inv").fetchone()[0]
+            ventas_of_antes = conn.execute("SELECT COUNT(*) FROM ventas").fetchone()[0]
+
+        # 1. Cargar stock inicial de insumos (500 bolsas 1.5 kg + 500 precintos) con gasto automático
+        r_comp = client.post("/hielo/insumos/movimiento", data={
+            "fecha": hoy, "insumo_codigo": "BOLSA_15KG", "tipo": "COMPRA",
+            "cantidad": "500", "costo_total": "90", "registrar_gasto": "1",
+            "proveedor": "Plásticos Norte", "medio_pago": "EFECTIVO",
+        }, follow_redirects=False)
+        assert r_comp.status_code in (302, 303)
+        r_comp2 = client.post("/hielo/insumos/movimiento", data={
+            "fecha": hoy, "insumo_codigo": "PRECINTO_HIELO", "tipo": "COMPRA",
+            "cantidad": "500", "costo_total": "20", "registrar_gasto": "0",
+        }, follow_redirects=False)
+        assert r_comp2.status_code in (302, 303)
+
+        with database.db_session(seeded_env) as conn:
+            g_ins = conn.execute(
+                "SELECT categoria, monto FROM hielo_gastos WHERE descripcion LIKE '%Bolsa Hielo 1.5 kg%'"
+            ).fetchone()
+            assert g_ins and g_ins["categoria"] == "Bolsas y Precintos" and abs(g_ins["monto"] - 90.0) < 0.01
+
+        # 2. Pedido PROGRAMADO NO descuenta insumos hasta entregar
+        r_prog = client.post("/hielo/ventas", data={
+            "fecha": hoy, "producto": "ICE15KG", "cantidad": "20", "precio_unit": "2.50",
+            "bonificacion": "2", "cliente_nombre": "Bodega Sin RUC", "distrito": "Ancón",
+            "medio_pago": "YAPE_PLIN", "pagado": "20", "estado_entrega": "PROGRAMADO",
+            "fecha_entrega_programada": hoy,
+        }, follow_redirects=False)
+        assert r_prog.status_code in (302, 303)
+        assert "last_venta_id=" in r_prog.headers["location"]
+        vid_prog = int(r_prog.headers["location"].split("last_venta_id=")[1].split("&")[0])
+
+        with database.db_session(seeded_env) as conn:
+            b15 = conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='BOLSA_15KG'").fetchone()[0]
+            prec = conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='PRECINTO_HIELO'").fetchone()[0]
+            assert b15 == 500.0 and prec == 500.0, f"PROGRAMADO no debe descontar: b15={b15}, prec={prec}"
+
+        # Banner post-pedido visible
+        html_banner = client.get(f"/hielo?last_venta_id={vid_prog}").text
+        assert "Enviar PDF WA" in html_banner
+        assert f"/hielo/ventas/{vid_prog}/pdf" in html_banner
+        assert "Insumos de Empaque de Hielo" in html_banner
+
+        # 3. Entregar pedido -> descuenta 20 + 2 bono = 22 bolsas y 22 precintos
+        r_ent = client.post(f"/hielo/ventas/{vid_prog}/entregar", data={
+            "fecha_entrega": hoy, "monto_cobrar": "30", "medio_pago": "EFECTIVO",
+        }, follow_redirects=False)
+        assert r_ent.status_code in (302, 303)
+        with database.db_session(seeded_env) as conn:
+            b15 = conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='BOLSA_15KG'").fetchone()[0]
+            prec = conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='PRECINTO_HIELO'").fetchone()[0]
+            assert b15 == 478.0 and prec == 478.0
+
+        # 4. PDF real para NOTA, BOLETA, FACTURA
+        for fmt in ("NOTA", "BOLETA", "FACTURA"):
+            r_pdf = client.get(f"/hielo/ventas/{vid_prog}/pdf?formato={fmt}")
+            assert r_pdf.status_code == 200
+            assert r_pdf.headers["content-type"].startswith("application/pdf")
+            assert r_pdf.headers.get("x-content-type-options") == "nosniff"
+            assert r_pdf.content.startswith(b"%PDF-1.4")
+            assert len(r_pdf.content) > 600
+        r_dl = client.get(f"/hielo/ventas/{vid_prog}/pdf?formato=NOTA&download=1")
+        assert "attachment;" in r_dl.headers.get("content-disposition", "")
+
+        # Vista ticket con compartir PDF por WhatsApp y botón Emitir Boleta/Factura
+        r_tk = client.get(f"/hielo/ventas/{vid_prog}/ticket?formato=FACTURA")
+        assert r_tk.status_code == 200
+        assert "compartirPdfWhatsApp(" in r_tk.text
+        assert "Emitir Boleta / Factura" in r_tk.text
+
+        # 5. Factura SIN RUC debe fallar con error; CON RUC válido guarda en cliente y venta (aislado en PREOP)
+        r_f_bad = client.post(f"/hielo/ventas/{vid_prog}/emitir-comprobante", data={
+            "tipo_doc": "01", "ruc": "123", "razon_social": "Bodega Test SAC",
+        }, follow_redirects=False)
+        assert r_f_bad.status_code in (302, 303)
+        assert "err=" in r_f_bad.headers["location"]
+
+        r_f_ok = client.post(f"/hielo/ventas/{vid_prog}/emitir-comprobante", data={
+            "tipo_doc": "01", "ruc": "20512345678", "razon_social": "Bodega Test SAC",
+            "direccion": "Av. Prueba 123, Ancón",
+        }, follow_redirects=False)
+        assert r_f_ok.status_code in (302, 303)
+        assert "formato=FACTURA" in r_f_ok.headers["location"]
+
+        with database.db_session(seeded_env) as conn:
+            hv = conn.execute("SELECT dni, tipo_comprobante, venta_oficial_id, cliente_id FROM hielo_ventas WHERE id=?", (vid_prog,)).fetchone()
+            assert hv["dni"] == "20512345678"
+            assert hv["tipo_comprobante"] == "FACTURA"
+            assert hv["venta_oficial_id"] is None  # Sigue aislado en PREOPERATIVO
+            cli = conn.execute("SELECT doc_tipo, doc_num, nombre FROM clientes WHERE id=?", (hv["cliente_id"],)).fetchone()
+            assert cli["doc_tipo"] == "6" and cli["doc_num"] == "20512345678" and cli["nombre"] == "Bodega Test SAC"
+            assert conn.execute("SELECT COUNT(*) FROM ventas").fetchone()[0] == ventas_of_antes
+
+        # 6. Revertir a PROGRAMADO restaura insumos; volver a entregar descuenta; anular MERMA mantiene consumidos
+        client.post(f"/hielo/ventas/{vid_prog}/marcar-programado", data={}, follow_redirects=False)
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='BOLSA_15KG'").fetchone()[0] == 500.0
+        client.post(f"/hielo/ventas/{vid_prog}/entregar", data={"fecha_entrega": hoy, "monto_cobrar": "0"}, follow_redirects=False)
+        client.post(f"/hielo/ventas/{vid_prog}/anular", data={"motivo": "Se derritió", "destino_devolucion": "MERMA"}, follow_redirects=False)
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='BOLSA_15KG'").fetchone()[0] == 478.0
+            # Inventario oficial completamente intacto
+            assert conn.execute("SELECT COUNT(*) FROM movimientos_inv").fetchone()[0] == mov_inv_antes
+
+        # 7. En modo OPERATIVO emitir Factura sí crea comprobante oficial vinculado y su PDF comercial
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('modo_operacion', 'OPERATIVO')")
+            vid_op = services.crear_venta_hielo(
+                conn, fecha=hoy, cliente_nombre="Restaurante Marino SAC", telefono="987654321",
+                distrito="Ancón", producto="ICE3KG", cantidad=10, precio_unit=4.0,
+                dni="20601234567", medio_pago="EFECTIVO", pagado=40.0,
+            )
+            res_of = services.emitir_comprobante_desde_hielo(
+                conn, vid_op, "01", ruc="20601234567", razon_social="Restaurante Marino SAC",
+            )
+            assert res_of["es_oficial"] is True
+            assert res_of["venta_oficial_id"] is not None
+            of_id = res_of["venta_oficial_id"]
+            # Verifica consumo ICE3KG: 10 bolsas 3kg + 10 precintos
+            assert conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='BOLSA_3KG'").fetchone()[0] == -10.0
+
+        r_of_pdf = client.get(f"/comprobantes/venta/{of_id}/pdf")
+        assert r_of_pdf.status_code == 200 and r_of_pdf.content.startswith(b"%PDF-1.4")
+        r_of_html = client.get(f"/comprobantes/venta/{of_id}")
+        assert r_of_html.status_code == 200 and "Enviar PDF por WhatsApp" in r_of_html.text
+
+        # PDF de cotización si existe alguna en seed
+        with database.db_session(seeded_env) as conn:
+            q_row = conn.execute("SELECT id FROM cotizaciones LIMIT 1").fetchone()
+            qid = q_row["id"] if q_row else None
+        if qid:
+            r_qpdf = client.get(f"/comprobantes/cotizacion/{qid}/pdf")
+            assert r_qpdf.status_code == 200 and r_qpdf.content.startswith(b"%PDF-1.4")
+
 
 
 

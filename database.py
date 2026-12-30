@@ -581,6 +581,7 @@ CREATE TABLE IF NOT EXISTS hielo_ventas (
     estado_pago TEXT NOT NULL DEFAULT 'PAGADO', -- PAGADO | PARCIAL | PENDIENTE | ANULADA
     periodo_contable TEXT DEFAULT 'PREOPERATIVO',
     venta_oficial_id INTEGER DEFAULT NULL,
+    tipo_comprobante TEXT DEFAULT '',
     anulada INTEGER NOT NULL DEFAULT 0,
     motivo_anulacion TEXT DEFAULT '',
     fecha_anulacion TEXT DEFAULT '',
@@ -654,6 +655,41 @@ CREATE TABLE IF NOT EXISTS hielo_maquinas (
     vida_util_meses INTEGER NOT NULL DEFAULT 60,
     estado TEXT NOT NULL DEFAULT 'OPERATIVA',
     notas TEXT DEFAULT '',
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============ INSUMOS DE EMPAQUE DE HIELO (AISLADOS DE INVENTARIO OFICIAL) ============
+CREATE TABLE IF NOT EXISTS hielo_insumos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT UNIQUE NOT NULL,
+    nombre TEXT NOT NULL,
+    unidad TEXT NOT NULL DEFAULT 'und',
+    stock_actual REAL NOT NULL DEFAULT 0,
+    stock_minimo REAL NOT NULL DEFAULT 0,
+    costo_unit REAL NOT NULL DEFAULT 0,
+    activo INTEGER NOT NULL DEFAULT 1,
+    notas TEXT DEFAULT '',
+    creado TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS hielo_insumos_bom (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    producto_codigo TEXT NOT NULL,
+    insumo_codigo TEXT NOT NULL,
+    cantidad_por_bolsa REAL NOT NULL DEFAULT 1,
+    UNIQUE(producto_codigo, insumo_codigo)
+);
+
+CREATE TABLE IF NOT EXISTS hielo_insumos_mov (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    insumo_codigo TEXT NOT NULL,
+    tipo TEXT NOT NULL,                  -- COMPRA | AJUSTE_ENTRADA | CONSUMO_VENTA | MERMA | AJUSTE_SALIDA
+    cantidad REAL NOT NULL,
+    venta_id INTEGER REFERENCES hielo_ventas(id) ON DELETE CASCADE,
+    costo_total REAL NOT NULL DEFAULT 0,
+    notas TEXT DEFAULT '',
+    creado_por TEXT DEFAULT '',
     creado TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -913,6 +949,7 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("ventas", "sunat_nota_credito", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
     add_col("hielo_ventas", "venta_oficial_id", "INTEGER DEFAULT NULL")
+    add_col("hielo_ventas", "tipo_comprobante", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "anulada", "INTEGER NOT NULL DEFAULT 0")
     add_col("hielo_ventas", "motivo_anulacion", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "fecha_anulacion", "TEXT DEFAULT ''")
@@ -956,6 +993,45 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_hielo_cobros_fecha ON hielo_cobros(fecha)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_hielo_cobros_venta ON hielo_cobros(venta_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_hielo_ventas_entrega ON hielo_ventas(estado_entrega, fecha_entrega_programada)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS hielo_insumos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            codigo TEXT UNIQUE NOT NULL,
+            nombre TEXT NOT NULL,
+            unidad TEXT NOT NULL DEFAULT 'und',
+            stock_actual REAL NOT NULL DEFAULT 0,
+            stock_minimo REAL NOT NULL DEFAULT 0,
+            costo_unit REAL NOT NULL DEFAULT 0,
+            activo INTEGER NOT NULL DEFAULT 1,
+            notas TEXT DEFAULT '',
+            creado TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS hielo_insumos_bom (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            producto_codigo TEXT NOT NULL,
+            insumo_codigo TEXT NOT NULL,
+            cantidad_por_bolsa REAL NOT NULL DEFAULT 1,
+            UNIQUE(producto_codigo, insumo_codigo)
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS hielo_insumos_mov (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fecha TEXT NOT NULL,
+            insumo_codigo TEXT NOT NULL,
+            tipo TEXT NOT NULL,
+            cantidad REAL NOT NULL,
+            venta_id INTEGER REFERENCES hielo_ventas(id) ON DELETE CASCADE,
+            costo_total REAL NOT NULL DEFAULT 0,
+            notas TEXT DEFAULT '',
+            creado_por TEXT DEFAULT '',
+            creado TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_hielo_insumos_mov_ins ON hielo_insumos_mov(insumo_codigo, fecha, id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_hielo_insumos_mov_venta ON hielo_insumos_mov(venta_id)")
     add_col("hielo_gastos", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
     add_col("hielo_gastos", "compra_oficial_id", "INTEGER DEFAULT NULL")
     add_col("hielo_stock_mov", "ubicacion", "TEXT DEFAULT 'CONGELADORA'")
@@ -1063,6 +1139,7 @@ def init_db(db_path: Path | None = None) -> None:
         _asegurar_slugs_web(conn)
         _migrar_v40_fase1(conn)
         _migrar_v48_congeladora_y_sedes(conn)
+        _migrar_v53_insumos_hielo(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1618,6 +1695,33 @@ def _migrar_v48_congeladora_y_sedes(conn: sqlite3.Connection) -> None:
         )
 
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_congeladora_339l_v48', '1')")
+
+
+def _migrar_v53_insumos_hielo(conn: sqlite3.Connection) -> None:
+    """Semilla idempotente de insumos de empaque de hielo y su BOM (v5.3.0)."""
+    default_insumos = [
+        ("BOLSA_15KG", "Bolsa Hielo 1.5 kg", "und", 0.0, 200.0, 0.18, "Bolsa plástica grado alimenticio para hielo 1.5 kg"),
+        ("BOLSA_3KG", "Bolsa Hielo 3 kg", "und", 0.0, 100.0, 0.28, "Bolsa plástica grado alimenticio para hielo 3 kg"),
+        ("PRECINTO_HIELO", "Precinto / Zunchillo de sellado", "und", 0.0, 300.0, 0.04, "Precinto de seguridad para sellado de bolsas"),
+    ]
+    for cod, nom, uni, st, smin, cu, notas in default_insumos:
+        conn.execute(
+            "INSERT OR IGNORE INTO hielo_insumos(codigo, nombre, unidad, stock_actual, stock_minimo, costo_unit, activo, notas) "
+            "VALUES (?,?,?,?,?,?,1,?)",
+            (cod, nom, uni, st, smin, cu, notas),
+        )
+    default_bom = [
+        ("ICE15KG", "BOLSA_15KG", 1.0),
+        ("ICE15KG", "PRECINTO_HIELO", 1.0),
+        ("ICE3KG", "BOLSA_3KG", 1.0),
+        ("ICE3KG", "PRECINTO_HIELO", 1.0),
+    ]
+    for prod_cod, ins_cod, qty in default_bom:
+        conn.execute(
+            "INSERT OR IGNORE INTO hielo_insumos_bom(producto_codigo, insumo_codigo, cantidad_por_bolsa) "
+            "VALUES (?,?,?)",
+            (prod_cod, ins_cod, qty),
+        )
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

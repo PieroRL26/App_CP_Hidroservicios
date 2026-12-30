@@ -79,6 +79,28 @@
   </div>
 </div>
 
+{% if last_venta %}
+<div class="rounded-2xl border border-emerald-300 bg-emerald-50/90 px-4 py-3 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 no-print" id="banner-last-venta-hielo">
+  <div class="text-xs text-emerald-950 min-w-0">
+    <div class="font-bold flex flex-wrap items-center gap-1.5">
+      <span>✅ Pedido #{{ '%05d'|format(last_venta.id) }} listo:</span>
+      <span>{{ last_venta.cliente_nombre }}</span>
+      <span class="pill pill-green py-0">{{ last_venta.cantidad }}x {{ '1.5 kg' if last_venta.producto == 'ICE15KG' else ('3 kg' if last_venta.producto == 'ICE3KG' else last_venta.producto) }}</span>
+      <span class="font-extrabold tabular-nums">S/ {{ '%.2f'|format(last_venta.total) }}</span>
+      {% if last_venta_oficial_cod %}<span class="pill pill-sky py-0">{{ last_venta_oficial_cod }}</span>{% endif %}
+    </div>
+    <div class="text-[11px] text-emerald-800 mt-0.5">Envía la Nota de Pedido en PDF por WhatsApp o emite Boleta / Factura ahora mismo.</div>
+  </div>
+  <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+    <button type="button" onclick="compartirPdfWhatsApp('{{ last_venta_pdf_url }}', '{{ last_venta_pdf_filename }}', '{{ last_venta_wa_url }}', this)" class="btn btn-xs btn-success text-white">📲 Enviar PDF WA</button>
+    <a href="{{ last_venta_pdf_url }}&download=1" class="btn btn-xs btn-outline border-emerald-500 text-emerald-900 bg-white">📄 PDF</a>
+    <a href="/hielo/ventas/{{ last_venta.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-ghost border border-emerald-300 bg-white text-emerald-900">🧾 Ver Nota</a>
+    <button type="button" onclick="abrirModalComprobanteHielo({{ last_venta.id }})" class="btn btn-xs btn-outline border-amber-400 text-amber-900 bg-amber-50">Boleta / Fact.</button>
+    <a href="/hielo?periodo={{ periodo }}&fase={{ fase }}" class="btn btn-xs btn-ghost text-slate-500" title="Ocultar">✕</a>
+  </div>
+</div>
+{% endif %}
+
 <!-- Tira Ejecutiva Compacta: 5 KPIs + Ventas de Hoy (Click para ver detalle) -->
 {% set hk15 = res.hoy_kpi.ICE15KG %}
 {% set hk30 = res.hoy_kpi.ICE3KG %}
@@ -361,6 +383,113 @@
         </tbody>
       </table>
     </div>
+  </div>
+</div>
+
+<!-- Insumos de Empaque de Hielo (Bolsas, Precintos, etc. — 100% aislados de inventario oficial) -->
+{% set ins_data = res.insumos %}
+<div class="card bg-white border border-slate-200 shadow-2xs" id="hielo-insumos-card">
+  <div class="card-body p-4 sm:p-5 space-y-3">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <h3 class="font-bold text-sm text-slate-900">🧴 Insumos de Empaque de Hielo</h3>
+        <button type="button" class="erp-info-btn" aria-label="Cómo funcionan los insumos de hielo" title="Ver detalles" onclick="abrirInfoAyuda('Consumo Automático de Insumos', 'Cada bolsa de hielo ENTREGADA (incluyendo bonificaciones) descuenta automáticamente sus insumos según la receta (BOM), por ejemplo 1 bolsa + 1 precinto. Los pedidos PROGRAMADOS no descuentan hasta presionar ✅ Entregar. Este inventario está totalmente aislado de la contabilidad oficial.')">i</button>
+        {% if ins_data.alertas_bajo_min %}
+        <span class="pill pill-red">{{ ins_data.alertas_bajo_min|length }} bajo mínimo</span>
+        {% endif %}
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 no-print">
+        <button type="button" onclick="abrirMovInsumoHielo()" class="btn btn-xs btn-primary text-white">+ Compra / Mov.</button>
+        <button type="button" onclick="openModal('modal-bom-insumo-hielo')" class="btn btn-xs btn-outline border-slate-300 text-slate-700 bg-white">⚙️ Receta (BOM)</button>
+        <button type="button" onclick="abrirNuevoInsumoHielo()" class="btn btn-xs btn-ghost border border-slate-200 bg-white">+ Insumo</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+      {% for ins in ins_data['items'] %}
+      <div class="rounded-xl border {{ 'border-rose-300 bg-rose-50/60' if ins.bajo_minimo else 'border-slate-200 bg-slate-50/60' }} p-3 flex flex-col justify-between gap-1.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-bold text-xs text-slate-900 truncate">{{ ins.nombre }}</div>
+            <div class="text-[10px] font-mono text-slate-500">{{ ins.codigo }} · S/ {{ '%.2f'|format(ins.costo_unit) }} / {{ ins.unidad }}</div>
+          </div>
+          <button type="button" onclick="abrirEditarInsumoHielo('{{ ins.codigo }}')" class="btn btn-xs btn-ghost text-slate-500 h-6 min-h-0 px-1.5" title="Editar insumo">✏️</button>
+        </div>
+        <div class="flex items-baseline justify-between gap-2">
+          <div class="text-lg font-extrabold tabular-nums {{ 'text-rose-700' if ins.bajo_minimo else 'text-slate-900' }}">
+            {{ '%g'|format(ins.stock_actual) }} <span class="text-[11px] font-semibold text-slate-500">{{ ins.unidad }}</span>
+          </div>
+          <span class="text-[10px] {{ 'text-rose-700 font-bold' if ins.bajo_minimo else 'text-slate-500' }}">
+            Mín: {{ '%g'|format(ins.stock_minimo) }}{% if ins.bajo_minimo %} ⚠️{% endif %}
+          </span>
+        </div>
+      </div>
+      {% else %}
+      <div class="col-span-full text-center text-xs text-slate-400 py-3">Sin insumos configurados.</div>
+      {% endfor %}
+    </div>
+
+    {% if ins_data.bom_por_producto %}
+    <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 pt-1">
+      <span class="font-semibold text-slate-500">Receta por bolsa:</span>
+      {% for pcod, blist in ins_data.bom_por_producto.items() %}
+      <span class="pill pill-slate bg-slate-100 text-slate-700">
+        <strong>{{ '1.5 kg' if pcod == 'ICE15KG' else ('3 kg' if pcod == 'ICE3KG' else pcod) }}:</strong>
+        {% for b in blist %}{{ '%g'|format(b.cantidad_por_bolsa) }}× {{ b.insumo_nombre }}{{ ', ' if not loop.last else '' }}{% endfor %}
+        <span class="text-slate-500">(S/ {{ '%.2f'|format(ins_data.costo_empaque_por_producto.get(pcod, 0)) }})</span>
+      </span>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <details class="rounded-xl border border-slate-200 bg-slate-50/40">
+      <summary class="cursor-pointer select-none px-3 py-2 text-xs font-semibold text-slate-700 flex items-center justify-between">
+        <span>📋 Ver movimientos de insumos ({{ ins_data.movimientos|length }})</span>
+        <span class="text-[10px] text-slate-400">Desplegar</span>
+      </summary>
+      <div class="overflow-x-auto border-t border-slate-200 bg-white rounded-b-xl">
+        <table class="table table-xs w-full">
+          <thead class="bg-slate-50 text-slate-500">
+            <tr>
+              <th>Fecha</th>
+              <th>Insumo</th>
+              <th>Tipo</th>
+              <th class="text-right">Cant.</th>
+              <th class="text-right">Costo</th>
+              <th>Notas</th>
+              <th class="text-right no-print">Acción</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for mv in ins_data.movimientos %}
+            {% set es_ent = mv.tipo in ('COMPRA', 'AJUSTE_ENTRADA') %}
+            <tr>
+              <td class="whitespace-nowrap tabular-nums">{{ mv.fecha }}</td>
+              <td class="font-medium">{{ mv.insumo_nombre }}</td>
+              <td><span class="pill {{ 'pill-green' if es_ent else 'pill-amber' }} py-0">{{ mv.tipo }}</span></td>
+              <td class="text-right font-bold tabular-nums {{ 'text-emerald-700' if es_ent else 'text-rose-700' }}">{{ '+' if es_ent else '-' }}{{ '%g'|format(mv.cantidad) }} {{ mv.unidad }}</td>
+              <td class="text-right tabular-nums text-slate-600">{{ ('S/ %.2f'|format(mv.costo_total)) if mv.costo_total > 0 else '—' }}</td>
+              <td class="text-slate-600 max-w-[220px] truncate">{{ mv.notas or '—' }}</td>
+              <td class="text-right no-print">
+                {% if not mv.venta_id %}
+                <form method="post" action="/hielo/insumos/movimiento/{{ mv.id }}/eliminar" onsubmit="return confirm('¿Eliminar este movimiento de insumo?')">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                  <input type="hidden" name="periodo" value="{{ periodo }}" />
+                  <input type="hidden" name="fase" value="{{ fase }}" />
+                  <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Eliminar">🗑️</button>
+                </form>
+                {% else %}
+                <span class="text-[10px] text-slate-400">Venta #{{ mv.venta_id }}</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="text-center text-slate-400 py-4">Sin movimientos de insumos aún. Registra una compra inicial arriba.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
   </div>
 </div>
 
@@ -673,7 +802,8 @@
             {% if v.maps_link %}
             <a href="{{ v.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700 bg-white">🗺️ Maps</a>
             {% endif %}
-            <a href="/hielo/ventas/{{ v.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost border border-slate-200">🧾</a>
+            <a href="/hielo/ventas/{{ v.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost border border-slate-200" title="Nota de Pedido / PDF">🧾</a>
+            <button type="button" onclick="abrirModalComprobanteHielo({{ v.id }})" class="btn btn-sm btn-outline border-amber-400 text-amber-800 bg-amber-50" title="Emitir Boleta / Factura">B/F</button>
             <button type="button" onclick="abrirEditarVentaHielo({{ v.id }})" class="btn btn-sm btn-ghost border border-slate-200 text-sky-700">✏️</button>
             {% if not es_prog and not v.venta_oficial_id %}
             <form method="post" action="/hielo/ventas/{{ v.id }}/marcar-programado" class="inline" onsubmit="return confirm('¿Marcar como PROGRAMADO y devolver stock?')">
@@ -811,7 +941,8 @@
                   {% if saldo > 0.01 %}
                   <button type="button" onclick="abrirModalCobroHielo({{ v.id }})" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700">Cobrar</button>
                   {% endif %}
-                  <a href="/hielo/ventas/{{ v.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-ghost text-slate-600 hover:bg-slate-100" title="Imprimir Ticket / Nota de Pedido">🧾</a>
+                  <a href="/hielo/ventas/{{ v.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-ghost text-slate-600 hover:bg-slate-100" title="Nota de Pedido / PDF">🧾</a>
+                  <button type="button" onclick="abrirModalComprobanteHielo({{ v.id }})" class="btn btn-xs btn-outline border-amber-400 text-amber-800 bg-amber-50" title="Emitir Boleta o Factura (pide RUC si falta)">B/F</button>
                   <button type="button" onclick="abrirEditarVentaHielo({{ v.id }})" class="btn btn-xs btn-ghost text-sky-700 hover:bg-sky-50" title="Editar venta">✏️</button>
                   <button type="button" onclick="abrirAnularVentaHielo({{ v.id }})" class="btn btn-xs btn-ghost text-amber-700 hover:bg-amber-50" title="Anular / Devolver hielo">🚫</button>
                 {% endif %}
@@ -1784,6 +1915,178 @@
   </div>
 </dialog>
 
+<!-- Modal Emitir Boleta / Factura desde Venta de Hielo (pide RUC si falta) -->
+<dialog id="modal-comprobante-hielo" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h3 class="font-bold text-sm text-slate-900">🧾 Emitir Boleta / Factura</h3>
+      <button type="button" onclick="closeModal('modal-comprobante-hielo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form id="ch-form" method="post" action="/hielo/ventas/0/emitir-comprobante" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <input type="hidden" name="fase" value="{{ fase }}" />
+      <div id="ch-resumen" class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 font-semibold text-slate-800"></div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tipo de comprobante</label>
+        <select name="tipo_doc" id="ch-tipo-doc" class="select select-bordered select-sm w-full bg-white" onchange="toggleCompHieloRuc()">
+          <option value="03">Boleta de Venta (03)</option>
+          <option value="01">Factura (01) — requiere RUC 11 dígitos</option>
+        </select>
+      </div>
+      <div id="ch-ruc-wrap" class="hidden space-y-2 p-3 rounded-xl bg-amber-50 border border-amber-200">
+        <div id="ch-ruc-warn" class="text-[11px] font-bold text-amber-900">⚠️ Este cliente no tiene RUC registrado. Ingrésalo para emitir la Factura y guardarlo en su ficha:</div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-700 mb-0.5">RUC (11 dígitos) *</label>
+          <input type="text" name="ruc" id="ch-ruc" maxlength="11" pattern="[0-9]{11}" placeholder="20xxxxxxxxx" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-700 mb-0.5">Razón Social *</label>
+          <input type="text" name="razon_social" id="ch-razon" placeholder="Empresa o persona natural" class="input input-bordered input-sm w-full bg-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-700 mb-0.5">Dirección fiscal (opcional)</label>
+          <input type="text" name="direccion" id="ch-direccion" placeholder="Av. / Jr. / Mz. Lt." class="input input-bordered input-sm w-full bg-white" />
+        </div>
+      </div>
+      <p class="text-[10.5px] text-slate-500">
+        {% if modo_operacion == 'OPERATIVO' %}
+        🟢 En ventas <strong>OPERATIVAS</strong> se vincula como comprobante oficial en Ventas; en <strong>PREOPERATIVAS</strong> genera PDF referencial aislado.
+        {% else %}
+        🟡 Modo <strong>PREOPERATIVO</strong>: genera PDF referencial (con IGV desglosado) sin afectar la contabilidad oficial ni SUNAT, y guarda el RUC en el cliente.
+        {% endif %}
+      </p>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-comprobante-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Generar Comprobante PDF</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal Compra / Movimiento de Insumos de Hielo -->
+<dialog id="modal-mov-insumo-hielo" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h3 class="font-bold text-sm text-slate-900">🧴 Compra / Movimiento de Insumo</h3>
+      <button type="button" onclick="closeModal('modal-mov-insumo-hielo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/hielo/insumos/movimiento" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <input type="hidden" name="fase" value="{{ fase }}" />
+      <div class="grid grid-cols-2 gap-2.5">
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Fecha</label><input type="date" name="fecha" id="mi-fecha" value="{{ today }}" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Tipo</label>
+          <select name="tipo" id="mi-tipo" class="select select-bordered select-sm w-full bg-white" onchange="toggleGastoInsumoCheck()">
+            <option value="COMPRA">Compra (+)</option>
+            <option value="AJUSTE_ENTRADA">Ajuste entrada (+)</option>
+            <option value="MERMA">Merma / rotura (-)</option>
+            <option value="AJUSTE_SALIDA">Ajuste salida (-)</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Insumo</label>
+        <select name="insumo_codigo" id="mi-codigo" required class="select select-bordered select-sm w-full bg-white">
+          {% for ins in res.insumos['items'] %}
+          <option value="{{ ins.codigo }}">{{ ins.nombre }} ({{ '%g'|format(ins.stock_actual) }} {{ ins.unidad }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Cantidad *</label><input type="number" step="0.01" min="0.01" name="cantidad" required placeholder="Ej. 500" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Costo total (S/)</label><input type="number" step="0.01" min="0" name="costo_total" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+      </div>
+      <div id="mi-gasto-wrap" class="p-2.5 rounded-xl bg-rose-50/60 border border-rose-200 space-y-2">
+        <label class="flex items-center gap-2 cursor-pointer font-semibold text-rose-900">
+          <input type="checkbox" name="registrar_gasto" value="1" checked class="checkbox checkbox-xs checkbox-error" />
+          <span>Registrar también como Gasto de Hielo (“Bolsas y Precintos”)</span>
+        </label>
+        <div class="grid grid-cols-2 gap-2">
+          <input type="text" name="proveedor" placeholder="Proveedor (opcional)" class="input input-bordered input-xs w-full bg-white" />
+          <select name="medio_pago" class="select select-bordered select-xs w-full bg-white">
+            {% for mp in MEDIOS_PAGO_GASTO %}<option value="{{ mp }}">{{ mp }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Notas</label><input type="text" name="notas" placeholder="Ej. Millares de bolsa, factura/nota..." class="input input-bordered input-sm w-full bg-white" /></div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-mov-insumo-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Movimiento</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal Receta de Empaque (BOM) por Bolsa -->
+<dialog id="modal-bom-insumo-hielo" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h3 class="font-bold text-sm text-slate-900">⚙️ Receta de Empaque (por bolsa vendida)</h3>
+      <button type="button" onclick="closeModal('modal-bom-insumo-hielo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/hielo/insumos/bom" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <input type="hidden" name="fase" value="{{ fase }}" />
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Producto</label>
+        <select name="producto_codigo" class="select select-bordered select-sm w-full bg-white">
+          <option value="ICE15KG">Hielo bolsa 1.5 kg (ICE15KG)</option>
+          <option value="ICE3KG">Hielo bolsa 3 kg (ICE3KG)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Insumo consumido</label>
+        <select name="insumo_codigo" class="select select-bordered select-sm w-full bg-white">
+          {% for ins in res.insumos['items'] %}
+          <option value="{{ ins.codigo }}">{{ ins.nombre }} ({{ ins.codigo }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Cantidad por cada bolsa (0 para quitar)</label>
+        <input type="number" step="0.01" min="0" name="cantidad_por_bolsa" value="1" required class="input input-bordered input-sm w-full bg-white tabular-nums" />
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-bom-insumo-hielo')" class="btn btn-ghost btn-sm">Cerrar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Receta</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal Crear / Editar Insumo de Hielo -->
+<dialog id="modal-nuevo-insumo-hielo" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h3 class="font-bold text-sm text-slate-900" id="ni-title">➕ Nuevo Insumo de Hielo</h3>
+      <button type="button" onclick="closeModal('modal-nuevo-insumo-hielo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/hielo/insumos" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="periodo" value="{{ periodo }}" />
+      <input type="hidden" name="fase" value="{{ fase }}" />
+      <div class="grid grid-cols-2 gap-2.5">
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Código *</label><input type="text" name="codigo" id="ni-codigo" required placeholder="EJ. ETIQUETA_HIELO" class="input input-bordered input-sm w-full bg-white uppercase font-mono" /></div>
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Unidad</label><input type="text" name="unidad" id="ni-unidad" value="und" class="input input-bordered input-sm w-full bg-white" /></div>
+      </div>
+      <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Nombre *</label><input type="text" name="nombre" id="ni-nombre" required placeholder="Ej. Etiqueta adhesiva hielo" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Stock mínimo alerta</label><input type="number" step="0.01" min="0" name="stock_minimo" id="ni-min" value="100" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Costo unitario ref. (S/)</label><input type="number" step="0.001" min="0" name="costo_unit" id="ni-costo" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+      </div>
+      <div><label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Notas</label><input type="text" name="notas" id="ni-notas" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-nuevo-insumo-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Insumo</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 {% endblock %}
 
 {% block scripts %}
@@ -1836,6 +2139,79 @@
     });
   }
   const HIELO_VENTAS_MAP = Object.fromEntries(({{ res.ventas | tojson }}).map(x => [x.id, x]));
+  {% if last_venta %}
+  HIELO_VENTAS_MAP[{{ last_venta.id }}] = {{ last_venta | tojson }};
+  {% endif %}
+  const HIELO_INSUMOS_MAP = Object.fromEntries(({{ res.insumos['items'] | tojson }}).map(x => [x.codigo, x]));
+
+  function abrirModalComprobanteHielo(id) {
+    const v = HIELO_VENTAS_MAP[id];
+    if (!v) return;
+    document.getElementById('ch-form').action = '/hielo/ventas/' + encodeURIComponent(String(id)) + '/emitir-comprobante';
+    const prodTxt = v.producto === 'ICE15KG' ? 'Hielo 1.5 kg' : (v.producto === 'ICE3KG' ? 'Hielo 3 kg' : v.producto);
+    document.getElementById('ch-resumen').textContent =
+      `#${String(v.id).padStart(5, '0')} · ${v.cliente_nombre} · ${v.cantidad}x ${prodTxt} · S/ ${Number(v.total || 0).toFixed(2)}`;
+    const sel = document.getElementById('ch-tipo-doc');
+    if (sel) sel.value = (v.tipo_comprobante === 'FACTURA') ? '01' : '03';
+    const dniRaw = String(v.dni || '').replace(/\D/g, '');
+    const hasRuc = dniRaw.length === 11;
+    const rucInp = document.getElementById('ch-ruc');
+    const razInp = document.getElementById('ch-razon');
+    const warn = document.getElementById('ch-ruc-warn');
+    if (rucInp) rucInp.value = hasRuc ? dniRaw : '';
+    if (razInp) razInp.value = (String(v.cliente_nombre || '').toLowerCase() === 'clientes varios') ? '' : (v.cliente_nombre || '');
+    if (warn) warn.classList.toggle('hidden', hasRuc);
+    toggleCompHieloRuc();
+    openModal('modal-comprobante-hielo');
+  }
+
+  function toggleCompHieloRuc() {
+    const sel = document.getElementById('ch-tipo-doc');
+    const wrap = document.getElementById('ch-ruc-wrap');
+    const rucInp = document.getElementById('ch-ruc');
+    const razInp = document.getElementById('ch-razon');
+    const isF = sel && sel.value === '01';
+    if (wrap) wrap.classList.toggle('hidden', !isF);
+    if (rucInp) rucInp.required = isF;
+    if (razInp) razInp.required = isF;
+  }
+
+  function abrirMovInsumoHielo() {
+    toggleGastoInsumoCheck();
+    openModal('modal-mov-insumo-hielo');
+  }
+
+  function toggleGastoInsumoCheck() {
+    const tp = document.getElementById('mi-tipo');
+    const wrap = document.getElementById('mi-gasto-wrap');
+    if (wrap && tp) wrap.classList.toggle('hidden', tp.value !== 'COMPRA');
+  }
+
+  function abrirNuevoInsumoHielo() {
+    document.getElementById('ni-title').textContent = '➕ Nuevo Insumo de Hielo';
+    const c = document.getElementById('ni-codigo');
+    c.value = ''; c.readOnly = false;
+    document.getElementById('ni-nombre').value = '';
+    document.getElementById('ni-unidad').value = 'und';
+    document.getElementById('ni-min').value = '100';
+    document.getElementById('ni-costo').value = '0';
+    document.getElementById('ni-notas').value = '';
+    openModal('modal-nuevo-insumo-hielo');
+  }
+
+  function abrirEditarInsumoHielo(codigo) {
+    const ins = HIELO_INSUMOS_MAP[codigo];
+    if (!ins) return;
+    document.getElementById('ni-title').textContent = '✏️ Editar Insumo ' + ins.codigo;
+    const c = document.getElementById('ni-codigo');
+    c.value = ins.codigo; c.readOnly = true;
+    document.getElementById('ni-nombre').value = ins.nombre || '';
+    document.getElementById('ni-unidad').value = ins.unidad || 'und';
+    document.getElementById('ni-min').value = ins.stock_minimo ?? 0;
+    document.getElementById('ni-costo').value = ins.costo_unit ?? 0;
+    document.getElementById('ni-notas').value = ins.notas || '';
+    openModal('modal-nuevo-insumo-hielo');
+  }
   const HIELO_GASTOS_MAP = Object.fromEntries(({{ res.gastos | tojson }}).map(x => [x.id, x]));
   const HIELO_KARDEX_MAP = Object.fromEntries(({{ res.kardex | tojson }}).map(x => [x.id, x]));
   const HIELO_MAQUINAS_MAP = Object.fromEntries(({{ maquinas | tojson }}).map(x => [x.id, x]));

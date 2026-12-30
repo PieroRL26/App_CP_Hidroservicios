@@ -3,12 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nota de Pedido Hielo #{{ '%05d'|format(v.id) }} · {{ cfg.nombre_comercial }}</title>
+  <meta name="csrf-token" content="{{ csrf_token|default('') }}" />
+  {% set fmt = formato_doc|default('NOTA') %}
+  <title>{{ 'Factura' if fmt == 'FACTURA' else ('Boleta' if fmt == 'BOLETA' else 'Nota de Pedido') }} Hielo #{{ '%05d'|format(v.id) }} · {{ cfg.nombre_comercial }}</title>
   <link rel="stylesheet" href="/static/styles.css?v={{ APP_VERSION }}" />
   <style>
-    body { background: #eef2f7; color: #0f172a; margin: 0; padding: 16px; }
+    body { background: #eef2f7; color: #0f172a; margin: 0; padding: 16px; font-family: system-ui, -apple-system, sans-serif; }
     .ticket {
-      max-width: 420px; margin: 0 auto; background: #fff;
+      max-width: 440px; margin: 0 auto; background: #fff;
       border: 1px solid #cbd5e1; border-radius: 14px; padding: 18px;
       box-shadow: 0 4px 14px rgba(15,23,42,.06); font-size: 12px;
     }
@@ -17,31 +19,63 @@
     .tbl { width: 100%; border-collapse: collapse; margin-top: 6px; }
     .tbl th, .tbl td { padding: 5px 4px; border-bottom: 1px solid #e2e8f0; text-align: left; }
     .tbl th.r, .tbl td.r { text-align: right; font-variant-numeric: tabular-nums; }
-    .actions { max-width: 420px; margin: 12px auto 0; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+    .actions { max-width: 440px; margin: 12px auto 0; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
     .act-btn {
-      padding: 8px 14px; border-radius: 8px; font-weight: 700; font-size: 12px;
+      padding: 8px 12px; border-radius: 8px; font-weight: 700; font-size: 12px;
       border: 1px solid #cbd5e1; background: #fff; color: #0f172a; text-decoration: none; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 4px;
     }
     .act-btn.primary { background: #0284c7; border-color: #0284c7; color: #fff; }
     .act-btn.wa { background: #16a34a; border-color: #16a34a; color: #fff; }
+    .act-btn.amber { background: #d97706; border-color: #d97706; color: #fff; }
+    .tab-bar { max-width: 440px; margin: 0 auto 10px; display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+    .tab-pill { padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; text-decoration: none; border: 1px solid #cbd5e1; background: #fff; color: #334155; }
+    .tab-pill.active { background: #0f2942; border-color: #0f2942; color: #fff; }
+    .preop-note { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; padding: 7px 9px; border-radius: 8px; font-size: 10.5px; margin-top: 8px; }
+    dialog.comp-dlg { border: none; border-radius: 14px; padding: 0; max-width: 400px; width: calc(100% - 24px); box-shadow: 0 20px 50px rgba(15,23,42,.25); }
+    dialog.comp-dlg::backdrop { background: rgba(15,23,42,.5); }
+    .comp-box { padding: 18px; background: #fff; border-radius: 14px; font-size: 12px; }
+    .comp-inp { width: 100%; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12px; box-sizing: border-box; margin-top: 3px; }
     @media print {
       body { background: #fff; padding: 0; }
       .ticket { border: none; box-shadow: none; max-width: 80mm; padding: 6px; }
-      .actions { display: none !important; }
+      .actions, .tab-bar { display: none !important; }
     }
   </style>
 </head>
 <body>
   {% set es_anul = (v.anulada == 1) %}
   {% set es_prog = (not es_anul and (v.estado_entrega or 'ENTREGADO') == 'PROGRAMADO') %}
+  {% set es_preop = ((v.periodo_contable or 'PREOPERATIVO') != 'OPERATIVO') %}
   {% set prod_lbl = 'Hielo bolsa 1.5 kg' if v.producto == 'ICE15KG' else ('Hielo bolsa 3 kg' if v.producto == 'ICE3KG' else v.producto) %}
-  {% set saldo = 0.0 if es_anul else (v.total - v.pagado) %}
+  {% set saldo = 0.0 if es_anul else ([0.0, (v.total - v.pagado)]|max) %}
+  {% set op_grav = (v.total / 1.18)|round(2) %}
+  {% set igv_amt = (v.total - op_grav)|round(2) %}
+  {% set dni_raw = (v.dni or '')|trim %}
+  {% set has_ruc = (dni_raw|length == 11 and dni_raw.isdigit()) %}
+
+  <div class="tab-bar">
+    <a href="/hielo/ventas/{{ v.id }}/ticket?formato=NOTA" class="tab-pill {{ 'active' if fmt == 'NOTA' else '' }}">🧾 Nota de Pedido</a>
+    <a href="/hielo/ventas/{{ v.id }}/ticket?formato=BOLETA" class="tab-pill {{ 'active' if fmt == 'BOLETA' else '' }}">Boleta</a>
+    <a href="/hielo/ventas/{{ v.id }}/ticket?formato=FACTURA" class="tab-pill {{ 'active' if fmt == 'FACTURA' else '' }}">Factura</a>
+  </div>
+
   <div class="ticket">
     <div style="text-align:center;">
       <div style="font-size:16px;font-weight:900;letter-spacing:-.02em;">{{ cfg.nombre_comercial }}</div>
       <div style="font-size:11px;color:#475569;">{{ cfg.razon_social }}</div>
-      <div style="font-size:11px;color:#475569;">RUC: {{ cfg.ruc }} · WhatsApp: {{ cfg.whatsapp_empresa or '981190707' }}</div>
-      <div style="margin-top:8px;font-weight:800;font-size:13px;">NOTA DE PEDIDO HIELO #{{ '%05d'|format(v.id) }}</div>
+      <div style="font-size:11px;color:#475569;">RUC: {{ cfg.ruc }} · WhatsApp: {{ cfg.whatsapp_empresa or cfg.telefono or '981190707' }}</div>
+      <div style="margin-top:8px;font-weight:800;font-size:13px;">
+        {% if fmt == 'FACTURA' %}
+          {{ 'FACTURA ELECTRÓNICA' if oficial_codigo else 'FACTURA (REFERENCIAL)' }}<br/>
+          <span style="font-family:monospace;">{{ oficial_codigo or ('PRE-F-%05d'|format(v.id)) }}</span>
+        {% elif fmt == 'BOLETA' %}
+          {{ 'BOLETA DE VENTA' if oficial_codigo else 'BOLETA (REFERENCIAL)' }}<br/>
+          <span style="font-family:monospace;">{{ oficial_codigo or ('PRE-B-%05d'|format(v.id)) }}</span>
+        {% else %}
+          NOTA DE PEDIDO HIELO #{{ '%05d'|format(v.id) }}
+        {% endif %}
+      </div>
       <div style="margin-top:4px;">
         {% if es_anul %}
         <span class="pill pill-red">🚫 ANULADA</span>
@@ -56,7 +90,10 @@
     <div class="sep"></div>
     <div class="row"><span><strong>Cliente:</strong></span><span>{{ v.cliente_nombre }}</span></div>
     {% if v.sede_nombre %}<div class="row"><span><strong>Sede / Local:</strong></span><span>{{ v.sede_nombre }}</span></div>{% endif %}
-    {% if v.dni %}<div class="row"><span><strong>DNI/RUC:</strong></span><span>{{ v.dni }}</span></div>{% endif %}
+    {% if dni_raw %}<div class="row"><span><strong>{{ 'RUC' if has_ruc else 'DNI/Doc.' }}:</strong></span><span>{{ dni_raw }}</span></div>{% endif %}
+    {% if fmt == 'FACTURA' and not has_ruc %}
+    <div class="preop-note">⚠️ Esta venta aún no tiene RUC de 11 dígitos registrado. Usa <strong>“Emitir Boleta / Factura”</strong> abajo para guardarlo.</div>
+    {% endif %}
     {% if v.telefono %}<div class="row"><span><strong>Teléfono:</strong></span><span>{{ v.telefono }}</span></div>{% endif %}
     <div class="row"><span><strong>Distrito:</strong></span><span>{{ v.distrito }}</span></div>
     <div class="row"><span><strong>Fecha pedido:</strong></span><span>{{ v.fecha }}</span></div>
@@ -91,6 +128,10 @@
     </table>
 
     <div class="sep"></div>
+    {% if fmt in ('BOLETA', 'FACTURA') %}
+    <div class="row"><span>Op. Gravada (Base):</span><span>S/ {{ '%.2f'|format(op_grav) }}</span></div>
+    <div class="row"><span>IGV (18%):</span><span>S/ {{ '%.2f'|format(igv_amt) }}</span></div>
+    {% endif %}
     <div class="row" style="font-size:14px;font-weight:900;"><span>TOTAL:</span><span>S/ {{ '%.2f'|format(v.total) }}</span></div>
     <div class="row"><span>{{ 'Adelanto pagado' if es_prog else 'Pagado' }} ({{ v.medio_pago }}):</span><span>S/ {{ '%.2f'|format(v.pagado) }}</span></div>
     <div class="row" style="font-weight:800;color:{{ '#b91c1c' if saldo > 0.01 else '#047857' }};">
@@ -101,22 +142,90 @@
     <div class="sep"></div>
     <div style="font-size:11px;color:#475569;"><strong>Notas:</strong> {{ v.observaciones }}</div>
     {% endif %}
+    {% if fmt in ('BOLETA', 'FACTURA') and not oficial_codigo and es_preop %}
+    <div class="preop-note">
+      <strong>REFERENCIAL PREOPERATIVO:</strong> Esta venta está aislada de la contabilidad oficial. El comprobante tributario se emite en SUNAT al pasar a modo Operativo.
+    </div>
+    {% endif %}
     <div class="sep"></div>
     <div style="text-align:center;font-size:10px;color:#64748b;">
-      Documento interno de control · {{ cfg.nombre_comercial }}<br/>
-      ¡Gracias por su preferencia!
+      {{ cfg.doc_cuentas_pago or ('Yape / Plin: ' ~ (cfg.whatsapp_empresa or '981 190 707')) }}<br/>
+      {{ cfg.doc_pie_pagina or '¡Gracias por su preferencia!' }}
     </div>
   </div>
 
   <div class="actions">
-    <button type="button" onclick="window.print()" class="act-btn primary">🖨️ Imprimir Ticket / PDF</button>
-    {% if maps_link %}
-    <a href="{{ maps_link }}" target="_blank" rel="noopener noreferrer" class="act-btn">🗺️ Google Maps</a>
+    <button type="button" class="act-btn wa" onclick="compartirPdfWhatsApp('{{ pdf_url }}', '{{ pdf_filename }}', '{{ wa_url }}', this)">📲 Enviar PDF por WhatsApp</button>
+    <a href="{{ pdf_url }}&download=1" class="act-btn primary">📄 Descargar PDF</a>
+    <button type="button" onclick="window.print()" class="act-btn">🖨️ Imprimir</button>
+    {% if not es_anul %}
+    <button type="button" class="act-btn amber" onclick="document.getElementById('dlg-emitir-comp').showModal()">🧾 Emitir Boleta / Factura</button>
     {% endif %}
     {% if wa_url %}
-    <a href="{{ wa_url }}" target="_blank" rel="noopener noreferrer" class="act-btn wa">💬 Enviar por WhatsApp</a>
+    <a href="{{ wa_url }}" target="_blank" rel="noopener noreferrer" class="act-btn">💬 Solo texto WA</a>
+    {% endif %}
+    {% if maps_link %}
+    <a href="{{ maps_link }}" target="_blank" rel="noopener noreferrer" class="act-btn">🗺️ Maps</a>
     {% endif %}
     <a href="/hielo" class="act-btn">← Volver a Hielo</a>
   </div>
+
+  <dialog id="dlg-emitir-comp" class="comp-dlg">
+    <form method="post" action="/hielo/ventas/{{ v.id }}/emitir-comprobante" class="comp-box">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token|default('') }}" />
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong style="font-size:14px;">🧾 Emitir Comprobante #{{ '%05d'|format(v.id) }}</strong>
+        <button type="button" onclick="document.getElementById('dlg-emitir-comp').close()" style="border:none;background:none;font-size:16px;cursor:pointer;">✕</button>
+      </div>
+      <div style="margin-bottom:10px;">
+        <label style="font-weight:700;display:block;">Tipo de comprobante</label>
+        <select name="tipo_doc" id="tk-tipo-doc" class="comp-inp" onchange="toggleTicketRuc()">
+          <option value="03" {{ 'selected' if fmt != 'FACTURA' else '' }}>Boleta de Venta (03)</option>
+          <option value="01" {{ 'selected' if fmt == 'FACTURA' else '' }}>Factura (01) — requiere RUC 11 dígitos</option>
+        </select>
+      </div>
+      <div id="tk-ruc-wrap" style="display:{{ 'block' if fmt == 'FACTURA' else 'none' }};background:#fffbeb;border:1px solid #fcd34d;padding:10px;border-radius:10px;margin-bottom:10px;">
+        {% if not has_ruc %}
+        <div style="font-size:11px;color:#92400e;font-weight:700;margin-bottom:6px;">⚠️ Cliente sin RUC registrado. Ingresa los datos para guardarlos:</div>
+        {% endif %}
+        <div style="margin-bottom:6px;">
+          <label style="font-weight:700;font-size:11px;">RUC (11 dígitos) *</label>
+          <input type="text" name="ruc" id="tk-ruc-inp" maxlength="11" pattern="[0-9]{11}" value="{{ dni_raw if has_ruc else '' }}" placeholder="20xxxxxxxxx" class="comp-inp" />
+        </div>
+        <div style="margin-bottom:6px;">
+          <label style="font-weight:700;font-size:11px;">Razón Social *</label>
+          <input type="text" name="razon_social" id="tk-razon-inp" value="{{ '' if (v.cliente_nombre or '').lower() == 'clientes varios' else v.cliente_nombre }}" placeholder="Nombre de empresa o persona" class="comp-inp" />
+        </div>
+        <div>
+          <label style="font-weight:700;font-size:11px;">Dirección fiscal (opcional)</label>
+          <input type="text" name="direccion" placeholder="Av. / Jr. / Mz. Lt." class="comp-inp" />
+        </div>
+      </div>
+      <div style="font-size:10.5px;color:#64748b;margin-bottom:12px;">
+        {% if es_preop %}
+        🟡 Modo <strong>PREOPERATIVO</strong>: genera PDF referencial aislado de SUNAT y guarda el RUC en la ficha del cliente.
+        {% else %}
+        🟢 Modo <strong>OPERATIVO</strong>: emitirá comprobante oficial vinculado en Ventas.
+        {% endif %}
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="act-btn" onclick="document.getElementById('dlg-emitir-comp').close()">Cancelar</button>
+        <button type="submit" class="act-btn primary">Generar Comprobante</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js?v={{ APP_VERSION }}"></script>
+  <script>
+    function toggleTicketRuc() {
+      const sel = document.getElementById('tk-tipo-doc');
+      const wrap = document.getElementById('tk-ruc-wrap');
+      const ruc = document.getElementById('tk-ruc-inp');
+      const isF = sel && sel.value === '01';
+      if (wrap) wrap.style.display = isF ? 'block' : 'none';
+      if (ruc) ruc.required = isF;
+    }
+    toggleTicketRuc();
+  </script>
 </body>
 </html>

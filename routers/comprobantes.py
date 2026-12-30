@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import APIRouter, Form, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 import prediction_engine
 import security
 from database import db_session
 from models import MEDIOS_PAGO_VENTA, VentaIn
+from pdf_docs import generar_pdf_documento_comercial
 from routers.deps import base_ctx, redir, require_module, templates
 from services import (
     BusinessError,
@@ -70,6 +71,24 @@ def api_crear_cotizacion(request: Request, payload: VentaIn, vigencia_dias: int 
         raise HTTPException(400, str(e))
 
 
+def _build_wa_url_comercial(cfg: dict, det: dict) -> str:
+    import re
+    from urllib.parse import quote
+    doc = det["doc"]
+    tipo = str(det.get("tipo_vista") or "COMPROBANTE").title()
+    msg = (
+        f"Hola {doc.get('cliente') or ''}, te enviamos tu {tipo} {doc.get('codigo') or ''} "
+        f"de {cfg.get('nombre_comercial') or 'ACQUA Nova'} por S/ {float(doc.get('total') or 0):.2f} "
+        f"(fecha {doc.get('fecha') or ''}). ¡Gracias por tu preferencia!"
+    )
+    tel_d = re.sub(r"\D", "", doc.get("telefono") or "")
+    if len(tel_d) == 9:
+        tel_d = "51" + tel_d
+    if tel_d:
+        return f"https://wa.me/{tel_d}?text={quote(msg, safe='')}"
+    return f"https://wa.me/?text={quote(msg, safe='')}"
+
+
 @router.get("/comprobantes/venta/{venta_id}", response_class=HTMLResponse)
 def ver_comprobante_venta(request: Request, venta_id: int):
     with db_session() as conn:
@@ -80,7 +99,34 @@ def ver_comprobante_venta(request: Request, venta_id: int):
             return redir("/comprobantes", err=str(e))
         ctx = base_ctx(request, "comprobantes", f"{det['tipo_vista']} {det['doc']['codigo']}", conn, user)
         ctx.update(det)
+        ctx.update({
+            "pdf_url": f"/comprobantes/venta/{venta_id}/pdf",
+            "pdf_filename": f"{det['tipo_vista']}_{det['doc']['codigo']}.pdf",
+            "wa_url": _build_wa_url_comercial(ctx["cfg"], det),
+        })
         return templates.TemplateResponse(request, "documento_imprimible.html", ctx)
+
+
+@router.get("/comprobantes/venta/{venta_id}/pdf")
+def export_venta_pdf(request: Request, venta_id: int, download: int = Query(0)):
+    with db_session() as conn:
+        user = require_module(request, conn, "comprobantes")
+        try:
+            det = venta_detalle_imprimible(conn, venta_id)
+        except BusinessError as e:
+            raise HTTPException(404, str(e))
+        ctx = base_ctx(request, "comprobantes", det["doc"]["codigo"], conn, user)
+        pdf_bytes = generar_pdf_documento_comercial(ctx["cfg"], det)
+    filename = f"{det['tipo_vista']}_{det['doc']['codigo']}.pdf"
+    disp = "attachment" if download else "inline"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disp}; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/comprobantes/cotizacion/{cot_id}", response_class=HTMLResponse)
@@ -93,7 +139,34 @@ def ver_cotizacion(request: Request, cot_id: int):
             return redir("/comprobantes", err=str(e))
         ctx = base_ctx(request, "comprobantes", f"Cotización {det['doc']['codigo']}", conn, user)
         ctx.update(det)
+        ctx.update({
+            "pdf_url": f"/comprobantes/cotizacion/{cot_id}/pdf",
+            "pdf_filename": f"Cotizacion_{det['doc']['codigo']}.pdf",
+            "wa_url": _build_wa_url_comercial(ctx["cfg"], det),
+        })
         return templates.TemplateResponse(request, "documento_imprimible.html", ctx)
+
+
+@router.get("/comprobantes/cotizacion/{cot_id}/pdf")
+def export_cotizacion_pdf(request: Request, cot_id: int, download: int = Query(0)):
+    with db_session() as conn:
+        user = require_module(request, conn, "comprobantes")
+        try:
+            det = cotizacion_detalle(conn, cot_id)
+        except BusinessError as e:
+            raise HTTPException(404, str(e))
+        ctx = base_ctx(request, "comprobantes", det["doc"]["codigo"], conn, user)
+        pdf_bytes = generar_pdf_documento_comercial(ctx["cfg"], det)
+    filename = f"Cotizacion_{det['doc']['codigo']}.pdf"
+    disp = "attachment" if download else "inline"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disp}; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post("/comprobantes/cotizacion/{cot_id}/eliminar")

@@ -4961,6 +4961,246 @@ def _sync_kardex_venta_hielo(
     )
 
 
+def _recalcular_stock_insumo_hielo(conn, insumo_codigo: str) -> float:
+    """Recalcula el stock físico de un insumo de empaque de hielo a partir de su kardex."""
+    cod = (insumo_codigo or "").strip().upper()
+    if not cod:
+        return 0.0
+    r = conn.execute(
+        "SELECT "
+        "COALESCE(SUM(CASE WHEN tipo IN ('COMPRA','AJUSTE_ENTRADA') THEN cantidad ELSE 0 END), 0) - "
+        "COALESCE(SUM(CASE WHEN tipo IN ('CONSUMO_VENTA','MERMA','AJUSTE_SALIDA') THEN cantidad ELSE 0 END), 0) "
+        "AS saldo FROM hielo_insumos_mov WHERE insumo_codigo=?",
+        (cod,),
+    ).fetchone()
+    saldo = round(float(r["saldo"] or 0.0), 3)
+    conn.execute("UPDATE hielo_insumos SET stock_actual=? WHERE codigo=?", (saldo, cod))
+    return saldo
+
+
+def _sync_insumos_venta_hielo(
+    conn,
+    venta_id: int,
+    fecha: str,
+    producto: str,
+    cantidad: int,
+    bonificacion: int,
+    cliente_nombre: str,
+    creado_por: str = "",
+    estado_entrega: str = "ENTREGADO",
+) -> None:
+    """Descuenta insumos de empaque (bolsa, precinto, etc.) solo cuando el pedido está ENTREGADO."""
+    prev_cods = [
+        r["insumo_codigo"]
+        for r in conn.execute(
+            "SELECT DISTINCT insumo_codigo FROM hielo_insumos_mov WHERE venta_id=?",
+            (int(venta_id),),
+        ).fetchall()
+    ]
+    conn.execute("DELETE FROM hielo_insumos_mov WHERE venta_id=?", (int(venta_id),))
+
+    touched = set(prev_cods)
+    if (estado_entrega or "ENTREGADO").strip().upper() != "PROGRAMADO":
+        prod_cod = (producto or "").strip().upper()
+        total_bolsas = max(0, int(cantidad or 0)) + max(0, int(bonificacion or 0))
+        if total_bolsas > 0:
+            bom_rows = rows(conn.execute(
+                "SELECT b.insumo_codigo, b.cantidad_por_bolsa, COALESCE(i.costo_unit, 0) AS costo_unit "
+                "FROM hielo_insumos_bom b "
+                "LEFT JOIN hielo_insumos i ON i.codigo = b.insumo_codigo "
+                "WHERE b.producto_codigo=? AND COALESCE(i.activo, 1)=1",
+                (prod_cod,),
+            ))
+            nota_bono = f" (+{int(bonificacion)} bono)" if int(bonificacion or 0) > 0 else ""
+            for br in bom_rows:
+                icod = str(br["insumo_codigo"] or "").strip().upper()
+                factor = float(br["cantidad_por_bolsa"] or 0.0)
+                qty_cons = round(total_bolsas * factor, 3)
+                if not icod or qty_cons <= 0:
+                    continue
+                costo_tot = r2(qty_cons * float(br["costo_unit"] or 0.0))
+                conn.execute(
+                    "INSERT INTO hielo_insumos_mov("
+                    "fecha, insumo_codigo, tipo, cantidad, venta_id, costo_total, notas, creado_por"
+                    ") VALUES (?,?,?,?,?,?,?,?)",
+                    (
+                        str(fecha)[:10], icod, "CONSUMO_VENTA", qty_cons, int(venta_id),
+                        costo_tot, f"Venta #{venta_id} — {cliente_nombre[:70]}{nota_bono}", (creado_por or "")[:64],
+                    ),
+                )
+                touched.add(icod)
+
+    for icod in touched:
+        _recalcular_stock_insumo_hielo(conn, icod)
+
+
+def listar_insumos_hielo(conn, limit_movs: int = 80) -> Dict[str, Any]:
+    """Devuelve catálogo de insumos de empaque, alertas bajo mínimo, BOM y últimos movimientos."""
+    insumos = rows(conn.execute(
+        "SELECT * FROM hielo_insumos ORDER BY activo DESC, codigo ASC"
+    ))
+    bom_rows = rows(conn.execute(
+        "SELECT b.*, COALESCE(i.nombre, b.insumo_codigo) AS insumo_nombre, "
+        "COALESCE(i.unidad, 'und') AS unidad, COALESCE(i.costo_unit, 0) AS costo_unit "
+        "FROM hielo_insumos_bom b "
+        "LEFT JOIN hielo_insumos i ON i.codigo = b.insumo_codigo "
+        "ORDER BY b.producto_codigo ASC, b.insumo_codigo ASC"
+    ))
+    bom_por_prod: Dict[str, List[Dict[str, Any]]] = {}
+    costo_empaque_por_prod: Dict[str, float] = {}
+    for br in bom_rows:
+        pc = br["producto_codigo"]
+        bom_por_prod.setdefault(pc, []).append(br)
+        costo_empaque_por_prod[pc] = r2(
+            costo_empaque_por_prod.get(pc, 0.0)
+            + float(br["cantidad_por_bolsa"] or 0.0) * float(br["costo_unit"] or 0.0)
+        )
+    alertas_bajo_min: List[Dict[str, Any]] = []
+    for ins in insumos:
+        st = float(ins.get("stock_actual") or 0.0)
+        smin = float(ins.get("stock_minimo") or 0.0)
+        ins["bajo_minimo"] = bool(int(ins.get("activo") or 0) == 1 and smin > 0 and st <= smin)
+        ins["valor_stock"] = r2(max(0.0, st) * float(ins.get("costo_unit") or 0.0))
+        if ins["bajo_minimo"]:
+            alertas_bajo_min.append(ins)
+
+    movs = rows(conn.execute(
+        "SELECT m.*, COALESCE(i.nombre, m.insumo_codigo) AS insumo_nombre, "
+        "COALESCE(i.unidad, 'und') AS unidad "
+        "FROM hielo_insumos_mov m "
+        "LEFT JOIN hielo_insumos i ON i.codigo = m.insumo_codigo "
+        "ORDER BY m.fecha DESC, m.id DESC LIMIT ?",
+        (int(limit_movs),),
+    ))
+    return {
+        "items": insumos,
+        "bom": bom_rows,
+        "bom_por_producto": bom_por_prod,
+        "costo_empaque_por_producto": costo_empaque_por_prod,
+        "alertas_bajo_min": alertas_bajo_min,
+        "movimientos": movs,
+    }
+
+
+def guardar_insumo_hielo(
+    conn,
+    codigo: str,
+    nombre: str,
+    unidad: str = "und",
+    stock_minimo: float = 0.0,
+    costo_unit: float = 0.0,
+    notas: str = "",
+    activo: int = 1,
+) -> str:
+    cod = "".join(ch for ch in (codigo or "").strip().upper() if ch.isalnum() or ch in ("_", "-"))[:32]
+    if not cod:
+        raise BusinessError("El código del insumo es obligatorio.")
+    nom = (nombre or "").strip()[:100]
+    if not nom:
+        raise BusinessError("El nombre del insumo es obligatorio.")
+    uni = (unidad or "und").strip()[:16] or "und"
+    smin = max(0.0, float(stock_minimo or 0.0))
+    cu = max(0.0, float(costo_unit or 0.0))
+    act = 1 if activo else 0
+    ex = conn.execute("SELECT id FROM hielo_insumos WHERE codigo=?", (cod,)).fetchone()
+    if ex:
+        conn.execute(
+            "UPDATE hielo_insumos SET nombre=?, unidad=?, stock_minimo=?, costo_unit=?, activo=?, notas=? WHERE codigo=?",
+            (nom, uni, smin, cu, act, (notas or "").strip()[:240], cod),
+        )
+    else:
+        conn.execute(
+            "INSERT INTO hielo_insumos(codigo, nombre, unidad, stock_actual, stock_minimo, costo_unit, activo, notas) "
+            "VALUES (?,?,?,0,?,?,?,?)",
+            (cod, nom, uni, smin, cu, act, (notas or "").strip()[:240]),
+        )
+    return cod
+
+
+def guardar_bom_hielo(
+    conn, producto_codigo: str, insumo_codigo: str, cantidad_por_bolsa: float
+) -> None:
+    pcod = (producto_codigo or "").strip().upper()
+    icod = (insumo_codigo or "").strip().upper()
+    if not pcod or not icod:
+        raise BusinessError("Producto e insumo son obligatorios.")
+    if not conn.execute("SELECT 1 FROM hielo_insumos WHERE codigo=?", (icod,)).fetchone():
+        raise BusinessError(f"El insumo '{icod}' no existe.")
+    qty = float(cantidad_por_bolsa or 0.0)
+    if qty <= 0:
+        conn.execute(
+            "DELETE FROM hielo_insumos_bom WHERE producto_codigo=? AND insumo_codigo=?",
+            (pcod, icod),
+        )
+    else:
+        conn.execute(
+            "INSERT INTO hielo_insumos_bom(producto_codigo, insumo_codigo, cantidad_por_bolsa) "
+            "VALUES (?,?,?) ON CONFLICT(producto_codigo, insumo_codigo) DO UPDATE SET cantidad_por_bolsa=excluded.cantidad_por_bolsa",
+            (pcod, icod, round(qty, 4)),
+        )
+
+
+def registrar_mov_insumo_hielo(
+    conn,
+    fecha: str,
+    insumo_codigo: str,
+    tipo: str,
+    cantidad: float,
+    costo_total: float = 0.0,
+    notas: str = "",
+    creado_por: str = "",
+    registrar_gasto: bool = False,
+    medio_pago: str = "EFECTIVO",
+    proveedor: str = "",
+) -> int:
+    parse_date(fecha)
+    icod = (insumo_codigo or "").strip().upper()
+    ins = conn.execute("SELECT * FROM hielo_insumos WHERE codigo=?", (icod,)).fetchone()
+    if not ins:
+        raise BusinessError(f"Insumo '{icod}' no encontrado.")
+    tp = (tipo or "COMPRA").strip().upper()
+    if tp not in ("COMPRA", "AJUSTE_ENTRADA", "MERMA", "AJUSTE_SALIDA"):
+        raise BusinessError("Tipo de movimiento de insumo inválido.")
+    qty = round(float(cantidad or 0.0), 3)
+    if qty <= 0:
+        raise BusinessError("La cantidad debe ser mayor a 0.")
+    ctot = r2(max(0.0, float(costo_total or 0.0)))
+    if tp == "COMPRA" and ctot > 0:
+        nuevo_cu = round(ctot / qty, 4)
+        conn.execute("UPDATE hielo_insumos SET costo_unit=? WHERE codigo=?", (nuevo_cu, icod))
+    mid = int(conn.execute(
+        "INSERT INTO hielo_insumos_mov("
+        "fecha, insumo_codigo, tipo, cantidad, venta_id, costo_total, notas, creado_por"
+        ") VALUES (?,?,?,?,NULL,?,?,?)",
+        (fecha[:10], icod, tp, qty, ctot, (notas or "").strip()[:240], (creado_por or "")[:64]),
+    ).lastrowid)
+    _recalcular_stock_insumo_hielo(conn, icod)
+    if registrar_gasto and tp == "COMPRA" and ctot > 0:
+        desc = f"Compra {qty:g} {ins['unidad']} {ins['nombre']}"
+        crear_gasto_hielo(
+            conn,
+            fecha=fecha[:10],
+            categoria="Bolsas y Precintos",
+            descripcion=desc[:160],
+            monto=ctot,
+            proveedor=(proveedor or "").strip()[:120],
+            medio_pago=medio_pago or "EFECTIVO",
+            observaciones=(notas or f"Desde movimiento insumo #{mid}")[:240],
+            creado_por=creado_por,
+        )
+    return mid
+
+
+def eliminar_mov_insumo_hielo(conn, mov_id: int) -> None:
+    row = conn.execute("SELECT insumo_codigo, venta_id FROM hielo_insumos_mov WHERE id=?", (int(mov_id),)).fetchone()
+    if not row:
+        raise BusinessError("Movimiento de insumo no encontrado.")
+    if row["venta_id"] is not None:
+        raise BusinessError("Este consumo proviene de una venta entregada; edita o anula la venta para ajustarlo.")
+    conn.execute("DELETE FROM hielo_insumos_mov WHERE id=?", (int(mov_id),))
+    _recalcular_stock_insumo_hielo(conn, row["insumo_codigo"])
+
+
 def _sync_disponible_web_paralelo(conn, prod_cod: str) -> None:
     row = conn.execute(
         "SELECT publicar_web, control_stock_web, disponible_web FROM productos WHERE codigo=?",
@@ -5175,6 +5415,9 @@ def crear_venta_hielo(
     _sync_kardex_venta_hielo(
         conn, vid, f_ent_real or fecha, prod, qty, bono_val, cli, creado_por, estado_entrega=est_ent
     )
+    _sync_insumos_venta_hielo(
+        conn, vid, f_ent_real or fecha, prod, qty, bono_val, cli, creado_por, estado_entrega=est_ent
+    )
     _sync_disponible_web_paralelo(conn, prod)
     return vid
 
@@ -5363,6 +5606,10 @@ def actualizar_venta_hielo(
         conn, venta_id, f_ent_real or fecha, prod, qty, bono_val, cli,
         creado_por or prev["creado_por"], estado_entrega=est_ent,
     )
+    _sync_insumos_venta_hielo(
+        conn, venta_id, f_ent_real or fecha, prod, qty, bono_val, cli,
+        creado_por or prev["creado_por"], estado_entrega=est_ent,
+    )
     _sync_disponible_web_paralelo(conn, prev["producto"])
     if prod != prev["producto"]:
         _sync_disponible_web_paralelo(conn, prod)
@@ -5424,6 +5671,11 @@ def entregar_venta_hielo(
     qty = int(hv["cantidad"] or 0)
     bono = max(0, int(hv["bonificacion"] or 0))
     _sync_kardex_venta_hielo(
+        conn, int(venta_id), f_ent, hv["producto"], qty, bono,
+        hv["cliente_nombre"] or "Clientes varios", creado_por or (hv["creado_por"] or ""),
+        estado_entrega="ENTREGADO",
+    )
+    _sync_insumos_venta_hielo(
         conn, int(venta_id), f_ent, hv["producto"], qty, bono,
         hv["cliente_nombre"] or "Clientes varios", creado_por or (hv["creado_por"] or ""),
         estado_entrega="ENTREGADO",
@@ -5521,6 +5773,12 @@ def marcar_venta_hielo_programada(
         hv["cliente_nombre"] or "Clientes varios", creado_por or (hv["creado_por"] or ""),
         estado_entrega="PROGRAMADO",
     )
+    _sync_insumos_venta_hielo(
+        conn, int(venta_id), f_prog, hv["producto"],
+        int(hv["cantidad"] or 0), int(hv["bonificacion"] or 0),
+        hv["cliente_nombre"] or "Clientes varios", creado_por or (hv["creado_por"] or ""),
+        estado_entrega="PROGRAMADO",
+    )
     _sync_disponible_web_paralelo(conn, hv["producto"])
     return {
         "venta_id": int(venta_id),
@@ -5532,11 +5790,18 @@ def marcar_venta_hielo_programada(
 
 def eliminar_venta_hielo(conn, venta_id: int) -> None:
     prev = conn.execute("SELECT producto FROM hielo_ventas WHERE id=?", (venta_id,)).fetchone()
+    ins_cods = [
+        r["insumo_codigo"]
+        for r in conn.execute("SELECT DISTINCT insumo_codigo FROM hielo_insumos_mov WHERE venta_id=?", (venta_id,)).fetchall()
+    ]
+    conn.execute("DELETE FROM hielo_insumos_mov WHERE venta_id=?", (venta_id,))
     conn.execute("DELETE FROM hielo_stock_mov WHERE venta_id=?", (venta_id,))
     conn.execute("DELETE FROM hielo_cobros WHERE venta_id=?", (venta_id,))
     cur = conn.execute("DELETE FROM hielo_ventas WHERE id=?", (venta_id,))
     if cur.rowcount == 0:
         raise BusinessError("Venta no encontrada.")
+    for icod in ins_cods:
+        _recalcular_stock_insumo_hielo(conn, icod)
     if prev:
         _sync_disponible_web_paralelo(conn, prev["producto"])
 
@@ -5570,6 +5835,13 @@ def anular_venta_hielo(
     if est_ent_hv == "PROGRAMADO":
         # El hielo nunca salió de cámara: no crear devolución ni merma en Kardex
         destino = "NO_ENTREGADO"
+        ins_cods = [
+            r["insumo_codigo"]
+            for r in conn.execute("SELECT DISTINCT insumo_codigo FROM hielo_insumos_mov WHERE venta_id=?", (int(venta_id),)).fetchall()
+        ]
+        conn.execute("DELETE FROM hielo_insumos_mov WHERE venta_id=?", (int(venta_id),))
+        for icod in ins_cods:
+            _recalcular_stock_insumo_hielo(conn, icod)
         conn.execute("DELETE FROM hielo_stock_mov WHERE venta_id=?", (int(venta_id),))
         conn.execute(
             "UPDATE hielo_ventas SET anulada=1, estado_pago='ANULADA', motivo_anulacion=?, fecha_anulacion=?, "
@@ -5583,6 +5855,13 @@ def anular_venta_hielo(
             (motivo_clean, hoy_iso, destino, reemb, int(venta_id)),
         )
         if destino == "DEVOLVER_STOCK":
+            ins_cods = [
+                r["insumo_codigo"]
+                for r in conn.execute("SELECT DISTINCT insumo_codigo FROM hielo_insumos_mov WHERE venta_id=?", (int(venta_id),)).fetchall()
+            ]
+            conn.execute("DELETE FROM hielo_insumos_mov WHERE venta_id=?", (int(venta_id),))
+            for icod in ins_cods:
+                _recalcular_stock_insumo_hielo(conn, icod)
             nota = f"Devolución venta #{venta_id} — {(hv['cliente_nombre'] or '')[:60]}"
             if motivo_clean:
                 nota += f" ({motivo_clean[:100]})"
@@ -5641,6 +5920,12 @@ def reactivar_venta_hielo(conn, venta_id: int, creado_por: str = "") -> None:
     est_ent_hv = (hv["estado_entrega"] if "estado_entrega" in hv.keys() and hv["estado_entrega"] else "ENTREGADO")
     f_ref_hv = (hv["fecha_entrega_real"] if "fecha_entrega_real" in hv.keys() and hv["fecha_entrega_real"] else hv["fecha"])
     _sync_kardex_venta_hielo(
+        conn, int(venta_id), str(f_ref_hv)[:10], hv["producto"],
+        int(hv["cantidad"] or 0), int(hv["bonificacion"] or 0),
+        hv["cliente_nombre"] or "Clientes varios", creado_por or (hv["creado_por"] or ""),
+        estado_entrega=est_ent_hv,
+    )
+    _sync_insumos_venta_hielo(
         conn, int(venta_id), str(f_ref_hv)[:10], hv["producto"],
         int(hv["cantidad"] or 0), int(hv["bonificacion"] or 0),
         hv["cliente_nombre"] or "Clientes varios", creado_por or (hv["creado_por"] or ""),
@@ -5949,6 +6234,141 @@ def pasar_venta_hielo_a_oficial(conn, venta_id: int, tipo_doc: str = "03") -> in
     )
     conn.execute("UPDATE hielo_ventas SET venta_oficial_id=? WHERE id=?", (vid_of, int(venta_id)))
     return vid_of
+
+
+def emitir_comprobante_desde_hielo(
+    conn,
+    venta_id: int,
+    tipo_doc: str,
+    ruc: str = "",
+    razon_social: str = "",
+    direccion: str = "",
+    creado_por: str = "",
+) -> Dict[str, Any]:
+    """Emite Boleta (03) o Factura (01) desde una venta de hielo.
+
+    * Si es Factura (01) y el cliente/venta no tiene RUC válido de 11 dígitos, exige y guarda RUC + Razón Social.
+    * En modo OPERATIVO (y venta OPERATIVA) genera/reutiliza el comprobante oficial en tabla `ventas`.
+    * En modo PREOPERATIVO mantiene aislamiento total: guarda `tipo_comprobante` + RUC y devuelve PDF/ticket referencial.
+    """
+    hv = conn.execute("SELECT * FROM hielo_ventas WHERE id=?", (int(venta_id),)).fetchone()
+    if not hv:
+        raise BusinessError("Venta de hielo no encontrada.")
+    if "anulada" in hv.keys() and int(hv["anulada"] or 0) == 1:
+        raise BusinessError("No puedes emitir comprobante de una venta anulada.")
+
+    td = "01" if str(tipo_doc or "").strip().upper() in ("01", "FACTURA") else "03"
+    fmt = "FACTURA" if td == "01" else "BOLETA"
+
+    ruc_in = "".join(ch for ch in (ruc or "").strip() if ch.isdigit())
+    razon_in = (razon_social or "").strip()[:140]
+    dir_in = (direccion or "").strip()[:200]
+
+    cli_id = int(hv["cliente_id"]) if hv["cliente_id"] else None
+    cli = conn.execute("SELECT * FROM clientes WHERE id=?", (cli_id,)).fetchone() if cli_id else None
+
+    existing_ruc = ""
+    if cli and (cli["doc_tipo"] == "6" or len((cli["doc_num"] or "").strip()) == 11):
+        cand = "".join(ch for ch in (cli["doc_num"] or "") if ch.isdigit())
+        if len(cand) == 11:
+            existing_ruc = cand
+    if not existing_ruc:
+        cand2 = "".join(ch for ch in (hv["dni"] or "") if ch.isdigit())
+        if len(cand2) == 11:
+            existing_ruc = cand2
+
+    ruc_final = ruc_in or existing_ruc
+    if td == "01":
+        if len(ruc_final) != 11 or not ruc_final.isdigit():
+            raise BusinessError("Para emitir Factura (01) debes ingresar un RUC válido de 11 dígitos.")
+        razon_final = razon_in or (cli["nombre"] if cli and (cli["nombre"] or "").lower() not in NOMBRES_CLIENTES_VARIOS else "") or (
+            hv["cliente_nombre"] if (hv["cliente_nombre"] or "").lower() not in NOMBRES_CLIENTES_VARIOS else ""
+        )
+        if not razon_final:
+            raise BusinessError("Para emitir Factura (01) debes indicar la Razón Social del cliente.")
+
+        # Actualizar o crear ficha de cliente con RUC y Razón Social
+        if cli and (cli["nombre"] or "").lower() not in NOMBRES_CLIENTES_VARIOS:
+            conn.execute(
+                "UPDATE clientes SET doc_tipo='6', doc_num=?, nombre=?, direccion=COALESCE(NULLIF(?,''), direccion) WHERE id=?",
+                (ruc_final, razon_final, dir_in, int(cli["id"])),
+            )
+            cli_id = int(cli["id"])
+        else:
+            ex_by_ruc = conn.execute("SELECT id FROM clientes WHERE doc_num=? LIMIT 1", (ruc_final,)).fetchone()
+            if ex_by_ruc:
+                cli_id = int(ex_by_ruc["id"])
+                conn.execute(
+                    "UPDATE clientes SET doc_tipo='6', nombre=?, direccion=COALESCE(NULLIF(?,''), direccion) WHERE id=?",
+                    (razon_final, dir_in, cli_id),
+                )
+            else:
+                cli_id = int(conn.execute(
+                    "INSERT INTO clientes(nombre, doc_tipo, doc_num, telefono, direccion, zona, comentario) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (
+                        razon_final, "6", ruc_final, (hv["telefono"] or "").strip()[:40],
+                        dir_in, (hv["distrito"] or "Ancón").strip()[:80],
+                        "Auto-registrado al emitir Factura desde Hielo",
+                    ),
+                ).lastrowid)
+        conn.execute(
+            "UPDATE hielo_ventas SET cliente_id=?, cliente_nombre=?, dni=?, tipo_comprobante=? WHERE id=?",
+            (cli_id, razon_final[:120], ruc_final, fmt, int(venta_id)),
+        )
+    else:
+        conn.execute(
+            "UPDATE hielo_ventas SET tipo_comprobante=? WHERE id=?",
+            (fmt, int(venta_id)),
+        )
+
+    cfg = get_config(conn)
+    modo_op = (cfg.get("modo_operacion") or "PREOPERATIVO").strip().upper()
+    fase_v = (hv["periodo_contable"] or "PREOPERATIVO").strip().upper()
+
+    # Si ya está vinculada a un comprobante oficial
+    if hv["venta_oficial_id"] is not None:
+        vid_of = int(hv["venta_oficial_id"])
+        vof = conn.execute("SELECT serie, numero FROM ventas WHERE id=?", (vid_of,)).fetchone()
+        cod_of = f"{vof['serie']}-{int(vof['numero']):08d}" if vof else f"#{vid_of}"
+        return {
+            "es_oficial": True,
+            "formato": fmt,
+            "tipo_doc": td,
+            "venta_oficial_id": vid_of,
+            "codigo": cod_of,
+            "ticket_url": f"/comprobantes/venta/{vid_of}",
+            "pdf_url": f"/comprobantes/venta/{vid_of}/pdf",
+            "ruc_guardado": ruc_final if td == "01" else "",
+        }
+
+    # Si ambos están en OPERATIVO -> convertir a comprobante oficial real en `ventas`
+    if modo_op == "OPERATIVO" and fase_v == "OPERATIVO":
+        vid_of = pasar_venta_hielo_a_oficial(conn, int(venta_id), tipo_doc=td)
+        vof = conn.execute("SELECT serie, numero FROM ventas WHERE id=?", (vid_of,)).fetchone()
+        cod_of = f"{vof['serie']}-{int(vof['numero']):08d}" if vof else f"#{vid_of}"
+        return {
+            "es_oficial": True,
+            "formato": fmt,
+            "tipo_doc": td,
+            "venta_oficial_id": vid_of,
+            "codigo": cod_of,
+            "ticket_url": f"/comprobantes/venta/{vid_of}",
+            "pdf_url": f"/comprobantes/venta/{vid_of}/pdf",
+            "ruc_guardado": ruc_final if td == "01" else "",
+        }
+
+    # Modo PREOPERATIVO: aislamiento total, comprobante referencial descargable/enviable en PDF
+    return {
+        "es_oficial": False,
+        "formato": fmt,
+        "tipo_doc": td,
+        "venta_oficial_id": None,
+        "codigo": f"PRE-{'F' if td == '01' else 'B'}-{int(venta_id):05d}",
+        "ticket_url": f"/hielo/ventas/{int(venta_id)}/ticket?formato={fmt}",
+        "pdf_url": f"/hielo/ventas/{int(venta_id)}/pdf?formato={fmt}",
+        "ruc_guardado": ruc_final if td == "01" else "",
+    }
 
 
 def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
@@ -6356,6 +6776,7 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
         "productos_paralelos": list(prods_par.values()),
         "productos_habilitables": prods_habilitables,
         "stock": stock_actual,
+        "insumos": listar_insumos_hielo(conn),
         "alertas_stock_programado": alertas_stock_programado,
         "tiene_deficit_stock": tiene_deficit_stock,
         "kardex": kardex_desc,

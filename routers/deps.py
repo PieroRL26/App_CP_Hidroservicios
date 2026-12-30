@@ -102,8 +102,14 @@ def redir(path: str, msg: str = "", err: str = "") -> RedirectResponse:
         params.append(f"msg={quote_plus(msg)}")
     if err:
         params.append(f"err={quote_plus(err)}")
-    qs = ("?" + "&".join(params)) if params else ""
-    return RedirectResponse(url=f"{path}{qs}", status_code=303)
+    if not params:
+        return RedirectResponse(url=path, status_code=303)
+    base, frag = (path.split("#", 1) + [""])[:2]
+    sep = "&" if "?" in base else "?"
+    url = f"{base}{sep}{'&'.join(params)}"
+    if frag:
+        url = f"{url}#{frag}"
+    return RedirectResponse(url=url, status_code=303)
 
 
 def safe_next_url(next_url: str, fallback: str = "/clientes") -> str:
