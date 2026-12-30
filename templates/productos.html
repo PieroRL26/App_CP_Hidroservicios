@@ -1,6 +1,15 @@
 {% extends "base.html" %}
 {% block content %}
 
+<nav aria-label="Hub Clientes y Reparto" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 👥 Clientes</a>{% endif %}
+    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar</a>{% endif %}
+    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Rutas</a>{% endif %}
+    <a href="/productos" class="btn btn-xs btn-primary text-white">4. 🏷️ Catálogo y Web</a>
+  </div>
+</nav>
+
 <!-- CENTRO DE SINCRONIZACIÓN ERP ↔ WEB (Compacto con detalles desplegables) -->
 <section id="sync-web" class="bg-gradient-to-r from-slate-900 via-[#0F2942] to-sky-900 text-white rounded-2xl p-4 shadow-md space-y-2.5">
   <div class="flex flex-wrap items-center justify-between gap-3">

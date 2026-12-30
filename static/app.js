@@ -962,3 +962,103 @@ async function compartirImagenWhatsApp(docDataUrl, filename, waUrl, btnEl) {
     }
   }
 }
+
+// ===== Modal Universal de Detalle al Clic (v6.2.0 — 100% XSS-safe) =====
+function shouldIgnoreRowClick(ev) {
+  if (!ev || !ev.target || typeof ev.target.closest !== 'function') return false;
+  return Boolean(ev.target.closest('a, button, input, select, textarea, form, label, summary, [data-no-row-click]'));
+}
+
+function _isSafeHref(u) {
+  const s = String(u || '').trim();
+  if (!s) return false;
+  if (s.startsWith('/') && !s.startsWith('//')) return true;
+  return /^https?:\/\//i.test(s);
+}
+
+function abrirDetalleRegistro(cfg) {
+  if (!cfg || typeof cfg !== 'object') return;
+  const titleEl = document.getElementById('det-reg-title');
+  const subEl = document.getElementById('det-reg-subtitle');
+  const badgesEl = document.getElementById('det-reg-badges');
+  const rowsEl = document.getElementById('det-reg-rows');
+  const actsEl = document.getElementById('det-reg-actions');
+  if (!titleEl || !rowsEl || !actsEl) return;
+
+  titleEl.textContent = String(cfg.title || 'Detalle');
+
+  if (subEl) {
+    const subTxt = String(cfg.subtitle || '').trim();
+    subEl.textContent = subTxt;
+    subEl.classList.toggle('hidden', !subTxt);
+  }
+
+  if (badgesEl) {
+    badgesEl.textContent = '';
+    const badges = Array.isArray(cfg.badges) ? cfg.badges : [];
+    const validBadges = badges.filter((b) => b && b.text);
+    validBadges.forEach((b) => {
+      const sp = document.createElement('span');
+      sp.className = 'pill ' + String(b.cls || 'pill-slate');
+      sp.textContent = String(b.text);
+      badgesEl.appendChild(sp);
+    });
+    badgesEl.classList.toggle('hidden', validBadges.length === 0);
+  }
+
+  rowsEl.textContent = '';
+  const rows = Array.isArray(cfg.rows) ? cfg.rows : [];
+  rows.forEach((pair) => {
+    if (!Array.isArray(pair) || pair.length < 2) return;
+    const [lbl, val] = pair;
+    if (val === null || val === undefined || String(val).trim() === '') return;
+    const row = document.createElement('div');
+    row.className = 'flex items-start justify-between gap-3 py-1.5';
+    const k = document.createElement('span');
+    k.className = 'text-slate-500 shrink-0';
+    k.textContent = String(lbl || '');
+    const v = document.createElement('strong');
+    v.className = 'text-slate-900 text-right tabular-nums break-words min-w-0';
+    v.textContent = String(val);
+    row.appendChild(k);
+    row.appendChild(v);
+    rowsEl.appendChild(row);
+  });
+
+  actsEl.textContent = '';
+  const actions = Array.isArray(cfg.actions) ? cfg.actions : [];
+  actions.forEach((act) => {
+    if (!act || !act.label) return;
+    const cls = 'btn btn-xs ' + String(act.cls || 'btn-outline border-slate-300 bg-white');
+    if (act.href) {
+      if (!_isSafeHref(act.href)) return;
+      const a = document.createElement('a');
+      a.href = String(act.href).trim();
+      a.className = cls;
+      a.textContent = String(act.label);
+      if (act.target === '_blank' || /^https?:\/\//i.test(a.href)) {
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+      }
+      actsEl.appendChild(a);
+    } else if (typeof act.onclick === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = cls;
+      btn.textContent = String(act.label);
+      btn.addEventListener('click', () => {
+        if (!act.keepOpen) closeModal('modal-detalle-registro');
+        act.onclick(btn);
+      });
+      actsEl.appendChild(btn);
+    }
+  });
+  const btnClose = document.createElement('button');
+  btnClose.type = 'button';
+  btnClose.className = 'btn btn-ghost btn-xs border border-slate-200';
+  btnClose.textContent = 'Cerrar';
+  btnClose.addEventListener('click', () => closeModal('modal-detalle-registro'));
+  actsEl.appendChild(btnClose);
+
+  openModal('modal-detalle-registro');
+}

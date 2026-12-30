@@ -1,33 +1,34 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Hub Clientes y Reparto" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5">
-    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 👥 Clientes CRM</a>{% endif %}
-    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-primary text-white">2. 📡 Radar Multi-Producto</a>{% endif %}
-    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Hojas de Ruta</a>{% endif %}
+<nav aria-label="Hub Clientes y Reparto" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 👥 Clientes</a>{% endif %}
+    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-primary text-white">2. 📡 Radar</a>{% endif %}
+    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Rutas</a>{% endif %}
+    {% if can('productos') %}<a href="/productos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🏷️ Catálogo y Web</a>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-1.5 no-print">
+  <div class="flex items-center gap-1.5 shrink-0">
     <button type="button" onclick="abrirModalPlantillas()" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 hover:bg-emerald-50">
-      💬 Plantillas WhatsApp ({{ plantillas|length }})
+      💬 Plantillas ({{ plantillas|length }})
     </button>
-    <a href="/hielo" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🧊 Ir a Hielo</a>
+    <a href="/pedidos" class="hidden sm:inline-flex btn btn-xs btn-ghost border border-slate-200 bg-white">📦 Pedidos</a>
   </div>
 </nav>
 
 <!-- KPIs Superiores Radar Multi-Producto -->
-<div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-  <div class="bg-red-50 border border-red-200 rounded-2xl p-3.5 shadow-2xs">
-    <div class="text-[11px] text-red-700 font-semibold">🔴 Urgentes (Rojo)</div>
-    <div class="text-2xl font-black text-red-600 tabular-nums mt-0.5">{{ radar.kpis.clientes_rojo }}</div>
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+  <div class="bg-red-50 border border-red-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="text-[10px] text-red-700 font-bold uppercase tracking-wide">🔴 Urgentes (Rojo)</div>
+    <div class="text-xl font-black text-red-600 tabular-nums mt-0.5">{{ radar.kpis.clientes_rojo }}</div>
     <div class="text-[10px] text-slate-500">Días restantes &le; 1</div>
   </div>
-  <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 shadow-2xs">
-    <div class="text-[11px] text-amber-800 font-semibold">🟡 Próximos (Ámbar)</div>
-    <div class="text-2xl font-black text-amber-600 tabular-nums mt-0.5">{{ radar.kpis.clientes_ambar }}</div>
+  <div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="text-[10px] text-amber-800 font-bold uppercase tracking-wide">🟡 Próximos (Ámbar)</div>
+    <div class="text-xl font-black text-amber-600 tabular-nums mt-0.5">{{ radar.kpis.clientes_ambar }}</div>
     <div class="text-[10px] text-slate-500">Entre 2 y 3 días restantes</div>
   </div>
-  <div class="bg-cyan-50 border border-cyan-200 rounded-2xl p-3.5 shadow-2xs">
+  <div class="bg-cyan-50 border border-cyan-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
     <div class="text-[11px] text-cyan-800 font-semibold">🧊 Hielo Proyectado (7d)</div>
     <div class="text-2xl font-black text-cyan-700 tabular-nums mt-0.5">{{ radar.kpis.hielo_bolsas_proyectadas_semana }} <span class="text-xs font-bold">bol.</span></div>
     <div class="text-[10px] text-slate-500">{{ radar.kpis.hielo_urgentes }} urgente(s) · {{ radar.kpis.hielo_clientes_activos }} recurrente(s)</div>

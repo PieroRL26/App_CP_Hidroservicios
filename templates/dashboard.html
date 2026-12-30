@@ -50,26 +50,26 @@
     </div>
   </div>
   <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-    <div class="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
-      <div class="text-[10px] font-bold uppercase text-slate-500">Ventas Totales</div>
+    <button type="button" onclick="abrirDetalleResumenDash('ventas')" class="kpi-card-clickable rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+      <div class="flex items-center justify-between w-full"><span class="text-[10px] font-bold uppercase text-slate-500">Ventas Totales</span><span class="kpi-hint text-[10px] text-sky-600 font-bold">↗</span></div>
       <div class="text-base font-extrabold text-slate-900 tabular-nums">S/ {{ '{:,.2f}'.format(cp.ventas) }}</div>
       <div class="text-[10px] text-slate-400">{{ cp.pedidos }} op. entregadas</div>
-    </div>
-    <div class="rounded-xl bg-sky-50/70 border border-sky-200 px-3 py-2">
-      <div class="text-[10px] font-bold uppercase text-sky-700">Cobrado Real</div>
+    </button>
+    <button type="button" onclick="abrirDetalleResumenDash('cobrado')" class="kpi-card-clickable rounded-xl bg-sky-50/70 border border-sky-200 px-3 py-2">
+      <div class="flex items-center justify-between w-full"><span class="text-[10px] font-bold uppercase text-sky-700">Cobrado Real</span><span class="kpi-hint text-[10px] text-sky-600 font-bold">↗</span></div>
       <div class="text-base font-extrabold text-sky-800 tabular-nums">S/ {{ '{:,.2f}'.format(cp.cobrado) }}</div>
       <div class="text-[10px] text-amber-700">Por cobrar: S/ {{ '{:,.2f}'.format(cp.por_cobrar) }}</div>
-    </div>
-    <div class="rounded-xl bg-rose-50/60 border border-rose-200 px-3 py-2">
-      <div class="text-[10px] font-bold uppercase text-rose-700">Gastos / Compras</div>
+    </button>
+    <button type="button" onclick="abrirDetalleResumenDash('gastos')" class="kpi-card-clickable rounded-xl bg-rose-50/60 border border-rose-200 px-3 py-2">
+      <div class="flex items-center justify-between w-full"><span class="text-[10px] font-bold uppercase text-rose-700">Gastos / Compras</span><span class="kpi-hint text-[10px] text-sky-600 font-bold">↗</span></div>
       <div class="text-base font-extrabold text-rose-700 tabular-nums">S/ {{ '{:,.2f}'.format(cp.gastos) }}</div>
       <div class="text-[10px] text-slate-400">Rápidos + formales</div>
-    </div>
-    <div class="rounded-xl {{ 'bg-emerald-50 border-emerald-200' if cp.flujo_neto >= 0 else 'bg-red-50 border-red-200' }} border px-3 py-2">
-      <div class="text-[10px] font-bold uppercase {{ 'text-emerald-700' if cp.flujo_neto >= 0 else 'text-red-700' }}">Flujo Neto</div>
+    </button>
+    <button type="button" onclick="abrirDetalleResumenDash('flujo')" class="kpi-card-clickable rounded-xl {{ 'bg-emerald-50 border-emerald-200' if cp.flujo_neto >= 0 else 'bg-red-50 border-red-200' }} border px-3 py-2">
+      <div class="flex items-center justify-between w-full"><span class="text-[10px] font-bold uppercase {{ 'text-emerald-700' if cp.flujo_neto >= 0 else 'text-red-700' }}">Flujo Neto</span><span class="kpi-hint text-[10px] text-sky-600 font-bold">↗</span></div>
       <div class="text-base font-extrabold {{ 'text-emerald-700' if cp.flujo_neto >= 0 else 'text-red-700' }} tabular-nums">S/ {{ '{:,.2f}'.format(cp.flujo_neto) }}</div>
       <div class="text-[10px] text-slate-500">Margen caja: {{ cp.margen_pct }}%</div>
-    </div>
+    </button>
   </div>
 </section>
 
@@ -586,6 +586,38 @@ function abrirDashKpi(key) {
   cta.href = d.cta;
   cta.textContent = d.ctaLabel;
   openModal('modal-dash-kpi');
+}
+function abrirDetalleResumenDash(tipo) {
+  const cp = {{ consolidado.totales_periodo | tojson }};
+  const pre = {{ consolidado.por_fase.PREOPERATIVO | tojson }};
+  const op = {{ consolidado.por_fase.OPERATIVO | tojson }};
+  const titulos = {
+    ventas: '📊 Ventas Consolidadas ({{ mes_ref_hielo }})',
+    cobrado: '💳 Cobrado Real Consolidado',
+    gastos: '📉 Gastos y Compras Consolidadas',
+    flujo: '💵 Flujo Neto Consolidado',
+  };
+  abrirDetalleRegistro({
+    title: titulos[tipo] || 'Resumen Consolidado',
+    subtitle: 'Preoperativo (antes de RUC) + Operativo (con RUC), sin doble conteo.',
+    badges: [
+      { text: '🟡 Preop.: S/ ' + Number(pre.flujo_neto || 0).toFixed(2), cls: 'pill-amber' },
+      { text: '🟢 Oper.: S/ ' + Number(op.flujo_neto || 0).toFixed(2), cls: 'pill-green' },
+    ],
+    rows: [
+      ['Ventas totales', 'S/ ' + Number(cp.ventas || 0).toFixed(2) + ' (' + (cp.pedidos || 0) + ' op.)'],
+      ['Preop. — Ventas / Cobrado', 'S/ ' + Number(pre.ventas || 0).toFixed(2) + ' / S/ ' + Number(pre.cobrado || 0).toFixed(2)],
+      ['Preop. — Gastos / Neto', 'S/ ' + Number(pre.gastos || 0).toFixed(2) + ' / S/ ' + Number(pre.flujo_neto || 0).toFixed(2)],
+      ['Oper. — Ventas / Cobrado', 'S/ ' + Number(op.ventas || 0).toFixed(2) + ' / S/ ' + Number(op.cobrado || 0).toFixed(2)],
+      ['Oper. — Gastos / Neto', 'S/ ' + Number(op.gastos || 0).toFixed(2) + ' / S/ ' + Number(op.flujo_neto || 0).toFixed(2)],
+      ['Por cobrar total', 'S/ ' + Number(cp.por_cobrar || 0).toFixed(2)],
+      ['Margen de caja', (cp.margen_pct ?? 0) + '%'],
+    ],
+    actions: [
+      { label: '📦 Ir a Pedidos', cls: 'btn-primary text-white', href: '/pedidos' },
+      { label: '💵 Caja Consolidada', cls: 'btn-outline border-emerald-400 text-emerald-700 bg-white', href: '/flujo-caja?fase={{ fase }}' },
+    ],
+  });
 }
 </script>
 {% endblock %}

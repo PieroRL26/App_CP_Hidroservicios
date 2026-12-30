@@ -2,19 +2,20 @@
 {% block content %}
 {% set cli = ficha.cliente %}
 
-<nav aria-label="Hub Clientes y Reparto" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5">
-    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-primary text-white">1. 👥 Clientes CRM</a>{% endif %}
-    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar Multi-Producto</a>{% endif %}
-    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Hojas de Ruta</a>{% endif %}
+<nav aria-label="Hub Clientes y Reparto" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-primary text-white">1. 👥 Clientes</a>{% endif %}
+    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar</a>{% endif %}
+    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Rutas</a>{% endif %}
+    {% if can('productos') %}<a href="/productos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🏷️ Catálogo y Web</a>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-1.5 no-print">
+  <div class="flex items-center gap-1.5 shrink-0">
     {% if ficha.radar and ficha.radar.whatsapp_url %}
-    <a href="{{ ficha.radar.whatsapp_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-xs text-white">💬 WhatsApp</a>
+    <a href="{{ ficha.radar.whatsapp_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-xs text-white">💬 WA</a>
     {% endif %}
-    <button type="button" onclick="openModal('modal-ficha-editar')" class="btn btn-xs btn-outline border-sky-300 text-sky-700">✏️ Editar Datos / Frec.</button>
-    <a href="/hielo" class="btn btn-xs btn-ghost border border-slate-200 bg-white">+ Venta Hielo</a>
-    <a href="/ventas" class="btn btn-xs btn-primary text-white">+ Venta Oficial</a>
+    <button type="button" onclick="openModal('modal-ficha-editar')" class="btn btn-xs btn-outline border-sky-300 text-sky-700">✏️ Editar</button>
+    <a href="/pedidos" class="hidden sm:inline-flex btn btn-xs btn-ghost border border-slate-200 bg-white">+ Pedido</a>
+    <a href="/ventas" class="hidden sm:inline-flex btn btn-xs btn-primary text-white">+ Factura</a>
   </div>
 </nav>
 

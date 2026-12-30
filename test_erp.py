@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4232,7 +4232,7 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4284,7 +4284,7 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     with database.db_session(seeded_env) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) >= 15000
@@ -4331,7 +4331,7 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
     import routers.deps as deps
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     base_dir = Path(__file__).resolve().parent
     pkg = json.loads((base_dir / "package.json").read_text(encoding="utf-8"))
     assert "tailwindcss" in pkg["devDependencies"] and "daisyui" in pkg["devDependencies"]
@@ -4353,10 +4353,10 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
         # Modo compilado (producción Docker): usa /static/tailwind.min.css sin cdn.tailwindcss.com
         monkeypatch.setitem(deps.templates.env.globals, "has_compiled_css", lambda: True)
         html_prod = client.get("/").text
-        assert "/static/tailwind.min.css?v=6.1.0" in html_prod
+        assert "/static/tailwind.min.css?v=6.2.0" in html_prod
         assert "cdn.tailwindcss.com" not in html_prod
         html_login = client.get("/login").text
-        assert "/static/tailwind.min.css?v=6.1.0" in html_login
+        assert "/static/tailwind.min.css?v=6.2.0" in html_login
         assert "cdn.tailwindcss.com" not in html_login
 
         # Crear pedido PROGRAMADO y venta ENTREGADA para comprobar tarjetas móviles + tablas escritorio
@@ -4399,7 +4399,7 @@ def test_v52_fix_pills_movil_y_botones_info_compactos(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4444,7 +4444,7 @@ def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4691,7 +4691,7 @@ def test_v60_erp_unificado_fases_consolidado_y_punto_restauracion(seeded_env):
     import sunat_exporter
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     hoy = date.today().isoformat()
     anio = int(hoy[:4])
     per_iso = hoy[:7]
@@ -4795,7 +4795,7 @@ def test_v61_menu_unico_y_bom_insumos_multiproducto(seeded_env):
     import services
     from models import APP_VERSION, VentaIn, VentaItemIn
 
-    assert APP_VERSION == "6.1.0"
+    assert APP_VERSION == "6.2.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4889,6 +4889,99 @@ def test_v61_menu_unico_y_bom_insumos_multiproducto(seeded_env):
         assert html_inv.count('id="modal-nuevo-bom"') == 1
         assert html_inv.count('id="modal-ajuste-inv"') == 1
         assert 'id="modal-ingreso-inv"' in html_inv
+
+
+def test_v62_modulos_compactos_tarjetas_y_detalle_ampliable(seeded_env):
+    """Valida v6.2.0:
+    1. Barra lateral consolidada en exactamente 6 módulos (2 grupos) sin barra inferior móvil.
+    2. Modal global #modal-detalle-registro y utilidades XSS-safe en app.js / styles.css.
+    3. Hubs compactos (.erp-hub-bar) y enlace a Catálogo y Web dentro del Hub Clientes y Reparto.
+    4. /pedidos (/hielo): 4 KPIs compactos conservando 'Hoy 1.5 kg', 'Hoy 3 kg', 'Prom ',
+       'Congeladora 339L', y handlers abrirDetalleVentaHielo/GastoHielo/StockHielo.
+    5. Click-para-ampliar (.erp-row-clickable + abrirDetalle...) en /ventas, /compras,
+       /inventario, /flujo-caja y /clientes.
+    """
+    import re
+    import app as erp_app
+    import database
+    from models import APP_VERSION
+
+    assert APP_VERSION == "6.2.0"
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        from datetime import date as _d
+        _hoy = _d.today().isoformat()
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+            conn.execute(
+                "INSERT INTO hielo_ventas(fecha, cliente_nombre, producto, cantidad, precio_unit, subtotal, total, medio_pago, pagado, estado_pago) "
+                "VALUES (?, 'Cliente Demo v62', 'ICE15KG', 5, 3.5, 17.5, 17.5, 'EFECTIVO', 17.5, 'PAGADO')",
+                (_hoy,),
+            )
+            conn.execute(
+                "INSERT INTO hielo_gastos(fecha, categoria, descripcion, monto, medio_pago) "
+                "VALUES (?, 'Bolsas y Precintos', 'Gasto Demo v62', 12.0, 'EFECTIVO')",
+                (_hoy,),
+            )
+            conn.execute(
+                "INSERT INTO hielo_stock_mov(fecha, producto, tipo, cantidad, ubicacion, notas) "
+                "VALUES (?, 'ICE15KG', 'PRODUCCION', 10, 'CONGELADORA', 'Lote Demo v62')",
+                (_hoy,),
+            )
+
+        # 1. Sidebar consolidado a 6 módulos en 2 grupos
+        html_dash = client.get("/").text
+        assert "Navegación rápida móvil" not in html_dash
+        assert html_dash.count("data-sidebar-group=") == 2
+        m_nav = re.search(r'<aside id="sidebar".*?<nav[^>]*>(.*?)</nav>', html_dash, re.S)
+        assert m_nav is not None
+        nav_links = re.findall(r'<a href="[^"]+"', m_nav.group(1))
+        assert len(nav_links) == 6, f"Esperados 6 módulos en sidebar, hay {len(nav_links)}: {nav_links}"
+        assert 'id="modal-detalle-registro"' in html_dash
+        assert "abrirDetalleResumenDash(" in html_dash
+
+        # 2. Assets estáticos v6.2.0
+        app_js = client.get(f"/static/app.js?v={APP_VERSION}").text
+        assert "function abrirDetalleRegistro(" in app_js
+        assert "function shouldIgnoreRowClick(" in app_js
+        styles_css = client.get(f"/static/styles.css?v={APP_VERSION}").text
+        assert ".erp-hub-bar" in styles_css
+        assert ".erp-row-clickable" in styles_css
+
+        # 3. /pedidos y /hielo: 4 KPIs compactos + detalle ampliable
+        html_h = client.get("/pedidos").text
+        assert "erp-hub-bar" in html_h
+        assert "1. 📦 Pedidos y Entregas" in html_h
+        assert "Hoy 1.5 kg" in html_h
+        assert "Hoy 3 kg" in html_h
+        assert "Prom " in html_h
+        assert "Congeladora 339L" in html_h
+        assert "abrirHieloKpi('hoy')" in html_h
+        assert "abrirHieloKpi('stock')" in html_h
+        assert "function abrirDetalleVentaHielo(" in html_h
+        assert "function abrirDetalleGastoHielo(" in html_h
+        assert "function abrirDetalleStockHielo(" in html_h
+        assert "erp-row-clickable" in html_h
+
+        # 4. /productos incluye Hub Clientes y Reparto con 4. Catálogo y Web
+        html_prod = client.get("/productos").text
+        assert "Hub Clientes y Reparto" in html_prod
+        assert "4. 🏷️ Catálogo y Web" in html_prod
+
+        # 5. Click-para-ampliar en módulos principales
+        for ruta, marker in (
+            ("/ventas", "function abrirDetalleVentaOficial("),
+            ("/compras", "function abrirDetalleCompra("),
+            ("/inventario", "function abrirDetalleInsumo("),
+            ("/flujo-caja", "function abrirDetalleMesFlujo("),
+            ("/clientes", "function abrirDetalleCliente("),
+        ):
+            r = client.get(ruta)
+            assert r.status_code == 200, f"Falló {ruta}"
+            assert marker in r.text, f"Falta {marker} en {ruta}"
+            assert "erp-hub-bar" in r.text, f"Falta erp-hub-bar en {ruta}"
+            assert "erp-row-clickable" in r.text, f"Falta erp-row-clickable en {ruta}"
+
 
 
 

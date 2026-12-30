@@ -1,17 +1,18 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Hub Planta Embotelladora OI" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5">
-    {% if can('produccion') %}<a href="/produccion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🏭 Producción y Lotes</a>{% endif %}
+<nav aria-label="Hub Planta Embotelladora OI" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    {% if can('produccion') %}<a href="/produccion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🏭 Producción</a>{% endif %}
     {% if can('inventario') %}<a href="/inventario" class="btn btn-xs btn-primary text-white">2. 📦 Insumos y BOM</a>{% endif %}
-    {% if can('calidad') %}<a href="/calidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🧪 Calidad e Inocuidad</a>{% endif %}
-    {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. ⚙️ Equipos OI</a>{% endif %}
+    {% if can('calidad') %}<a href="/calidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🧪 Calidad</a>{% endif %}
+    {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. ⚙️ Equipos</a>{% endif %}
+    {% if can('hielo') %}<a href="/hielo#kardex" class="btn btn-xs btn-ghost border border-cyan-200 text-cyan-800 bg-cyan-50">🧊 Kardex Hielo</a>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-1.5 no-print">
-    <button type="button" onclick="abrirIngresoRapido()" class="btn btn-success btn-xs text-white">+ Ingreso / Compra</button>
-    <button type="button" onclick="openModal('modal-ajuste-inv')" class="btn btn-warning btn-xs">+ Ajuste / Merma</button>
-    <button type="button" onclick="abrirNuevoItem()" class="btn btn-primary btn-xs text-white">+ Nuevo Insumo</button>
+  <div class="flex items-center gap-1.5 shrink-0">
+    <button type="button" onclick="abrirIngresoRapido()" class="btn btn-success btn-xs text-white">+ Ingreso</button>
+    <button type="button" onclick="openModal('modal-ajuste-inv')" class="hidden sm:inline-flex btn btn-warning btn-xs">+ Ajuste</button>
+    <button type="button" onclick="abrirNuevoItem()" class="btn btn-primary btn-xs text-white">+ Insumo</button>
   </div>
 </nav>
 
@@ -24,25 +25,25 @@
   {% if (it.stock or 0) < (it.stock_minimo or 0) %}{% set ns.n_reponer = ns.n_reponer + 1 %}{% endif %}
   {% if it.tipo == 'EMPAQUE_HIELO' %}{% set ns.n_hielo = ns.n_hielo + 1 %}{% endif %}
 {% endfor %}
-<section class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-  <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-2">
+  <div class="bg-white border border-slate-200 rounded-xl p-2.5 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Insumos</div>
-    <div class="text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">{{ items|length }}</div>
+    <div class="text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">{{ items|length }}</div>
     <div class="text-[10px] text-slate-400">Empaque hielo: {{ ns.n_hielo }}</div>
   </div>
-  <div class="bg-white border {{ 'border-rose-300 bg-rose-50/40' if ns.n_reponer > 0 else 'border-emerald-200' }} rounded-xl p-3 shadow-2xs">
+  <div class="bg-white border {{ 'border-rose-300 bg-rose-50/40' if ns.n_reponer > 0 else 'border-emerald-200' }} rounded-xl p-2.5 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider {{ 'text-rose-700' if ns.n_reponer > 0 else 'text-emerald-700' }}">Por Reponer</div>
-    <div class="text-xl font-extrabold tabular-nums mt-0.5 {{ 'text-rose-700' if ns.n_reponer > 0 else 'text-emerald-700' }}">{{ ns.n_reponer }}</div>
+    <div class="text-lg sm:text-xl font-extrabold tabular-nums mt-0.5 {{ 'text-rose-700' if ns.n_reponer > 0 else 'text-emerald-700' }}">{{ ns.n_reponer }}</div>
     <div class="text-[10px] text-slate-500">Bajo stock mínimo</div>
   </div>
-  <div class="bg-white border border-sky-200 rounded-xl p-3 shadow-2xs">
+  <div class="bg-white border border-sky-200 rounded-xl p-2.5 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-sky-700">Stock Valorizado</div>
-    <div class="text-xl font-extrabold text-sky-800 tabular-nums mt-0.5">S/ {{ '{:,.2f}'.format(ns.valor_total) }}</div>
+    <div class="text-lg sm:text-xl font-extrabold text-sky-800 tabular-nums mt-0.5">S/ {{ '{:,.2f}'.format(ns.valor_total) }}</div>
     <div class="text-[10px] text-slate-400">Costo prom. ponderado</div>
   </div>
-  <div class="bg-white border border-indigo-200 rounded-xl p-3 shadow-2xs">
+  <div class="bg-white border border-indigo-200 rounded-xl p-2.5 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-700">Productos con BOM</div>
-    <div class="text-xl font-extrabold text-indigo-800 tabular-nums mt-0.5">{{ capacidad_bom|length }}</div>
+    <div class="text-lg sm:text-xl font-extrabold text-indigo-800 tabular-nums mt-0.5">{{ capacidad_bom|length }}</div>
     <div class="text-[10px] text-slate-400">{{ bom_lista|length }} línea(s) de receta</div>
   </div>
 </section>
@@ -91,7 +92,7 @@
         <tbody id="tbody-inventario">
           {% for it in items %}
           {% set bajo = (it.stock or 0) < (it.stock_minimo or 0) %}
-          <tr class="hover inv-row" data-tipo="{{ it.tipo }}" data-reponer="{{ '1' if bajo else '0' }}">
+          <tr class="hover inv-row erp-row-clickable" data-tipo="{{ it.tipo }}" data-reponer="{{ '1' if bajo else '0' }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleInsumo({{ it.id }})">
             <td class="font-mono text-sky-700 font-semibold whitespace-nowrap">{{ it.codigo }}</td>
             <td class="font-medium">{{ it.nombre }}</td>
             <td><span class="pill {{ 'pill-sky' if it.tipo == 'EMPAQUE_HIELO' else 'pill-slate' }}">{{ it.tipo }}</span></td>
@@ -214,7 +215,7 @@
         </thead>
         <tbody>
           {% for m in kardex %}
-          <tr class="hover">
+          <tr class="hover erp-row-clickable" onclick="abrirDetalleKardexInv({{ loop.index0 }})">
             <td class="whitespace-nowrap tabular-nums">{{ m.fecha }}</td>
             <td class="whitespace-nowrap"><span class="font-mono text-sky-700">{{ m.codigo }}</span> {{ m.nombre }}</td>
             <td><span class="pill {{ 'pill-green' if m.entrada else 'pill-amber' }}">{{ m.tipo }}</span></td>
@@ -515,5 +516,58 @@ document.addEventListener('DOMContentLoaded', () => {
     try { activarTabInv(localStorage.getItem('acqua_inv_tab') || 'stock'); } catch (_e) {}
   }
 });
+
+const INV_ITEMS_MAP = Object.fromEntries(({{ items | tojson }}).map(x => [x.id, x]));
+const INV_KARDEX_LIST = {{ kardex | tojson }};
+function abrirDetalleInsumo(id) {
+  const it = INV_ITEMS_MAP[id];
+  if (!it) return;
+  const bajo = Number(it.stock || 0) < Number(it.stock_minimo || 0);
+  const val = Math.max(0, Number(it.stock || 0)) * Number(it.costo_promedio || 0);
+  abrirDetalleRegistro({
+    title: `${it.codigo} · ${it.nombre}`,
+    subtitle: `Tipo: ${it.tipo || '—'} · Unidad: ${it.unidad || 'und'}`,
+    badges: [
+      { text: bajo ? '⚠️ REPONER' : '✅ OK', cls: bajo ? 'pill-red' : 'pill-green' },
+      { text: `${Number(it.stock || 0).toFixed(1)} ${it.unidad || ''}`, cls: 'pill-sky' },
+    ],
+    rows: [
+      ['Código', it.codigo],
+      ['Nombre', it.nombre],
+      ['Tipo', it.tipo],
+      ['Stock actual', `${Number(it.stock || 0).toFixed(1)} ${it.unidad || ''}`],
+      ['Stock mínimo', `${Number(it.stock_minimo || 0).toFixed(0)} ${it.unidad || ''}`],
+      ['Costo prom. ponderado', `S/ ${Number(it.costo_promedio || 0).toFixed(4)}`],
+      ['Valorizado estimado', `S/ ${val.toFixed(2)}`],
+      ['Cuenta PCGE', it.cuenta_pcge || '2611'],
+    ],
+    actions: [
+      { label: '+ Ingreso / Compra', cls: 'btn-success text-white', onclick: () => abrirIngresoRapido(it.id) },
+      { label: '📋 Ver Kardex', cls: 'btn-outline border-slate-300 bg-white', href: `/inventario?item_id=${it.id}#kardex` },
+      { label: '✏️ Editar', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarItem(it) },
+    ],
+  });
+}
+function abrirDetalleKardexInv(idx) {
+  const m = INV_KARDEX_LIST[idx];
+  if (!m) return;
+  abrirDetalleRegistro({
+    title: `Kardex · ${m.codigo} ${m.nombre || ''}`,
+    subtitle: `${m.fecha || ''} · ${m.tipo || ''}`,
+    badges: [{ text: m.entrada ? `+${m.entrada}` : `-${m.salida}`, cls: m.entrada ? 'pill-green' : 'pill-amber' }],
+    rows: [
+      ['Fecha', m.fecha],
+      ['Insumo', `${m.codigo} · ${m.nombre}`],
+      ['Tipo', m.tipo],
+      ['Entrada', m.entrada ? `${Number(m.entrada).toFixed(1)} ${m.unidad || ''}` : ''],
+      ['Salida', m.salida ? `${Number(m.salida).toFixed(1)} ${m.unidad || ''}` : ''],
+      ['Saldo cant.', `${Number(m.saldo_cant || 0).toFixed(1)} ${m.unidad || ''}`],
+      ['Costo unit.', `S/ ${Number(m.costo_unit || 0).toFixed(4)}`],
+      ['Valor mov.', `S/ ${Number(m.valor_mov || 0).toFixed(2)}`],
+      ['Saldo valorizado', `S/ ${Number(m.saldo_valor || 0).toFixed(2)}`],
+      ['Referencia', m.referencia || '—'],
+    ],
+  });
+}
 </script>
 {% endblock %}

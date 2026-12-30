@@ -1,23 +1,22 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Flujo financiero" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5">
-    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 💳 Compras y Capital</a>{% endif %}
-    {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-primary text-white">2. 💵 Flujo de Caja y P&amp;L</a>{% endif %}
-    {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🏦 Préstamos, Personal y Docs</a>{% endif %}
+<nav aria-label="Flujo financiero" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 💳 Compras</a>{% endif %}
+    {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-primary text-white">2. 💵 Flujo y P&amp;L</a>{% endif %}
+    {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🏦 Préstamos y Personal</a>{% endif %}
     {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Rentabilidad</a>{% endif %}
     {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">5. 🏛️ SUNAT</a>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-2">
-    <div class="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-xl p-0.5 text-[11px]">
+  <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+    <div class="erp-pill-strip bg-slate-100 border border-slate-200 rounded-xl p-0.5 text-[11px]">
       <a href="/flujo-caja?anio={{ anio }}&fase=TODOS" class="btn btn-xs h-6 min-h-0 {{ 'btn-neutral text-white' if fase == 'TODOS' else 'btn-ghost' }}">Todas</a>
       <a href="/flujo-caja?anio={{ anio }}&fase=PREOPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost text-amber-800' }}">🟡 Preop.</a>
       <a href="/flujo-caja?anio={{ anio }}&fase=OPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost text-emerald-700' }}">🟢 Oper.</a>
     </div>
-    <form method="get" action="/flujo-caja" class="flex items-center gap-1.5 text-xs">
+    <form method="get" action="/flujo-caja" class="flex items-center gap-1 text-xs">
       <input type="hidden" name="fase" value="{{ fase }}" />
-      <label class="text-slate-500 font-medium">Año:</label>
       <select name="anio" onchange="this.form.submit()" class="select select-bordered select-xs bg-white font-bold">
         {% for a in anios %}
         <option value="{{ a }}" {{ 'selected' if a == anio }}>{{ a }}</option>
@@ -64,7 +63,7 @@
         </thead>
         <tbody class="tabular-nums">
           {% for s in consolidado.serie_anual_12m %}
-          <tr class="hover">
+          <tr class="hover erp-row-clickable" onclick="abrirDetalleMesFlujo({{ loop.index0 }})">
             <td class="text-left font-medium">{{ s.periodo }}</td>
             <td class="text-amber-800">{{ '{:,.2f}'.format(s.preop_ingresos) }}</td>
             <td class="text-amber-700">{{ '{:,.2f}'.format(s.preop_gastos) }}</td>
@@ -83,26 +82,26 @@
 </section>
 
 <!-- KPIs PRINCIPALES -->
-<section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-  <div class="bg-white border border-emerald-200 rounded-2xl p-4 shadow-sm">
-    <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Saldo de Caja Real ({{ anio }})</div>
-    <div class="text-2xl font-bold tabular-nums mt-1 {{ 'text-emerald-700' if flujo_total.saldo >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(flujo_total.saldo) }}</div>
-    <div class="text-[11px] text-slate-500 mt-0.5">Flujo neto anual: S/ {{ "{:,.2f}".format(flujo_total.neto) }}</div>
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+  <div class="bg-white border border-emerald-200 rounded-xl p-3 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Saldo de Caja Real ({{ anio }})</div>
+    <div class="text-xl font-bold tabular-nums mt-0.5 {{ 'text-emerald-700' if flujo_total.saldo >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(flujo_total.saldo) }}</div>
+    <div class="text-[10px] text-slate-500">Flujo anual: S/ {{ "{:,.2f}".format(flujo_total.neto) }}</div>
   </div>
-  <div class="bg-white border border-sky-200 rounded-2xl p-4 shadow-sm">
-    <div class="text-[11px] font-semibold uppercase tracking-wide text-sky-700">Utilidad Neta P&amp;L ({{ anio }})</div>
-    <div class="text-2xl font-bold tabular-nums mt-1 {{ 'text-sky-700' if pnl_total.utilidad_neta >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(pnl_total.utilidad_neta) }}</div>
-    <div class="text-[11px] text-slate-500 mt-0.5">EBIT: S/ {{ "{:,.2f}".format(pnl_total.ebit) }} · Capital: S/ {{ "{:,.2f}".format(total_capital) }}</div>
+  <div class="bg-white border border-sky-200 rounded-xl p-3 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-sky-700">Utilidad Neta P&amp;L ({{ anio }})</div>
+    <div class="text-xl font-bold tabular-nums mt-0.5 {{ 'text-sky-700' if pnl_total.utilidad_neta >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(pnl_total.utilidad_neta) }}</div>
+    <div class="text-[10px] text-slate-500">EBIT: S/ {{ "{:,.2f}".format(pnl_total.ebit) }} · Cap.: S/ {{ "{:,.0f}".format(total_capital) }}</div>
   </div>
-  <div class="bg-white border border-amber-200 rounded-2xl p-4 shadow-sm">
-    <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-700">Cuentas por Cobrar (CxC)</div>
-    <div class="text-2xl font-bold text-amber-700 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_cxc) }}</div>
-    <div class="text-[11px] text-amber-800 mt-0.5">{{ cxc_pendientes|length }} venta(s) pendiente(s)</div>
+  <div class="bg-white border border-amber-200 rounded-xl p-3 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-amber-700">Cuentas por Cobrar</div>
+    <div class="text-xl font-bold text-amber-700 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(total_cxc) }}</div>
+    <div class="text-[10px] text-amber-800">{{ cxc_pendientes|length }} venta(s) pendiente(s)</div>
   </div>
-  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-    <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Deuda Capital Préstamos</div>
-    <div class="text-2xl font-bold text-slate-900 tabular-nums mt-1">S/ {{ "{:,.2f}".format(deuda_total) }}</div>
-    <div class="text-[11px] text-slate-500 mt-0.5"><a href="/finanzas" class="text-sky-700 hover:underline">Ver cronogramas →</a></div>
+  <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Deuda Capital Préstamos</div>
+    <div class="text-xl font-bold text-slate-900 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(deuda_total) }}</div>
+    <div class="text-[10px] text-slate-500"><a href="/finanzas" class="text-sky-700 hover:underline">Ver cronogramas →</a></div>
   </div>
 </section>
 
@@ -201,4 +200,35 @@
     </tbody>
   </table>
 </section>
+{% endblock %}
+{% block scripts %}
+<script>
+const FLUJO_MESES = {{ consolidado.serie_anual_12m | tojson }};
+function abrirDetalleMesFlujo(idx) {
+  const s = FLUJO_MESES[idx];
+  if (!s) return;
+  abrirDetalleRegistro({
+    title: `Flujo Consolidado · ${s.periodo}`,
+    subtitle: 'Desglose mensual Preoperativo vs Operativo RUC',
+    badges: [
+      { text: `Neto: S/ ${Number(s.flujo_neto || 0).toFixed(2)}`, cls: Number(s.flujo_neto || 0) >= 0 ? 'pill-green' : 'pill-red' },
+      { text: `Acum.: S/ ${Number(s.saldo_acumulado || 0).toFixed(2)}`, cls: 'pill-sky' },
+    ],
+    rows: [
+      ['🟡 Preop. — Ingresos', `S/ ${Number(s.preop_ingresos || 0).toFixed(2)}`],
+      ['🟡 Preop. — Gastos', `S/ ${Number(s.preop_gastos || 0).toFixed(2)}`],
+      ['🟢 Oper. — Ingresos', `S/ ${Number(s.oper_ingresos || 0).toFixed(2)}`],
+      ['🟢 Oper. — Gastos', `S/ ${Number(s.oper_gastos || 0).toFixed(2)}`],
+      ['Ingresos totales', `S/ ${Number(s.ingresos_total || 0).toFixed(2)}`],
+      ['Gastos totales', `S/ ${Number(s.gastos_total || 0).toFixed(2)}`],
+      ['Flujo neto del mes', `S/ ${Number(s.flujo_neto || 0).toFixed(2)}`],
+      ['Saldo acumulado', `S/ ${Number(s.saldo_acumulado || 0).toFixed(2)}`],
+    ],
+    actions: [
+      { label: '📦 Pedidos del mes', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', href: `/pedidos?periodo=${s.periodo}` },
+      { label: '💳 Compras', cls: 'btn-outline border-slate-300 bg-white', href: `/compras?anio={{ anio }}&fase={{ fase }}` },
+    ],
+  });
+}
+</script>
 {% endblock %}

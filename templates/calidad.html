@@ -1,17 +1,18 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Hub Planta Embotelladora OI" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5">
-    {% if can('produccion') %}<a href="/produccion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🏭 Producción y Lotes</a>{% endif %}
+<nav aria-label="Hub Planta Embotelladora OI" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    {% if can('produccion') %}<a href="/produccion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🏭 Producción</a>{% endif %}
     {% if can('inventario') %}<a href="/inventario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📦 Insumos y BOM</a>{% endif %}
-    {% if can('calidad') %}<a href="/calidad" class="btn btn-xs btn-primary text-white">3. 🧪 Calidad e Inocuidad</a>{% endif %}
-    {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. ⚙️ Equipos OI</a>{% endif %}
+    {% if can('calidad') %}<a href="/calidad" class="btn btn-xs btn-primary text-white">3. 🧪 Calidad</a>{% endif %}
+    {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. ⚙️ Equipos</a>{% endif %}
+    {% if can('hielo') %}<a href="/hielo#kardex" class="btn btn-xs btn-ghost border border-cyan-200 text-cyan-800 bg-cyan-50">🧊 Kardex Hielo</a>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-1.5 no-print">
-    <button type="button" onclick="openModal('modal-qc-lectura')" class="btn btn-primary btn-xs text-white">+ Lectura Fisicoquímica</button>
-    <button type="button" onclick="openModal('modal-qc-micro')" class="btn btn-success btn-xs text-white">+ Ensayo Micro</button>
-    <button type="button" onclick="openModal('modal-qc-descarga')" class="btn btn-warning btn-xs">+ Descarga VMA</button>
+  <div class="flex items-center gap-1.5 shrink-0">
+    <button type="button" onclick="openModal('modal-qc-lectura')" class="btn btn-primary btn-xs text-white">+ Fisicoq.</button>
+    <button type="button" onclick="openModal('modal-qc-micro')" class="btn btn-success btn-xs text-white">+ Micro</button>
+    <button type="button" onclick="openModal('modal-qc-descarga')" class="hidden sm:inline-flex btn btn-warning btn-xs">+ VMA</button>
   </div>
 </nav>
 

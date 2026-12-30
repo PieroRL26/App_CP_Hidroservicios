@@ -1,32 +1,33 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Hub Planta Embotelladora OI" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5">
-    {% if can('produccion') %}<a href="/produccion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🏭 Producción y Lotes</a>{% endif %}
+<nav aria-label="Hub Planta Embotelladora OI" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    {% if can('produccion') %}<a href="/produccion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🏭 Producción</a>{% endif %}
     {% if can('inventario') %}<a href="/inventario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📦 Insumos y BOM</a>{% endif %}
-    {% if can('calidad') %}<a href="/calidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🧪 Calidad e Inocuidad</a>{% endif %}
-    {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-primary text-white">4. ⚙️ Equipos OI</a>{% endif %}
+    {% if can('calidad') %}<a href="/calidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🧪 Calidad</a>{% endif %}
+    {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-primary text-white">4. ⚙️ Equipos</a>{% endif %}
+    {% if can('hielo') %}<a href="/hielo#kardex" class="btn btn-xs btn-ghost border border-cyan-200 text-cyan-800 bg-cyan-50">🧊 Kardex Hielo</a>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-1.5 no-print">
-    <button type="button" onclick="openModal('modal-nuevo-activo')" class="btn btn-primary btn-xs text-white">+ Nuevo Activo</button>
-    <button type="button" onclick="openModal('modal-nuevo-plan')" class="btn btn-warning btn-xs">+ Nuevo Plan Preventivo</button>
-    <button type="button" onclick="openModal('modal-nuevo-mant')" class="btn btn-success btn-xs text-white">+ Registrar Mantenimiento</button>
+  <div class="flex items-center gap-1.5 shrink-0">
+    <button type="button" onclick="openModal('modal-nuevo-activo')" class="btn btn-primary btn-xs text-white">+ Activo</button>
+    <button type="button" onclick="openModal('modal-nuevo-plan')" class="hidden sm:inline-flex btn btn-warning btn-xs">+ Plan</button>
+    <button type="button" onclick="openModal('modal-nuevo-mant')" class="btn btn-success btn-xs text-white">+ Mant.</button>
   </div>
 </nav>
 
-<div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-  <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-    <div class="text-[11px] text-slate-500">Inversión Bruta (inc. IGV)</div>
-    <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_valor) }}</div>
+<div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+  <div class="bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Inversión Bruta (inc. IGV)</div>
+    <div class="text-lg font-bold text-slate-900 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(total_valor) }}</div>
   </div>
-  <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-    <div class="text-[11px] text-slate-500">Valor Base Activos</div>
-    <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_base) }}</div>
+  <div class="bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-slate-500">Valor Base Activos</div>
+    <div class="text-lg font-bold text-sky-600 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(total_base) }}</div>
   </div>
-  <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-    <div class="text-[11px] text-slate-500">IGV Crédito Fiscal Inicial</div>
-    <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">S/ {{ "{:,.2f}".format(total_igv) }}</div>
+  <div class="bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-slate-500">IGV Crédito Fiscal Inicial</div>
+    <div class="text-lg font-bold text-emerald-600 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(total_igv) }}</div>
   </div>
   <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
     <div class="text-[11px] text-slate-500">Depreciación Mensual Total</div>

@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Hub Sistema" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5">
-    {% if can('configuracion') %}<a href="/configuracion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🛡️ Config, Líneas y Auditoría</a>{% endif %}
-    {% if can('backups') %}<a href="/backups" class="btn btn-xs btn-primary text-white">2. 💾 Backups BD</a>{% endif %}
+<nav aria-label="Hub Sistema" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    {% if can('configuracion') %}<a href="/configuracion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🛡️ Configuración</a>{% endif %}
+    {% if can('backups') %}<a href="/backups" class="btn btn-xs btn-primary text-white">2. 💾 Backups</a>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-1.5 no-print">
-    <a href="/backups/descargar-actual" class="btn btn-success btn-xs text-white">📥 Descargar .db actual</a>
+  <div class="flex items-center gap-1.5 shrink-0">
+    <a href="/backups/descargar-actual" class="btn btn-success btn-xs text-white">📥 Descargar .db</a>
   </div>
 </nav>
 

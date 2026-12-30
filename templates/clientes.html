@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Hub Clientes y Reparto" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5">
-    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-primary text-white">1. 👥 Clientes CRM</a>{% endif %}
-    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar Multi-Producto</a>{% endif %}
-    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Hojas de Ruta</a>{% endif %}
+<nav aria-label="Hub Clientes y Reparto" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-primary text-white">1. 👥 Clientes</a>{% endif %}
+    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar</a>{% endif %}
+    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Rutas</a>{% endif %}
+    {% if can('productos') %}<a href="/productos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🏷️ Catálogo y Web</a>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-1.5 no-print">
-    <span class="hidden sm:inline-flex pill pill-green">Auto-guardado desde Ventas y Hielo</span>
-    <span id="clientes-count-badge" class="text-xs text-slate-500">{{ clientes|length }} clientes</span>
-    <button type="button" onclick="abrirNuevoCliente()" class="btn btn-xs btn-primary text-white">+ Nuevo Cliente</button>
+  <div class="flex items-center gap-1.5 shrink-0">
+    <span id="clientes-count-badge" class="text-[11px] text-slate-500">{{ clientes|length }} clientes</span>
+    <button type="button" onclick="abrirNuevoCliente()" class="btn btn-xs btn-primary text-white">+ Nuevo</button>
   </div>
 </nav>
 
@@ -42,7 +42,7 @@
     <thead><tr class="text-slate-500"><th>Cliente / Doc.</th><th>Zona</th><th>WhatsApp</th><th>Frec. (días)</th><th>Bidones Prest.</th><th>Total Compras</th><th>CxC</th><th>Acciones</th></tr></thead>
     <tbody id="tbody-clientes">
       {% for c in clientes %}
-      <tr class="hover cli-row" data-doctipo="{{ c.doc_tipo or '' }}" data-cxc="{{ c.cxc or 0 }}">
+      <tr class="hover cli-row erp-row-clickable" data-doctipo="{{ c.doc_tipo or '' }}" data-cxc="{{ c.cxc or 0 }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleCliente({{ c.id }})">
         <td>
           <a href="/clientes/{{ c.id }}" class="font-bold text-sky-700 hover:underline">{{ c.nombre }}</a>
           {% if c.sedes_count %}<span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200 ml-1">📍 {{ c.sedes_count }} sede{{ '' if c.sedes_count == 1 else 's' }}</span>{% endif %}
@@ -237,6 +237,38 @@ function aplicarFiltroYPaginacionClientes(page) {
   const next = document.getElementById('cli-next');
   if (prev) prev.disabled = CLI_PAGE_ACT <= 1;
   if (next) next.disabled = CLI_PAGE_ACT >= totalPages;
+}
+
+const CLIENTES_MAP = Object.fromEntries(({{ clientes | tojson }}).map(x => [x.id, x]));
+function abrirDetalleCliente(id) {
+  const c = CLIENTES_MAP[id];
+  if (!c) return;
+  const docLbl = c.doc_tipo === '6' ? 'RUC' : (c.doc_tipo === '1' ? 'DNI' : 'Doc.');
+  const acts = [];
+  if (c.maps_link) acts.push({ label: '🗺️ Google Maps', cls: 'btn-outline border-emerald-400 text-emerald-700 bg-white', href: c.maps_link, target: '_blank' });
+  acts.push({ label: '📄 Ficha 360°', cls: 'btn-primary text-white', href: `/clientes/${c.id}` });
+  acts.push({ label: '✏️ Editar', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => editarCliente(c) });
+  abrirDetalleRegistro({
+    title: c.nombre || 'Cliente',
+    subtitle: `${docLbl} ${c.doc_num || '-'} · ${c.zona || '—'}`,
+    badges: [
+      { text: c.zona || 'Sin zona', cls: 'pill-slate' },
+      ...(Number(c.cxc || 0) > 0.01 ? [{ text: `CxC: S/ ${Number(c.cxc).toFixed(2)}`, cls: 'pill-red' }] : []),
+      ...(c.sedes_count ? [{ text: `📍 ${c.sedes_count} sede${c.sedes_count === 1 ? '' : 's'}`, cls: 'pill-sky' }] : []),
+    ],
+    rows: [
+      ['Documento', `${docLbl} ${c.doc_num || '-'}`],
+      ['Zona / Distrito', c.zona || '—'],
+      ['Teléfono / WhatsApp', c.telefono || '—'],
+      ['Dirección', c.direccion || '—'],
+      ['Frecuencia', c.frecuencia_estimada_dias ? `${c.frecuencia_estimada_dias} días` : 'Auto'],
+      ['Bidones prestados', String(c.bidones_prestados || 0)],
+      ['Total compras', `S/ ${Number(c.total_compras || 0).toFixed(2)}`],
+      ['Saldo CxC', `S/ ${Number(c.cxc || 0).toFixed(2)}`],
+      ['Comentario', c.comentario || ''],
+    ],
+    actions: acts,
+  });
 }
 </script>
 {% endblock %}

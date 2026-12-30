@@ -1,23 +1,23 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Flujo financiero" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5">
-    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-primary text-white">1. 💳 Compras y Capital</a>{% endif %}
-    {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💵 Flujo de Caja y P&amp;L</a>{% endif %}
-    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 📈 Rentabilidad</a>{% endif %}
-    {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🏦 Préstamos, Personal y Docs</a>{% endif %}
+<nav aria-label="Flujo financiero" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-primary text-white">1. 💳 Compras</a>{% endif %}
+    {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💵 Flujo y P&amp;L</a>{% endif %}
+    {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🏦 Préstamos y Personal</a>{% endif %}
+    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Rentabilidad</a>{% endif %}
     {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">5. 🏛️ SUNAT</a>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-1.5 no-print">
-    <div class="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-xl p-0.5 text-[11px]">
+  <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+    <div class="erp-pill-strip bg-slate-100 border border-slate-200 rounded-xl p-0.5 text-[11px]">
       <a href="/compras?anio={{ anio }}&fase=TODOS" class="btn btn-xs h-6 min-h-0 {{ 'btn-neutral text-white' if fase == 'TODOS' else 'btn-ghost' }}">Todas</a>
       <a href="/compras?anio={{ anio }}&fase=PREOPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost text-amber-800' }}">🟡 Preop.</a>
       <a href="/compras?anio={{ anio }}&fase=OPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost text-emerald-700' }}">🟢 Oper.</a>
     </div>
-    <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-warning btn-xs text-amber-950">+ Gasto Rápido</button>
-    <button type="button" onclick="openModal('modal-nueva-compra')" class="btn btn-primary btn-xs text-white">+ Compra Formal</button>
-    <button type="button" onclick="openModal('modal-nuevo-capital')" class="btn btn-success btn-xs text-white">+ Aporte Capital</button>
+    <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-warning btn-xs text-amber-950">+ Gasto</button>
+    <button type="button" onclick="openModal('modal-nueva-compra')" class="btn btn-primary btn-xs text-white">+ Compra</button>
+    <button type="button" onclick="openModal('modal-nuevo-capital')" class="hidden sm:inline-flex btn btn-success btn-xs text-white">+ Capital</button>
   </div>
 </nav>
 
@@ -142,26 +142,29 @@
     <h3 class="text-sm font-bold text-slate-900">Registro de Compras, Gastos y Validación Tributaria</h3>
     <input id="buscar-compras" type="search" oninput="filtrarTabla('buscar-compras', 'tbody-compras')" placeholder="Buscar proveedor, doc., categoría..." class="input input-bordered input-xs w-full sm:w-64 bg-white" />
   </div>
+  <div class="text-[10.5px] text-slate-400 -mt-1 no-print">💡 Toca una compra para ver Base, IGV, Retención, Renta, N° operación y observaciones tributarias.</div>
   <table class="table table-xs w-full">
-    <thead><tr class="text-slate-500"><th>Fecha</th><th>Doc.</th><th>Proveedor</th><th>Categoría</th><th>Base</th><th>Crédito IGV</th><th>Total</th><th>Ret./1683</th><th>Renta / Observación</th><th></th></tr></thead>
+    <thead><tr class="text-slate-500"><th>Fecha / Doc.</th><th>Proveedor</th><th>Categoría</th><th class="text-right">Total / IGV</th><th>Renta</th><th class="text-right">Acc.</th></tr></thead>
     <tbody id="tbody-compras">
       {% for c in compras %}
-      <tr class="{{ 'bg-red-50' if c.tratamiento_renta == 'NO_DEDUCIBLE' else 'hover' }}">
-        <td>{{ c.fecha }}</td>
-        <td class="font-mono text-sky-700">{{ c.tipo_doc }} · {{ c.serie or '' }}-{{ c.numero or c.constancia or '' }}</td>
-        <td>{{ c.prov_nombre }}</td>
-        <td><div>{{ (c.categoria or '-')[:34] }}</div><span class="pill pill-slate">{{ c.grupo }}</span></td>
-        <td class="tabular-nums">S/ {{ "%.2f"|format(c.base) }}</td>
-        <td class="tabular-nums text-emerald-700">S/ {{ "%.2f"|format(c.credito_fiscal) }}</td>
-        <td class="font-bold tabular-nums">S/ {{ "%.2f"|format(c.total) }}</td>
-        <td class="text-[11px]">{% if c.retencion %}Ret 8%: S/ {{ "%.2f"|format(c.retencion) }}{% endif %}{% if c.impuesto_1683 %}1683 5%: S/ {{ "%.2f"|format(c.impuesto_1683) }}{% endif %}</td>
-        <td class="text-[11px]">
-          <span class="pill {{ 'pill-green' if c.tratamiento_renta=='DEDUCIBLE' else ('pill-amber' if c.tratamiento_renta=='LIMITADO_6PCT' else 'pill-red') }}">{{ c.tratamiento_renta }}</span>
-          {% if c.motivo_observacion %}<div class="text-slate-500 max-w-xs">{{ c.motivo_observacion }}</div>{% endif %}
-        </td>
+      <tr class="erp-row-clickable {{ 'bg-red-50' if c.tratamiento_renta == 'NO_DEDUCIBLE' else 'hover' }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleCompra({{ c.id }})">
         <td class="whitespace-nowrap">
-          <button type="button" onclick='abrirEditarCompra({{ c|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
-          <form method="post" action="/compras/{{ c.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar registro?')"><button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button></form>
+          <div class="font-mono text-sky-700 font-semibold">{{ c.tipo_doc }} · {{ c.serie or '' }}-{{ c.numero or c.constancia or '' }}</div>
+          <div class="text-[10px] text-slate-400 tabular-nums">{{ c.fecha }}</div>
+        </td>
+        <td class="font-medium">{{ c.prov_nombre }}</td>
+        <td><div class="truncate max-w-[180px]">{{ c.categoria or '-' }}</div><span class="pill pill-slate py-0 text-[9.5px]">{{ c.grupo }}</span></td>
+        <td class="text-right tabular-nums whitespace-nowrap">
+          <div class="font-bold text-slate-900">S/ {{ "%.2f"|format(c.total) }}</div>
+          <div class="text-[10px] text-slate-400">B: {{ "%.2f"|format(c.base) }} · <span class="text-emerald-700">Cr: {{ "%.2f"|format(c.credito_fiscal) }}</span></div>
+        </td>
+        <td class="text-[11px]">
+          <span class="pill {{ 'pill-green' if c.tratamiento_renta=='DEDUCIBLE' else ('pill-amber' if c.tratamiento_renta=='LIMITADO_6PCT' else 'pill-red') }} py-0">{{ c.tratamiento_renta }}</span>
+          {% if c.retencion or c.impuesto_1683 %}<div class="text-[10px] text-slate-500">{% if c.retencion %}Ret: {{ "%.2f"|format(c.retencion) }}{% endif %}{% if c.impuesto_1683 %} 1683: {{ "%.2f"|format(c.impuesto_1683) }}{% endif %}</div>{% endif %}
+        </td>
+        <td class="text-right whitespace-nowrap">
+          <button type="button" onclick='abrirEditarCompra({{ c|tojson }})' class="btn btn-xs btn-ghost border border-slate-200 px-1.5" title="Editar">✏️</button>
+          <form method="post" action="/compras/{{ c.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar registro?')"><button type="submit" class="btn btn-xs btn-ghost text-red-600 px-1.5">✕</button></form>
         </td>
       </tr>
       {% endfor %}
@@ -197,7 +200,7 @@
     <thead><tr class="text-slate-500"><th>Fecha</th><th>Fase</th><th>Categoría</th><th>Descripción</th><th>Proveedor / Medio</th><th class="text-right">Monto</th></tr></thead>
     <tbody>
       {% for g in gastos_rapidos %}
-      <tr class="hover">
+      <tr class="hover erp-row-clickable" onclick="abrirDetalleGastoRapido({{ loop.index0 }})">
         <td class="whitespace-nowrap tabular-nums">{{ g.fecha }}</td>
         <td><span class="pill {{ 'pill-green' if g.fase == 'OPERATIVO' else 'pill-amber' }} py-0">{{ 'Oper.' if g.fase == 'OPERATIVO' else 'Preop.' }}</span></td>
         <td class="font-semibold">{{ g.categoria }}</td>
@@ -358,6 +361,58 @@ function abrirEditarCompra(c) {
   document.getElementById('ec-igv').checked = Number(c.igv || 0) > 0;
   document.getElementById('ec-req').checked = Boolean(c.cumple_requisitos);
   openModal('modal-edit-compra');
+}
+const COMPRAS_MAP = Object.fromEntries(({{ compras | tojson }}).map(x => [x.id, x]));
+const GASTOS_RAP_LIST = {{ gastos_rapidos | tojson }};
+function abrirDetalleCompra(id) {
+  const c = COMPRAS_MAP[id];
+  if (!c) return;
+  abrirDetalleRegistro({
+    title: `${c.tipo_doc} · ${c.serie || ''}-${c.numero || c.constancia || ''}`,
+    subtitle: c.prov_nombre || '',
+    badges: [
+      { text: c.grupo || 'COMPRA', cls: 'pill-slate' },
+      { text: c.tratamiento_renta || '', cls: c.tratamiento_renta === 'DEDUCIBLE' ? 'pill-green' : (c.tratamiento_renta === 'LIMITADO_6PCT' ? 'pill-amber' : 'pill-red') },
+      { text: c.periodo_contable === 'PREOPERATIVO' ? '🟡 Preoperativo' : '🟢 Operativo', cls: c.periodo_contable === 'PREOPERATIVO' ? 'pill-amber' : 'pill-green' },
+    ],
+    rows: [
+      ['Fecha', c.fecha],
+      ['Proveedor', c.prov_nombre],
+      ['Doc. Proveedor', `${c.prov_doc_tipo || ''} ${c.prov_doc_num || ''}`.trim()],
+      ['Categoría', c.categoria || '—'],
+      ['Descripción', c.descripcion || '—'],
+      ['Base Imponible', `S/ ${Number(c.base || 0).toFixed(2)}`],
+      ['IGV', `S/ ${Number(c.igv || 0).toFixed(2)}`],
+      ['Crédito Fiscal', `S/ ${Number(c.credito_fiscal || 0).toFixed(2)}`],
+      ['Retención / 1683', (c.retencion ? `Ret 8%: S/ ${Number(c.retencion).toFixed(2)}` : '') + (c.impuesto_1683 ? ` 1683: S/ ${Number(c.impuesto_1683).toFixed(2)}` : '')],
+      ['Total', `S/ ${Number(c.total || 0).toFixed(2)} (${c.moneda || 'PEN'})`],
+      ['Medio de pago', `${c.medio_pago || '—'}${c.nro_operacion ? ' · Op. ' + c.nro_operacion : ''}`],
+      ['Observación', c.motivo_observacion || ''],
+    ],
+    actions: [
+      { label: '✏️ Editar', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarCompra(c) },
+    ],
+  });
+}
+function abrirDetalleGastoRapido(idx) {
+  const g = GASTOS_RAP_LIST[idx];
+  if (!g) return;
+  abrirDetalleRegistro({
+    title: `Gasto Rápido · ${g.categoria || ''}`,
+    subtitle: g.descripcion || '',
+    badges: [
+      { text: `S/ ${Number(g.monto || 0).toFixed(2)}`, cls: 'pill-red' },
+      { text: g.fase === 'OPERATIVO' ? '🟢 Operativo' : '🟡 Preoperativo', cls: g.fase === 'OPERATIVO' ? 'pill-green' : 'pill-amber' },
+    ],
+    rows: [
+      ['Fecha', g.fecha],
+      ['Categoría', g.categoria],
+      ['Descripción', g.descripcion],
+      ['Proveedor', g.proveedor || '—'],
+      ['Medio de pago', g.medio_pago || '—'],
+      ['Monto', `S/ ${Number(g.monto || 0).toFixed(2)}`],
+    ],
+  });
 }
 </script>
 {% endblock %}

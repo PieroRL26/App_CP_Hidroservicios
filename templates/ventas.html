@@ -1,18 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Flujo comercial" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5">
+<nav aria-label="Flujo comercial" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
     {% if can('hielo') %}<a href="/pedidos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 📦 Pedidos y Entregas</a>{% endif %}
-    <a href="/ventas" class="btn btn-xs btn-primary text-white">2. 🧾 Facturación Oficial</a>
+    <a href="/ventas" class="btn btn-xs btn-primary text-white">2. 🧾 Facturación</a>
     <a href="/cotizaciones" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 📋 Cotizaciones</a>
-    <a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🖨️ Boletas y Plantilla</a>
+    <a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🖨️ Boletas</a>
   </div>
-  <div class="flex flex-wrap items-center gap-1.5 no-print">
-    <span class="pill pill-sky">Flota Bidones disp: {{ flota_bidon.disponible }}/{{ flota_bidon.total }}</span>
-    <button type="button" onclick="openModal('modal-cli-rapido-venta')" class="btn btn-xs btn-outline border-slate-300">+ Cliente rápido</button>
+  <div class="flex items-center gap-1.5 shrink-0">
+    <span class="hidden md:inline-flex pill pill-sky">Bidones: {{ flota_bidon.disponible }}/{{ flota_bidon.total }}</span>
+    <button type="button" onclick="openModal('modal-cli-rapido-venta')" class="hidden sm:inline-flex btn btn-xs btn-outline border-slate-300">+ Cliente</button>
     <button type="button" onclick="abrirNuevaVenta()" class="btn btn-xs btn-success text-white">+ Nueva Venta</button>
-    <a href="/productos" class="btn btn-xs btn-outline border-sky-300 text-sky-700">🏷️ Tarifas y Web →</a>
   </div>
 </nav>
 
@@ -247,40 +246,44 @@
       <span id="ventas-count-badge" class="text-[11px] text-slate-500 whitespace-nowrap">{{ ventas_pagina|length }} visible{{ '' if ventas_pagina|length == 1 else 's' }}</span>
     </div>
   </div>
+  <div class="text-[10.5px] text-slate-400 -mt-1 no-print">💡 Toca cualquier comprobante para ver Base, IGV, detalle de lotes y compartir PDF/Imagen por WhatsApp.</div>
   <table class="table table-xs w-full">
-    <thead><tr class="text-slate-500"><th>Fecha</th><th>Comprobante</th><th>Portal SUNAT</th><th>Cliente / Zona</th><th>Detalle y Lotes</th><th>Base</th><th>IGV</th><th>Total</th><th>Pagado / Estado</th><th>Acción</th></tr></thead>
+    <thead><tr class="text-slate-500"><th>Fecha / Comp.</th><th>Portal SUNAT</th><th>Cliente / Zona</th><th>Detalle</th><th class="text-right">Total / Base</th><th>Estado</th><th class="text-right">Acción</th></tr></thead>
     <tbody id="tbody-ventas">
       {% for v in ventas_pagina %}
-      <tr class="hover">
-        <td>{{ v.fecha }}</td>
-        <td class="font-mono text-sky-700 font-semibold">{{ v.tipo_doc }} · {{ v.comprobante }}</td>
+      <tr class="hover erp-row-clickable" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleVentaOficial({{ v.id }})">
+        <td class="whitespace-nowrap">
+          <div class="font-mono text-sky-700 font-semibold">{{ v.tipo_doc }} · {{ v.comprobante }}</div>
+          <div class="text-[10px] text-slate-400 tabular-nums">{{ v.fecha }}</div>
+        </td>
         <td class="whitespace-nowrap">
           {% if v.sunat_portal_estado == 'EMITIDO_PORTAL' %}
-          <span class="pill pill-green" title="Emitido manualmente en Portal SUNAT SOL">✅ {{ v.sunat_portal_nro or 'Emitido' }}</span>
+          <span class="pill pill-green py-0" title="Emitido manualmente en Portal SUNAT SOL">✅ {{ v.sunat_portal_nro or 'Emitido' }}</span>
           {% elif v.sunat_portal_estado == 'NO_APLICA' %}
-          <span class="pill pill-slate">No aplica</span>
+          <span class="pill pill-slate py-0">No aplica</span>
           {% else %}
-          <span class="pill pill-amber">⏳ Pendiente</span>
+          <span class="pill pill-amber py-0">⏳ Pend.</span>
           {% endif %}
           <button type="button" onclick="abrirPortalSunatModal({{ v.id }}, '{{ v.comprobante }}', '{{ v.sunat_portal_estado or 'PENDIENTE_PORTAL' }}', '{{ v.sunat_portal_nro or '' }}', '{{ v.sunat_nota_credito or '' }}')" class="btn btn-xs btn-ghost px-1 h-5 min-h-0" title="Registrar estado Portal SUNAT SOL / Nota de Crédito">✏️</button>
           {% if v.sunat_nota_credito %}<div class="text-[10px] font-bold text-rose-700 font-mono">NC: {{ v.sunat_nota_credito }}</div>{% endif %}
         </td>
         <td><a href="/clientes/{{ v.cliente_id }}" class="font-semibold hover:text-sky-700">{{ v.cliente }}</a><div class="text-[10px] text-slate-400">{{ v.zona }}</div></td>
-        <td class="space-y-0.5">
+        <td class="space-y-0.5 text-[11px]">
           {% for it in v['items'] %}
           <div>
             {{ it.cantidad }}x {{ it.producto }} @ S/{{ "%.2f"|format(it.precio_unit) }}
             {% if it.lote %}<span class="text-emerald-700 font-semibold">[{{ it.lote }}]</span>{% endif %}
-            {% if it.bonificacion_unidades %}<span class="pill pill-amber ml-1">+{{ it.bonificacion_unidades }} {{ it.bonificacion_producto }}</span>{% endif %}
+            {% if it.bonificacion_unidades %}<span class="pill pill-amber ml-1 py-0">+{{ it.bonificacion_unidades }} {{ it.bonificacion_producto }}</span>{% endif %}
           </div>
           {% endfor %}
-          {% if v.descuento_fidelidad %}<span class="text-[10px] text-amber-700">🎁 Desc. fidelidad -S/ {{ "%.2f"|format(v.descuento_monto) }}</span>{% endif %}
+          {% if v.descuento_fidelidad %}<span class="text-[10px] text-amber-700">🎁 Desc. -S/ {{ "%.2f"|format(v.descuento_monto) }}</span>{% endif %}
         </td>
-        <td class="tabular-nums">S/ {{ "%.2f"|format(v.base) }}</td>
-        <td class="tabular-nums">S/ {{ "%.2f"|format(v.igv) }}</td>
-        <td class="font-bold tabular-nums">S/ {{ "%.2f"|format(v.total) }}</td>
+        <td class="text-right tabular-nums whitespace-nowrap">
+          <div class="font-bold text-slate-900">S/ {{ "%.2f"|format(v.total) }}</div>
+          <div class="text-[10px] text-slate-400">B: {{ "%.2f"|format(v.base) }} · IGV: {{ "%.2f"|format(v.igv) }}</div>
+        </td>
         <td>
-          <span class="pill {{ 'pill-green' if v.estado_pago == 'PAGADO' else 'pill-amber' }}">{{ v.estado_pago }} (S/ {{ "%.2f"|format(v.pagado) }})</span>
+          <span class="pill {{ 'pill-green' if v.estado_pago == 'PAGADO' else 'pill-amber' }} py-0">{{ v.estado_pago }} (S/ {{ "%.2f"|format(v.pagado) }})</span>
           {% if v.estado_pago != 'PAGADO' %}
           <form method="post" action="/ventas/{{ v.id }}/cobro" class="mt-1 flex gap-1">
             <input type="hidden" name="fecha" value="{{ hoy }}" />
@@ -290,11 +293,12 @@
           </form>
           {% endif %}
         </td>
-        <td class="whitespace-nowrap space-x-1">
-          <a href="/comprobantes/venta/{{ v.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700" title="Imprimir Boleta/Factura">🖨️ Imprimir</a>
-          <button type="button" onclick='editarVenta({{ v|tojson }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar venta">✏️ Editar</button>
+        <td class="text-right whitespace-nowrap space-x-0.5">
+          <a href="/comprobantes/venta/{{ v.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 px-1.5" title="Imprimir Boleta/Factura">🖨️</a>
+          <button type="button" onclick="abrirDetalleVentaOficial({{ v.id }})" class="btn btn-xs btn-ghost text-slate-700 px-1.5" title="Ver detalle y WA">👁️</button>
+          <button type="button" onclick='editarVenta({{ v|tojson }})' class="btn btn-xs btn-ghost border border-slate-200 px-1.5" title="Editar venta">✏️</button>
           <form method="post" action="/ventas/{{ v.id }}/anular" class="inline" onsubmit="return confirm('¿Anular venta y restaurar stock?')">
-            <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Anular venta">Anular</button>
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600 px-1.5" title="Anular venta">✕</button>
           </form>
         </td>
       </tr>
@@ -714,5 +718,44 @@ async function registrarVentaUI() {
 }
 
 agregarLineaVenta('BID20R', getMinVenta('BID20R'));
+
+const VENTAS_OF_MAP = Object.fromEntries(({{ ventas_pagina | tojson }}).map(x => [x.id, x]));
+function abrirDetalleVentaOficial(id) {
+  const v = VENTAS_OF_MAP[id];
+  if (!v) return;
+  const saldo = Math.max(0, +(Number(v.total || 0) - Number(v.pagado || 0)).toFixed(2));
+  const itemsTxt = (v.items || []).map(it =>
+    `${it.cantidad}× ${it.producto} @ S/${Number(it.precio_unit || 0).toFixed(2)}${it.lote ? ' [' + it.lote + ']' : ''}${it.bonificacion_unidades ? ' (+' + it.bonificacion_unidades + ')' : ''}`
+  ).join(' · ');
+  const badges = [
+    { text: `${v.tipo_doc} · ${v.comprobante}`, cls: 'pill-sky' },
+    { text: v.estado_pago || 'PENDIENTE', cls: v.estado_pago === 'PAGADO' ? 'pill-green' : 'pill-amber' },
+    { text: v.sunat_portal_estado === 'EMITIDO_PORTAL' ? '✅ SOL Emitido' : (v.sunat_portal_estado === 'NO_APLICA' ? 'No aplica' : '⏳ SOL Pendiente'), cls: v.sunat_portal_estado === 'EMITIDO_PORTAL' ? 'pill-green' : 'pill-amber' },
+  ];
+  abrirDetalleRegistro({
+    title: `${v.tipo_doc === '01' ? 'Factura' : 'Boleta'} ${v.comprobante}`,
+    subtitle: `${v.cliente || ''} · ${v.fecha || ''}`,
+    badges,
+    rows: [
+      ['Cliente', v.cliente],
+      ['Zona', v.zona || '—'],
+      ['Detalle / Lotes', itemsTxt || '—'],
+      ['Base Imponible', `S/ ${Number(v.base || 0).toFixed(2)}`],
+      ['IGV (18%)', `S/ ${Number(v.igv || 0).toFixed(2)}`],
+      ['Descuento fidelidad', v.descuento_fidelidad ? `-S/ ${Number(v.descuento_monto || 0).toFixed(2)}` : ''],
+      ['Total', `S/ ${Number(v.total || 0).toFixed(2)}`],
+      ['Pagado', `S/ ${Number(v.pagado || 0).toFixed(2)} (${v.medio_pago || '—'})`],
+      ['Saldo pendiente', saldo > 0.01 ? `S/ ${saldo.toFixed(2)}` : ''],
+      ['Portal SUNAT SOL', v.sunat_portal_nro || v.sunat_portal_estado || 'PENDIENTE_PORTAL'],
+      ['Nota de Crédito SOL', v.sunat_nota_credito || ''],
+    ],
+    actions: [
+      { label: '🖨️ Imprimir', cls: 'btn-outline border-emerald-400 text-emerald-700 bg-white', href: `/comprobantes/venta/${v.id}`, target: '_blank' },
+      { label: '📲 PDF WA', cls: 'btn-success text-white', keepOpen: true, onclick: (b) => compartirPdfWhatsApp(`/comprobantes/venta/${v.id}/pdf`, `comprobante_${v.comprobante}.pdf`, '', b) },
+      { label: '🖼️ Imagen WA', cls: 'bg-emerald-600 text-white border-emerald-600', keepOpen: true, onclick: (b) => compartirImagenWhatsApp(`/api/comprobantes/venta/${v.id}/doc-data`, `comprobante_${v.comprobante}.png`, '', b) },
+      { label: '✏️ Editar', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => editarVenta(v) },
+    ],
+  });
+}
 </script>
 {% endblock %}

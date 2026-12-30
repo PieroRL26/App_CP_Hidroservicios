@@ -1,15 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Hub Clientes y Reparto" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5">
-    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 👥 Clientes CRM</a>{% endif %}
-    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar Multi-Producto</a>{% endif %}
-    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-primary text-white">3. 🚚 Hojas de Ruta</a>{% endif %}
+<nav aria-label="Hub Clientes y Reparto" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 👥 Clientes</a>{% endif %}
+    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar</a>{% endif %}
+    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-primary text-white">3. 🚚 Rutas</a>{% endif %}
+    {% if can('productos') %}<a href="/productos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🏷️ Catálogo y Web</a>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-1.5 no-print">
-    <a href="/radar-reposicion" class="btn btn-xs btn-outline border-sky-300 text-sky-700">📡 Crear desde Radar</a>
-    <button type="button" onclick="openModal('modal-nueva-hoja-manual')" class="btn btn-xs btn-primary text-white">+ Nueva Hoja Manual</button>
+  <div class="flex items-center gap-1.5 shrink-0">
+    <a href="/radar-reposicion" class="hidden sm:inline-flex btn btn-xs btn-outline border-sky-300 text-sky-700">📡 Desde Radar</a>
+    <button type="button" onclick="openModal('modal-nueva-hoja-manual')" class="btn btn-xs btn-primary text-white">+ Nueva Hoja</button>
   </div>
 </nav>
 
