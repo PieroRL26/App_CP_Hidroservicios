@@ -2685,18 +2685,21 @@ def crear_compra(conn, d: Dict[str, Any]) -> int:
     qty = float(d.get("item_cantidad") or 0)
     if c["grupo"] == "INVENTARIO" and (not item_id or qty <= 0):
         raise BusinessError("Para compras de inventario seleccione el insumo y la cantidad recibida.")
+    fase_c = (d.get("periodo_contable") or "OPERATIVO").strip().upper()
+    if fase_c not in ("PREOPERATIVO", "OPERATIVO"):
+        fase_c = "OPERATIVO"
     cid = conn.execute(
         "INSERT INTO compras(fecha,tipo_doc,serie,numero,prov_doc_tipo,prov_doc_num,prov_nombre,categoria,grupo,"
         "cuenta_pcge,descripcion,moneda,tipo_cambio,base,igv,no_gravado,total,retencion,impuesto_1683,constancia,"
         "medio_pago,nro_operacion,bancarizacion_requerida,bancarizado,cumple_requisitos,credito_fiscal,"
-        "costo_contable,tratamiento_renta,motivo_observacion,item_id,item_cantidad) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "costo_contable,tratamiento_renta,motivo_observacion,periodo_contable,item_id,item_cantidad) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (d["fecha"], c["tipo_doc"], d.get("serie"), d.get("numero"), d.get("prov_doc_tipo") or "6",
          d.get("prov_doc_num"), d.get("prov_nombre"), c["categoria"], c["grupo"], c["cuenta_pcge"],
          d.get("descripcion"), c["moneda"], c["tipo_cambio"], c["base"], c["igv"], c["no_gravado"], c["total"],
          c["retencion"], c["impuesto_1683"], c["constancia"], c["medio_pago"], c["nro_operacion"],
          c["bancarizacion_requerida"], c["bancarizado"], c["cumple_requisitos"], c["credito_fiscal"],
-         c["costo_contable"], c["tratamiento_renta"], c["motivo_observacion"], item_id, qty or None)).lastrowid
+         c["costo_contable"], c["tratamiento_renta"], c["motivo_observacion"], fase_c, item_id, qty or None)).lastrowid
     if c["grupo"] == "INVENTARIO":
         inv_ingreso(conn, item_id, d["fecha"], qty, c["costo_contable"] / qty,
                     f"Compra {d.get('serie') or ''}-{d.get('numero') or ''}", compra_id=cid)
@@ -2878,10 +2881,11 @@ def liquidacion_621(conn) -> List[Dict]:
     uit = cfg_float(cfg, "uit")
     vent = {r["p"]: r for r in rows(conn.execute(
         "SELECT substr(fecha,1,4)||substr(fecha,6,2) p, SUM(base) base, SUM(igv) igv, SUM(total) total, COUNT(*) n "
-        "FROM ventas GROUP BY p"))}
+        "FROM ventas WHERE COALESCE(periodo_contable,'OPERATIVO')='OPERATIVO' GROUP BY p"))}
     comp = {r["p"]: r for r in rows(conn.execute(
         "SELECT substr(fecha,1,4)||substr(fecha,6,2) p, SUM(CASE WHEN credito_fiscal>0 THEN base ELSE 0 END) base_cf, "
-        "SUM(credito_fiscal) cf, SUM(igv) igv_doc, SUM(retencion) ret FROM compras GROUP BY p"))}
+        "SUM(credito_fiscal) cf, SUM(igv) igv_doc, SUM(retencion) ret FROM compras "
+        "WHERE COALESCE(periodo_contable,'OPERATIVO')='OPERATIVO' GROUP BY p"))}
     saldo = 0.0
     acum_anio: Dict[str, float] = defaultdict(float)
     res = []
@@ -2913,7 +2917,8 @@ def liquidacion_621(conn) -> List[Dict]:
 
 def gastos_por_periodo(conn, d1: str, d2: str) -> Dict[str, float]:
     g = defaultdict(float)
-    for r in conn.execute("SELECT grupo, tratamiento_renta, SUM(costo_contable) s FROM compras WHERE fecha BETWEEN ? AND ? "
+    for r in conn.execute("SELECT grupo, tratamiento_renta, SUM(costo_contable) s FROM compras "
+                          "WHERE fecha BETWEEN ? AND ? AND COALESCE(periodo_contable,'OPERATIVO')='OPERATIVO' "
                           "GROUP BY grupo, tratamiento_renta", (d1, d2)):
         g[r["grupo"]] += r["s"] or 0
         if r["tratamiento_renta"] == "NO_DEDUCIBLE" and r["grupo"] in ("COGS", "OPEX", "NO_DEDUCIBLE"):
@@ -2925,7 +2930,7 @@ def gastos_por_periodo(conn, d1: str, d2: str) -> Dict[str, float]:
 
 def resultados_rango(conn, d1: str, d2: str) -> Dict[str, float]:
     ventas = conn.execute("SELECT COALESCE(SUM(base),0), COALESCE(SUM(costo_total),0), COALESCE(SUM(total),0) "
-                          "FROM ventas WHERE fecha BETWEEN ? AND ?", (d1, d2)).fetchone()
+                          "FROM ventas WHERE fecha BETWEEN ? AND ? AND COALESCE(periodo_contable,'OPERATIVO')='OPERATIVO'", (d1, d2)).fetchone()
     g = gastos_por_periodo(conn, d1, d2)
     depr = depreciacion_rango(conn, d1, d2)
     ingresos, cmv = ventas[0], ventas[1]
@@ -2999,8 +3004,11 @@ def regularizacion_anual(conn, anio: int) -> Dict[str, Any]:
     uit = cfg_float(cfg, "uit")
     d1, d2 = f"{anio}-01-01", f"{anio}-12-31"
     r = resultados_rango(conn, d1, d2)
-    compras_factura = conn.execute("SELECT COALESCE(SUM(base),0) FROM compras WHERE tipo_doc='01' AND fecha BETWEEN ? AND ?",
-                                   (d1, d2)).fetchone()[0]
+    compras_factura = conn.execute(
+        "SELECT COALESCE(SUM(base),0) FROM compras WHERE tipo_doc='01' AND fecha BETWEEN ? AND ? "
+        "AND COALESCE(periodo_contable,'OPERATIVO')='OPERATIVO'",
+        (d1, d2),
+    ).fetchone()[0]
     limite_boletas = min(compras_factura * LIMITE_BOLETAS_RUS_PCT, LIMITE_BOLETAS_RUS_UIT * uit)
     exceso_boletas = max(0.0, r["boletas"] - limite_boletas)
     adiciones = r["no_deducible"] + exceso_boletas
@@ -6791,5 +6799,185 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
         "pedidos_programados": pedidos_programados,
         "programados_resumen": programados_resumen,
         "gastos": gastos,
+    }
+
+
+def resumen_consolidado_negocio(
+    conn, anio: int, mes: Optional[str] = None, fase: str = "TODOS"
+) -> Dict[str, Any]:
+    """Consolidado unificado de TODO el negocio (Hielo/Pedidos + Oficial RUC) sin doble conteo.
+
+    * Excluye `hielo_ventas` con `venta_oficial_id IS NOT NULL` (evita duplicar con `ventas`).
+    * Excluye `hielo_gastos` con `compra_oficial_id IS NOT NULL` (evita duplicar con `compras`).
+    * Separa estrictamente `PREOPERATIVO` (antes de RUC) vs `OPERATIVO` (con RUC / SUNAT).
+    """
+    fase_norm = (fase or "TODOS").strip().upper()
+    if fase_norm not in ("TODOS", "PREOPERATIVO", "OPERATIVO"):
+        fase_norm = "TODOS"
+
+    anio_i = int(anio)
+    mes_norm = (mes or "").strip()[:7] if mes else ""
+    es_mes = len(mes_norm) == 7 and mes_norm[4] == "-"
+
+    def _in_period(fecha_str: str) -> bool:
+        f = str(fecha_str or "")[:10]
+        if es_mes:
+            return f[:7] == mes_norm
+        return f[:4] == f"{anio_i:04d}"
+
+    def _blank_bucket() -> Dict[str, Any]:
+        return {"ventas": 0.0, "cobrado": 0.0, "por_cobrar": 0.0, "gastos": 0.0, "flujo_neto": 0.0, "pedidos": 0}
+
+    por_fase: Dict[str, Dict[str, Any]] = {
+        "PREOPERATIVO": _blank_bucket(),
+        "OPERATIVO": _blank_bucket(),
+    }
+    serie_map: Dict[str, Dict[str, Any]] = {
+        f"{anio_i:04d}-{m:02d}": {
+            "periodo": f"{anio_i:04d}-{m:02d}",
+            "preop_ingresos": 0.0,
+            "preop_gastos": 0.0,
+            "oper_ingresos": 0.0,
+            "oper_gastos": 0.0,
+            "ingresos_total": 0.0,
+            "gastos_total": 0.0,
+            "flujo_neto": 0.0,
+            "saldo_acumulado": 0.0,
+        }
+        for m in range(1, 13)
+    }
+
+    # 1. Ventas de pedidos / hielo NO convertidas a comprobante oficial
+    hv_rows = rows(conn.execute(
+        "SELECT id, fecha, total, pagado, COALESCE(periodo_contable,'PREOPERATIVO') AS fase, "
+        "COALESCE(estado_entrega,'ENTREGADO') AS estado_entrega "
+        "FROM hielo_ventas WHERE COALESCE(anulada,0)=0 AND venta_oficial_id IS NULL"
+    ))
+    for hv in hv_rows:
+        f_nom = "OPERATIVO" if (hv["fase"] or "").upper() == "OPERATIVO" else "PREOPERATIVO"
+        tot = float(hv["total"] or 0.0)
+        pag = float(hv["pagado"] or 0.0)
+        ent = (hv["estado_entrega"] or "ENTREGADO").upper() == "ENTREGADO"
+        if _in_period(hv["fecha"]):
+            if ent:
+                por_fase[f_nom]["ventas"] += tot
+                por_fase[f_nom]["pedidos"] += 1
+            por_fase[f_nom]["cobrado"] += pag
+            por_fase[f_nom]["por_cobrar"] += max(0.0, tot - pag)
+        p_key = str(hv["fecha"] or "")[:7]
+        if p_key in serie_map:
+            if f_nom == "PREOPERATIVO":
+                serie_map[p_key]["preop_ingresos"] += pag
+            else:
+                serie_map[p_key]["oper_ingresos"] += pag
+
+    # 2. Ventas oficiales (Boletas / Facturas en tabla `ventas`)
+    v_rows = rows(conn.execute(
+        "SELECT id, fecha, total, pagado, COALESCE(periodo_contable,'OPERATIVO') AS fase FROM ventas"
+    ))
+    for v in v_rows:
+        f_nom = "PREOPERATIVO" if (v["fase"] or "").upper() == "PREOPERATIVO" else "OPERATIVO"
+        tot = float(v["total"] or 0.0)
+        pag = float(v["pagado"] or 0.0)
+        if _in_period(v["fecha"]):
+            por_fase[f_nom]["ventas"] += tot
+            por_fase[f_nom]["pedidos"] += 1
+            por_fase[f_nom]["cobrado"] += pag
+            por_fase[f_nom]["por_cobrar"] += max(0.0, tot - pag)
+        p_key = str(v["fecha"] or "")[:7]
+        if p_key in serie_map:
+            if f_nom == "PREOPERATIVO":
+                serie_map[p_key]["preop_ingresos"] += pag
+            else:
+                serie_map[p_key]["oper_ingresos"] += pag
+
+    # 3. Gastos rápidos / operativos (hielo_gastos sin compra_oficial_id)
+    hg_rows = rows(conn.execute(
+        "SELECT *, COALESCE(periodo_contable,'PREOPERATIVO') AS fase "
+        "FROM hielo_gastos WHERE compra_oficial_id IS NULL ORDER BY fecha DESC, id DESC"
+    ))
+    gastos_operativos: List[Dict[str, Any]] = []
+    for hg in hg_rows:
+        f_nom = "OPERATIVO" if (hg["fase"] or "").upper() == "OPERATIVO" else "PREOPERATIVO"
+        mto = float(hg["monto"] or 0.0)
+        if _in_period(hg["fecha"]):
+            por_fase[f_nom]["gastos"] += mto
+            if fase_norm == "TODOS" or fase_norm == f_nom:
+                gastos_operativos.append(hg)
+        p_key = str(hg["fecha"] or "")[:7]
+        if p_key in serie_map:
+            if f_nom == "PREOPERATIVO":
+                serie_map[p_key]["preop_gastos"] += mto
+            else:
+                serie_map[p_key]["oper_gastos"] += mto
+
+    # 4. Compras formales (tabla `compras`)
+    c_rows = rows(conn.execute(
+        "SELECT id, fecha, total, COALESCE(periodo_contable,'OPERATIVO') AS fase FROM compras"
+    ))
+    for c in c_rows:
+        f_nom = "PREOPERATIVO" if (c["fase"] or "").upper() == "PREOPERATIVO" else "OPERATIVO"
+        mto = float(c["total"] or 0.0)
+        if _in_period(c["fecha"]):
+            por_fase[f_nom]["gastos"] += mto
+        p_key = str(c["fecha"] or "")[:7]
+        if p_key in serie_map:
+            if f_nom == "PREOPERATIVO":
+                serie_map[p_key]["preop_gastos"] += mto
+            else:
+                serie_map[p_key]["oper_gastos"] += mto
+
+    for f_nom in ("PREOPERATIVO", "OPERATIVO"):
+        b = por_fase[f_nom]
+        b["ventas"] = r2(b["ventas"])
+        b["cobrado"] = r2(b["cobrado"])
+        b["por_cobrar"] = r2(b["por_cobrar"])
+        b["gastos"] = r2(b["gastos"])
+        b["flujo_neto"] = r2(b["cobrado"] - b["gastos"])
+        b["margen_pct"] = r2((b["flujo_neto"] / b["cobrado"] * 100.0)) if b["cobrado"] > 0 else 0.0
+
+    if fase_norm == "TODOS":
+        tp = {
+            "ventas": r2(por_fase["PREOPERATIVO"]["ventas"] + por_fase["OPERATIVO"]["ventas"]),
+            "cobrado": r2(por_fase["PREOPERATIVO"]["cobrado"] + por_fase["OPERATIVO"]["cobrado"]),
+            "por_cobrar": r2(por_fase["PREOPERATIVO"]["por_cobrar"] + por_fase["OPERATIVO"]["por_cobrar"]),
+            "gastos": r2(por_fase["PREOPERATIVO"]["gastos"] + por_fase["OPERATIVO"]["gastos"]),
+            "pedidos": int(por_fase["PREOPERATIVO"]["pedidos"] + por_fase["OPERATIVO"]["pedidos"]),
+        }
+        tp["flujo_neto"] = r2(tp["cobrado"] - tp["gastos"])
+        tp["margen_pct"] = r2((tp["flujo_neto"] / tp["cobrado"] * 100.0)) if tp["cobrado"] > 0 else 0.0
+    else:
+        tp = dict(por_fase[fase_norm])
+
+    saldo_acum = 0.0
+    serie_anual_12m: List[Dict[str, Any]] = []
+    for k in sorted(serie_map.keys()):
+        s = serie_map[k]
+        s["preop_ingresos"] = r2(s["preop_ingresos"])
+        s["preop_gastos"] = r2(s["preop_gastos"])
+        s["oper_ingresos"] = r2(s["oper_ingresos"])
+        s["oper_gastos"] = r2(s["oper_gastos"])
+        if fase_norm == "PREOPERATIVO":
+            ing_f, gas_f = s["preop_ingresos"], s["preop_gastos"]
+        elif fase_norm == "OPERATIVO":
+            ing_f, gas_f = s["oper_ingresos"], s["oper_gastos"]
+        else:
+            ing_f = r2(s["preop_ingresos"] + s["oper_ingresos"])
+            gas_f = r2(s["preop_gastos"] + s["oper_gastos"])
+        s["ingresos_total"] = ing_f
+        s["gastos_total"] = gas_f
+        s["flujo_neto"] = r2(ing_f - gas_f)
+        saldo_acum = r2(saldo_acum + s["flujo_neto"])
+        s["saldo_acumulado"] = saldo_acum
+        serie_anual_12m.append(s)
+
+    return {
+        "fase": fase_norm,
+        "anio": anio_i,
+        "mes": mes_norm,
+        "por_fase": por_fase,
+        "totales_periodo": tp,
+        "serie_anual_12m": serie_anual_12m,
+        "gastos_operativos": gastos_operativos,
     }
 

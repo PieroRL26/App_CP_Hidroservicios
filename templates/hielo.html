@@ -12,6 +12,19 @@
   'AJUSTE_SALIDA': 'Ajuste salida (-)'
 } %}
 
+<!-- Hub Comercial Unificado -->
+<nav aria-label="Flujo comercial" class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 no-print">
+  <div class="flex flex-wrap items-center gap-1.5">
+    <a href="/pedidos" class="btn btn-xs btn-primary text-white">1. 📦 Pedidos y Entregas</a>
+    {% if can('ventas') %}<a href="/ventas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 🧾 Facturación Oficial</a>{% endif %}
+    {% if can('cotizaciones') %}<a href="/cotizaciones" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 📋 Cotizaciones</a>{% endif %}
+    {% if can('comprobantes') %}<a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🖨️ Boletas y Plantilla</a>{% endif %}
+  </div>
+  <div class="flex flex-wrap items-center gap-1.5">
+    {% if can('finanzas') %}<a href="/flujo-caja?fase={{ fase }}" class="btn btn-xs btn-outline border-emerald-300 text-emerald-800 bg-white">💵 Caja Consolidada →</a>{% endif %}
+  </div>
+</nav>
+
 <!-- Cabecera Compacta Operación Hielo (texto explicativo en botón ⓘ) -->
 <div class="rounded-2xl border {{ 'border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50' if modo_operacion == 'OPERATIVO' else 'border-amber-200 bg-gradient-to-r from-amber-50 via-cyan-50 to-white' }} px-3.5 py-2.5 shadow-2xs space-y-2">
   <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">

@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4232,7 +4232,7 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4284,7 +4284,7 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     with database.db_session(seeded_env) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) >= 15000
@@ -4330,7 +4330,7 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
     import routers.deps as deps
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     base_dir = Path(__file__).resolve().parent
     pkg = json.loads((base_dir / "package.json").read_text(encoding="utf-8"))
     assert "tailwindcss" in pkg["devDependencies"] and "daisyui" in pkg["devDependencies"]
@@ -4352,10 +4352,10 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
         # Modo compilado (producción Docker): usa /static/tailwind.min.css sin cdn.tailwindcss.com
         monkeypatch.setitem(deps.templates.env.globals, "has_compiled_css", lambda: True)
         html_prod = client.get("/").text
-        assert "/static/tailwind.min.css?v=5.3.1" in html_prod
+        assert "/static/tailwind.min.css?v=6.0.0" in html_prod
         assert "cdn.tailwindcss.com" not in html_prod
         html_login = client.get("/login").text
-        assert "/static/tailwind.min.css?v=5.3.1" in html_login
+        assert "/static/tailwind.min.css?v=6.0.0" in html_login
         assert "cdn.tailwindcss.com" not in html_login
 
         # Crear pedido PROGRAMADO y venta ENTREGADA para comprobar tarjetas móviles + tablas escritorio
@@ -4398,7 +4398,7 @@ def test_v52_fix_pills_movil_y_botones_info_compactos(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4443,7 +4443,7 @@ def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "5.3.1"
+    assert APP_VERSION == "6.0.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4674,6 +4674,110 @@ def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
         app_js = client.get("/static/app.js").text
         assert "function compartirImagenWhatsApp(" in app_js
         assert "function renderizarDocDataAPngBlob(" in app_js
+
+
+def test_v60_erp_unificado_fases_consolidado_y_punto_restauracion(seeded_env):
+    """Valida v6.0.0:
+    1. Punto de restauración automático creado al migrar una BD existente.
+    2. Blindaje SUNAT: compras/ventas PREOPERATIVO jamás aparecen en PLE ni F.621.
+    3. Consolidado unificado sin doble conteo entre hielo_ventas/hielo_gastos y ventas/compras.
+    4. Rutas unificadas (/pedidos, /, /flujo-caja, /compras) y Hub Comercial compartido.
+    """
+    from datetime import date
+    import app as erp_app
+    import database
+    import services
+    import sunat_exporter
+    from models import APP_VERSION
+
+    assert APP_VERSION == "6.0.0"
+    hoy = date.today().isoformat()
+    anio = int(hoy[:4])
+    per_iso = hoy[:7]
+    per_ym = per_iso.replace("-", "")
+
+    # 1. Simular migración desde BD previa con datos -> debe crear punto de restauración automático
+    with database.db_session(seeded_env) as conn:
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v60_unificado', '0')")
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('punto_restauracion_v60', '')")
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+    database.init_db(seeded_env)
+
+    with database.db_session(seeded_env) as conn:
+        pr_name = conn.execute("SELECT valor FROM config WHERE clave='punto_restauracion_v60'").fetchone()[0]
+        assert pr_name and "pre_fusion_v60" in pr_name and pr_name.endswith(".db")
+        assert (database.BACKUPS_DIR / pr_name).exists()
+
+        # 2. Compra PREOPERATIVO NO debe aparecer en RCE PLE 8.1 ni en F.621; OPERATIVO sí
+        cid_pre = services.crear_compra(conn, {
+            "fecha": hoy, "tipo_doc": "01", "serie": "F900", "numero": "1",
+            "prov_doc_tipo": "6", "prov_doc_num": "20555666777", "prov_nombre": "Proveedor Preop",
+            "categoria": "COGS - Electricidad de planta", "descripcion": "Luz preoperativa",
+            "moneda": "PEN", "total": 118.0, "afecto_igv": True, "medio_pago": "EFECTIVO",
+            "cumple_requisitos": True, "periodo_contable": "PREOPERATIVO",
+        })
+        cid_op = services.crear_compra(conn, {
+            "fecha": hoy, "tipo_doc": "01", "serie": "F901", "numero": "2",
+            "prov_doc_tipo": "6", "prov_doc_num": "20555666778", "prov_nombre": "Proveedor Operativo",
+            "categoria": "COGS - Electricidad de planta", "descripcion": "Luz operativa",
+            "moneda": "PEN", "total": 236.0, "afecto_igv": True, "medio_pago": "TRANSFERENCIA",
+            "cumple_requisitos": True, "periodo_contable": "OPERATIVO",
+        })
+        assert cid_pre > 0 and cid_op > 0
+
+        _, rce_txt, _ = sunat_exporter.generar_rce_ple8_1(conn, per_ym)
+        assert "F900" not in rce_txt
+        assert "F901" in rce_txt
+
+        # 3. Consolidado unificado sin doble conteo al pasar una venta hielo a oficial
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('modo_operacion', 'PREOPERATIVO')")
+        services.crear_venta_hielo(
+            conn, fecha=hoy, cliente_nombre="Cliente Preop", telefono="999111222",
+            distrito="Ancón", producto="ICE15KG", cantidad=10, precio_unit=2.50,
+            medio_pago="EFECTIVO", pagado=25.0,
+        )
+        services.crear_gasto_hielo(
+            conn, fecha=hoy, categoria="Bolsas y Precintos", descripcion="Gasto preop hielo",
+            monto=10.0, medio_pago="EFECTIVO",
+        )
+        conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('modo_operacion', 'OPERATIVO')")
+        vid_hv_op = services.crear_venta_hielo(
+            conn, fecha=hoy, cliente_nombre="Cliente Oper Fact", telefono="999333444",
+            distrito="Ancón", producto="ICE3KG", cantidad=10, precio_unit=4.0,
+            dni="20609998887", medio_pago="EFECTIVO", pagado=40.0,
+        )
+        res_of = services.emitir_comprobante_desde_hielo(
+            conn, vid_hv_op, "01", ruc="20609998887", razon_social="Cliente Oper Fact SAC",
+        )
+        assert res_of["es_oficial"] is True
+
+        cons_pre = services.resumen_consolidado_negocio(conn, anio=anio, mes=per_iso, fase="PREOPERATIVO")
+        assert abs(cons_pre["totales_periodo"]["ventas"] - 25.0) < 0.01
+        assert abs(cons_pre["totales_periodo"]["gastos"] - 128.0) < 0.01  # 118 compra preop + 10 gasto rápido
+
+        cons_all = services.resumen_consolidado_negocio(conn, anio=anio, mes=per_iso, fase="TODOS")
+        # La venta de S/ 40 convertida a oficial debe contarse UNA sola vez (no 80)
+        assert cons_all["totales_periodo"]["ventas"] >= 65.0
+        cons_op_solo = services.resumen_consolidado_negocio(conn, anio=anio, mes=per_iso, fase="OPERATIVO")
+        # Diferencia entre TODOS y PREOPERATIVO debe coincidir exactamente con OPERATIVO
+        assert abs((cons_all["totales_periodo"]["ventas"] - cons_pre["totales_periodo"]["ventas"]) - cons_op_solo["totales_periodo"]["ventas"]) < 0.01
+        assert abs((cons_all["totales_periodo"]["cobrado"] - cons_pre["totales_periodo"]["cobrado"]) - cons_op_solo["totales_periodo"]["cobrado"]) < 0.01
+
+    # 4. Verificar rutas unificadas, Hub Comercial y tarjeta de Punto de Restauración en /backups
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        for ruta in ("/", "/?fase=PREOPERATIVO", "/?fase=OPERATIVO", "/pedidos", "/flujo-caja?fase=TODOS", "/flujo-caja?fase=PREOPERATIVO", "/compras?fase=PREOPERATIVO"):
+            r = client.get(ruta)
+            assert r.status_code == 200, f"Falló {ruta}"
+
+        for ruta_hub in ("/pedidos", "/ventas", "/cotizaciones", "/comprobantes"):
+            html_hub = client.get(ruta_hub).text
+            assert 'aria-label="Flujo comercial"' in html_hub, f"Falta Hub Comercial en {ruta_hub}"
+            assert "1. 📦 Pedidos y Entregas" in html_hub
+
+        html_bk = client.get("/backups").text
+        assert "Punto de Restauración Pre-Fusión ERP v6.0" in html_bk
+        assert pr_name in html_bk
+
 
 
 

@@ -38,7 +38,7 @@ from models import (
     CATEGORIAS_GASTO_HIELO, MEDIOS_PAGO_VENTA, PRODUCTOS_HIELO,
     TIPOS_ADQ_EQUIPO, TIPOS_EQUIPO_HIELO, TIPOS_MOV_HIELO, UBICACIONES_HIELO,
 )
-from routers.deps import base_ctx, redir, require_module, templates, to_float
+from routers.deps import base_ctx, redir, require_module, safe_next_url, templates, to_float
 from services import (
     BusinessError,
     actualizar_gasto_hielo,
@@ -151,6 +151,7 @@ def _codigo_oficial_hielo(conn, v: dict) -> str:
 
 
 @router.get("/hielo", response_class=HTMLResponse)
+@router.get("/pedidos", response_class=HTMLResponse)
 @router.get("/gestion-paralela", response_class=HTMLResponse)
 def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS", last_venta_id: int = 0):
     per = _periodo_valido(periodo)
@@ -1119,8 +1120,10 @@ def post_hielo_gasto(
     medio_pago: str = Form("EFECTIVO"),
     observaciones: str = Form(""),
     periodo: str = Form(""),
+    next_url: str = Form(""),
 ):
     per = _periodo_valido(periodo or fecha[:7])
+    dest_ok = safe_next_url(next_url, f"/hielo?periodo={per}") if (next_url or "").strip() else f"/hielo?periodo={per}"
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
@@ -1137,11 +1140,11 @@ def post_hielo_gasto(
             )
             security.log_audit(
                 conn, user, "hielo", "CREAR_GASTO_HIELO", "hielo_gasto", gid,
-                f"Gasto hielo #{gid}: {categoria} - S/ {float(to_float(monto) or 0.0):.2f}",
+                f"Gasto rápido #{gid}: {categoria} - S/ {float(to_float(monto) or 0.0):.2f}",
             )
-        return redir(f"/hielo?periodo={per}", msg="Gasto de hielo registrado en caja independiente.")
+        return redir(dest_ok, msg="Gasto operativo registrado correctamente.")
     except (BusinessError, ValueError) as exc:
-        return redir(f"/hielo?periodo={per}", err=str(exc))
+        return redir(dest_ok, err=str(exc))
 
 
 @router.post("/hielo/gastos/{gasto_id}/editar")

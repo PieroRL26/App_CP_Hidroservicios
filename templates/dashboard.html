@@ -20,11 +20,58 @@
     {% if lineas_activas.servicios %}<span class="pill pill-green">🛠️ Servicios</span>{% endif %}
   </div>
   <div class="flex flex-wrap items-center gap-1.5">
-    <a href="/hielo" class="btn btn-primary btn-xs text-white">🧊 Hielo →</a>
+    <div class="flex flex-wrap items-center gap-1 bg-white/80 border border-slate-200 rounded-xl p-0.5 text-[11px]">
+      <a href="/?fase=TODOS" class="btn btn-xs h-6 min-h-0 {{ 'btn-neutral text-white' if fase == 'TODOS' else 'btn-ghost text-slate-600' }}">📊 Todo</a>
+      <a href="/?fase=PREOPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost text-amber-800' }}">🟡 Preop.</a>
+      <a href="/?fase=OPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost text-emerald-700' }}">🟢 Oper.</a>
+    </div>
+    <a href="/pedidos" class="btn btn-primary btn-xs text-white">📦 Pedidos →</a>
+    <a href="/flujo-caja?fase={{ fase }}" class="btn btn-outline btn-xs border-emerald-400 text-emerald-800 bg-white">💵 Caja</a>
     <a href="/hielo#simulador" class="btn btn-outline btn-xs border-cyan-400 text-cyan-800">📈 Simulador</a>
     <a href="/configuracion#lineas" class="btn btn-ghost btn-xs border border-slate-200 bg-white">⚙️ Líneas</a>
   </div>
 </div>
+
+<!-- 0. RESUMEN CONSOLIDADO DEL NEGOCIO (PREOPERATIVO VS OPERATIVO SIN DOBLE CONTEO) -->
+{% set cp = consolidado.totales_periodo %}
+{% set cf_pre = consolidado.por_fase.PREOPERATIVO %}
+{% set cf_op = consolidado.por_fase.OPERATIVO %}
+<section class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-1.5 flex-wrap">
+      <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Resumen Consolidado · {{ mes_ref_hielo }}</h2>
+      <span class="pill {{ 'pill-amber' if fase == 'PREOPERATIVO' else ('pill-green' if fase == 'OPERATIVO' else 'pill-slate') }}">{{ 'Solo Preoperativo' if fase == 'PREOPERATIVO' else ('Solo Operativo RUC' if fase == 'OPERATIVO' else 'Preop. + Oper. (sin duplicar)') }}</span>
+      <button type="button" class="erp-info-btn" aria-label="Cómo se consolida" title="Ver detalles" onclick="abrirInfoAyuda('ERP Unificado sin Doble Conteo', 'Suma automáticamente pedidos/ventas de Hielo (no facturados aún), ventas oficiales (Boleta/Factura), gastos rápidos y compras formales. Puedes filtrar por Todo, Preoperativo (antes de RUC) u Operativo (con RUC/SUNAT).')">i</button>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
+      <span class="text-amber-800">🟡 Preop.: <strong>S/ {{ '{:,.2f}'.format(cf_pre.flujo_neto) }}</strong></span>
+      <span class="text-slate-300">|</span>
+      <span class="text-emerald-700">🟢 Oper. RUC: <strong>S/ {{ '{:,.2f}'.format(cf_op.flujo_neto) }}</strong></span>
+    </div>
+  </div>
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+    <div class="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+      <div class="text-[10px] font-bold uppercase text-slate-500">Ventas Totales</div>
+      <div class="text-base font-extrabold text-slate-900 tabular-nums">S/ {{ '{:,.2f}'.format(cp.ventas) }}</div>
+      <div class="text-[10px] text-slate-400">{{ cp.pedidos }} op. entregadas</div>
+    </div>
+    <div class="rounded-xl bg-sky-50/70 border border-sky-200 px-3 py-2">
+      <div class="text-[10px] font-bold uppercase text-sky-700">Cobrado Real</div>
+      <div class="text-base font-extrabold text-sky-800 tabular-nums">S/ {{ '{:,.2f}'.format(cp.cobrado) }}</div>
+      <div class="text-[10px] text-amber-700">Por cobrar: S/ {{ '{:,.2f}'.format(cp.por_cobrar) }}</div>
+    </div>
+    <div class="rounded-xl bg-rose-50/60 border border-rose-200 px-3 py-2">
+      <div class="text-[10px] font-bold uppercase text-rose-700">Gastos / Compras</div>
+      <div class="text-base font-extrabold text-rose-700 tabular-nums">S/ {{ '{:,.2f}'.format(cp.gastos) }}</div>
+      <div class="text-[10px] text-slate-400">Rápidos + formales</div>
+    </div>
+    <div class="rounded-xl {{ 'bg-emerald-50 border-emerald-200' if cp.flujo_neto >= 0 else 'bg-red-50 border-red-200' }} border px-3 py-2">
+      <div class="text-[10px] font-bold uppercase {{ 'text-emerald-700' if cp.flujo_neto >= 0 else 'text-red-700' }}">Flujo Neto</div>
+      <div class="text-base font-extrabold {{ 'text-emerald-700' if cp.flujo_neto >= 0 else 'text-red-700' }} tabular-nums">S/ {{ '{:,.2f}'.format(cp.flujo_neto) }}</div>
+      <div class="text-[10px] text-slate-500">Margen caja: {{ cp.margen_pct }}%</div>
+    </div>
+  </div>
+</section>
 
 <!-- 1. PRINCIPAL: OPERACIÓN HIELO, MÁQUINAS Y CONGELADORA 339L -->
 {% set hk15_d = res_hielo.hoy_kpi.ICE15KG %}

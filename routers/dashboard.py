@@ -12,7 +12,7 @@ from database import DB_PATH, db_session
 from hielo_ops import calcular_costo_real_bolsa, listar_maquinas_hielo, stock_hielo_por_ubicacion
 from models import APP_VERSION
 from routers.deps import base_ctx, require_module, templates
-from services import compute_kpis, periodos_activos, rango_periodo, resumen_hielo
+from services import compute_kpis, periodos_activos, rango_periodo, resumen_consolidado_negocio, resumen_hielo
 
 router = APIRouter()
 
@@ -28,7 +28,11 @@ def dashboard_page(
     periodo: Optional[str] = None,
     d1: Optional[str] = None,
     d2: Optional[str] = None,
+    fase: str = "TODOS",
 ):
+    fase_ok = (fase or "TODOS").strip().upper()
+    if fase_ok not in ("TODOS", "PREOPERATIVO", "OPERATIVO"):
+        fase_ok = "TODOS"
     with db_session() as conn:
         user = require_module(request, conn, "dashboard")
         periodos = periodos_activos(conn)
@@ -48,13 +52,16 @@ def dashboard_page(
         radar_full = prediction_engine.calcular_radar(conn)
         radar_resumen = radar_full["kpis"]
         mes_ref = f"{hoy.year:04d}-{hoy.month:02d}"
-        res_hielo_dash = resumen_hielo(conn, mes_ref)
-        costo_hielo_dash = calcular_costo_real_bolsa(conn, mes_ref)
+        res_hielo_dash = resumen_hielo(conn, mes_ref, fase=fase_ok)
+        consolidado = resumen_consolidado_negocio(conn, anio=int(mes_ref[:4]), mes=mes_ref, fase=fase_ok)
+        costo_hielo_dash = calcular_costo_real_bolsa(conn, mes_ref, fase=fase_ok)
         maquinas_hielo = listar_maquinas_hielo(conn)
         stock_ub = stock_hielo_por_ubicacion(conn)
         ctx = base_ctx(request, "dashboard", "Dashboard Ejecutivo", conn, user, radar_data=radar_full)
         ctx.update({
             "kpis": kpis,
+            "fase": fase_ok,
+            "consolidado": consolidado,
             "radar_resumen": radar_resumen,
             "res_hielo": res_hielo_dash,
             "costo_hielo": costo_hielo_dash,

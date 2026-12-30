@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 import security
 from database import DOCS_DIR, db_session, rows
-from models import CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, MEDIOS_PAGO_COMPRA, TIPOS_DOC_COMPRA
+from models import CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_HIELO, MEDIOS_PAGO_COMPRA, TIPOS_DOC_COMPRA
 from routers.deps import base_ctx, read_upload_limited, redir, require_module, safe_mime_for_filename, sanitize_filename, templates, to_float, validate_file_magic
 from services import (
     BusinessError,
@@ -31,6 +31,7 @@ from services import (
     pagar_cuota_prestamo,
     r2,
     registrar_pago_personal,
+    resumen_consolidado_negocio,
     revertir_pago_cuota_prestamo,
     sincronizar_historial_costos,
     ventas_listado,
@@ -41,22 +42,36 @@ ALLOWED_DOC_EXT = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
 
 
 @router.get("/compras", response_class=HTMLResponse)
-def compras_page(request: Request, anio: Optional[int] = None):
+def compras_page(request: Request, anio: Optional[int] = None, fase: str = "TODOS"):
+    fase_ok = (fase or "TODOS").strip().upper()
+    if fase_ok not in ("TODOS", "PREOPERATIVO", "OPERATIVO"):
+        fase_ok = "TODOS"
     with db_session() as conn:
         user = require_module(request, conn, "compras")
         anio = anio or anio_predeterminado(conn)
         ctx = base_ctx(request, "compras", "Compras, Gastos y Capital", conn, user)
         fin = estado_resultados_y_flujo(conn, anio)
+        consolidado = resumen_consolidado_negocio(conn, anio=anio, fase=fase_ok)
+        compras_all = compras_listado(conn)
+        if fase_ok in ("PREOPERATIVO", "OPERATIVO"):
+            compras_filt = [c for c in compras_all if (c.get("periodo_contable") or "OPERATIVO").upper() == fase_ok]
+        else:
+            compras_filt = compras_all
         ctx.update({
             "anio": anio,
+            "fase": fase_ok,
             "anios": anios_disponibles(conn),
-            "compras": compras_listado(conn),
+            "compras": compras_filt,
+            "consolidado": consolidado,
+            "gastos_rapidos": consolidado["gastos_operativos"],
             "capitales": rows(conn.execute("SELECT * FROM capital ORDER BY fecha DESC")),
             "total_capital": conn.execute("SELECT COALESCE(SUM(monto),0) FROM capital").fetchone()[0],
             "items": rows(conn.execute("SELECT * FROM items ORDER BY nombre")),
             "pnl": fin["pnl"], "flujo": fin["flujo"],
             "pnl_total": fin["pnl_total"], "flujo_total": fin["flujo_total"],
             "TIPOS_DOC_COMPRA": TIPOS_DOC_COMPRA, "CATEGORIAS_GASTO": CATEGORIAS_GASTO,
+            "CATEGORIAS_GASTO_HIELO": CATEGORIAS_GASTO_HIELO,
+            "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
             "CATEGORIAS_ACTIVO": CATEGORIAS_ACTIVO, "MEDIOS_PAGO_COMPRA": MEDIOS_PAGO_COMPRA,
         })
         return templates.TemplateResponse(request, "compras.html", ctx)
@@ -67,8 +82,11 @@ def _compra_dict(
     prov_nombre: str, categoria: str, descripcion: str, moneda: str, total: float,
     afecto_igv: Optional[str], medio_pago: str, nro_operacion: str, constancia: str,
     cumple_requisitos: Optional[str], item_id: Optional[str], item_cantidad: Optional[str],
-    categoria_activo: str,
+    categoria_activo: str, periodo_contable: str = "OPERATIVO",
 ) -> dict:
+    fase_c = (periodo_contable or "OPERATIVO").strip().upper()
+    if fase_c not in ("PREOPERATIVO", "OPERATIVO"):
+        fase_c = "OPERATIVO"
     return {
         "fecha": fecha, "tipo_doc": tipo_doc, "serie": serie, "numero": numero,
         "prov_doc_tipo": prov_doc_tipo, "prov_doc_num": prov_doc_num, "prov_nombre": prov_nombre,
@@ -78,6 +96,7 @@ def _compra_dict(
         "item_id": int(item_id) if item_id else None,
         "item_cantidad": to_float(item_cantidad),
         "categoria_activo": categoria_activo,
+        "periodo_contable": fase_c,
     }
 
 
@@ -90,11 +109,13 @@ def post_nueva_compra(
     medio_pago: str = Form("TRANSFERENCIA"), nro_operacion: str = Form(""), constancia: str = Form(""),
     cumple_requisitos: Optional[str] = Form(None), item_id: Optional[str] = Form(None),
     item_cantidad: Optional[str] = Form(None), categoria_activo: str = Form("MAQUINARIA"),
+    periodo_contable: str = Form("OPERATIVO"),
 ):
     payload = _compra_dict(
         fecha, tipo_doc, serie, numero, prov_doc_tipo, prov_doc_num, prov_nombre,
         categoria, descripcion, moneda, total, afecto_igv, medio_pago, nro_operacion,
         constancia, cumple_requisitos, item_id, item_cantidad, categoria_activo,
+        periodo_contable=periodo_contable,
     )
     try:
         with db_session() as conn:
@@ -117,11 +138,13 @@ def post_editar_compra(
     nro_operacion: str = Form(""), constancia: str = Form(""),
     cumple_requisitos: Optional[str] = Form(None), item_id: Optional[str] = Form(None),
     item_cantidad: Optional[str] = Form(None), categoria_activo: str = Form("MAQUINARIA"),
+    periodo_contable: str = Form("OPERATIVO"),
 ):
     payload = _compra_dict(
         fecha, tipo_doc, serie, numero, prov_doc_tipo, prov_doc_num, prov_nombre,
         categoria, descripcion, moneda, total, afecto_igv, medio_pago, nro_operacion,
         constancia, cumple_requisitos, item_id, item_cantidad, categoria_activo,
+        periodo_contable=periodo_contable,
     )
     try:
         with db_session() as conn:
@@ -174,11 +197,15 @@ def post_eliminar_capital(request: Request, cap_id: int):
 
 
 @router.get("/flujo-caja", response_class=HTMLResponse)
-def flujo_caja_page(request: Request, anio: Optional[int] = None):
+def flujo_caja_page(request: Request, anio: Optional[int] = None, fase: str = "TODOS"):
+    fase_ok = (fase or "TODOS").strip().upper()
+    if fase_ok not in ("TODOS", "PREOPERATIVO", "OPERATIVO"):
+        fase_ok = "TODOS"
     with db_session() as conn:
         user = require_module(request, conn, "finanzas")
         anio = anio or anio_predeterminado(conn)
         fin = estado_resultados_y_flujo(conn, anio)
+        consolidado = resumen_consolidado_negocio(conn, anio=anio, fase=fase_ok)
         prestamos = listar_prestamos(conn)
         capitales = rows(conn.execute("SELECT * FROM capital ORDER BY fecha DESC, id DESC"))
         todas_ventas = ventas_listado(conn, limit=500)
@@ -192,6 +219,8 @@ def flujo_caja_page(request: Request, anio: Optional[int] = None):
         ctx = base_ctx(request, "flujo_caja", "Flujo de Caja, P&L y Cuentas por Cobrar", conn, user)
         ctx.update({
             "anio": anio,
+            "fase": fase_ok,
+            "consolidado": consolidado,
             "anios": anios_disponibles(conn),
             "pnl": fin["pnl"],
             "flujo": fin["flujo"],

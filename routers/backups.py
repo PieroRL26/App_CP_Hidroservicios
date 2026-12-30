@@ -53,8 +53,12 @@ def backups_page(request: Request):
                 cloud_backups = backup_cloud.listar_backups_gdrive(limit=30)
             except Exception as exc:
                 cloud_error = str(exc)[:220]
+        backups_list = listar_backups()
+        pr_v60 = (ctx["cfg"].get("punto_restauracion_v60") or "").strip()
+        pr_v60_info = next((b for b in backups_list if b["filename"] == pr_v60), None) if pr_v60 else None
         ctx.update({
-            "backups": listar_backups(),
+            "backups": backups_list,
+            "punto_restauracion_v60": pr_v60_info,
             "db_size_kb": round(db_file.stat().st_size / 1024, 1) if db_file.exists() else 0.0,
             "db_name": db_file.name,
             "gh_status": gh_status,

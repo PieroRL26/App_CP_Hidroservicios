@@ -36,36 +36,34 @@
       <button onclick="toggleSidebar()" class="btn btn-ghost btn-xs text-slate-400 hover:text-white hover:bg-slate-800 shrink-0" title="Ocultar menú">✕</button>
     </div>
 
-    <!-- Navegación consolidada en 9 módulos limpios con barras hub internas -->
+    <!-- Navegación unificada en un solo ERP por procesos (8 módulos limpios) -->
     <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-3 text-xs font-medium erp-nav-scroll">
-      {% set badge_hielo = 'Operativo' if modo_operacion == 'OPERATIVO' else 'Preop.' %}
+      {% set badge_fase = 'RUC Activo' if modo_operacion == 'OPERATIVO' else 'Preop.' %}
       {% set badge_planta = 'En pausa' if not lineas_activas.planta_agua else '' %}
       {% set grupos = [
-        ("Operación Diaria", [
-          ("dashboard", [("dashboard", "/")], "📊", "Dashboard", ""),
-          ("hielo", [("hielo", "/hielo")], "🧊", "Hielo, Máquinas y Caja", badge_hielo),
-          ("productos", [("productos", "/productos")], "🏷️", "Productos, SKU y Web", ""),
+        ("Operación y Ventas", [
+          ("dashboard", [("dashboard", "/")], "📊", "Dashboard", badge_fase),
+          ("pedidos", [("hielo", "/pedidos"), ("ventas", "/ventas"), ("cotizaciones", "/cotizaciones"), ("comprobantes", "/comprobantes")], "📦", "Pedidos y Ventas", ""),
+          ("productos", [("productos", "/productos")], "🏷️", "Catálogo, SKU y Web", ""),
           ("clientes", [("clientes", "/clientes"), ("radar", "/radar-reposicion"), ("logistica", "/logistica")], "👥", "Clientes, Radar y Rutas", ""),
         ]),
-        ("Comercial y Finanzas", [
-          ("ventas", [("ventas", "/ventas"), ("cotizaciones", "/cotizaciones"), ("comprobantes", "/comprobantes")], "🧾", "Ventas, Cotiz. y Boletas", ""),
+        ("Producción y Finanzas", [
+          ("produccion", [("hielo", "/hielo#kardex"), ("produccion", "/produccion"), ("inventario", "/inventario"), ("calidad", "/calidad"), ("activos", "/activos")], "🏭", "Producción y Equipos", badge_planta),
           ("flujo_caja", [("finanzas", "/flujo-caja"), ("compras", "/compras"), ("finanzas", "/rentabilidad"), ("finanzas", "/finanzas")], "🏦", "Finanzas, Compras y Caja", ""),
-          ("tributario", [("tributario", "/tributario")], "🏛️", "Tributación SUNAT RMT", ""),
+          ("tributario", [("tributario", "/tributario")], "🏛️", "Tributación SUNAT RMT", "Solo RUC"),
         ]),
-        ("Planta y Sistema", [
-          ("produccion", [("produccion", "/produccion"), ("inventario", "/inventario"), ("calidad", "/calidad"), ("activos", "/activos")], "🏭", "Planta Embotelladora OI", badge_planta),
+        ("Sistema", [
           ("configuracion", [("configuracion", "/configuracion"), ("backups", "/backups")], "⚙️", "Configuración y Backups", ""),
         ]),
       ] %}
       {% set hub_keys = {
         "dashboard": ["dashboard"],
-        "hielo": ["hielo"],
+        "pedidos": ["hielo", "ventas", "cotizaciones", "comprobantes"],
         "productos": ["productos"],
         "clientes": ["clientes", "radar", "logistica"],
-        "ventas": ["ventas", "cotizaciones", "comprobantes"],
+        "produccion": ["produccion", "inventario", "calidad", "activos"],
         "flujo_caja": ["compras", "flujo_caja", "rentabilidad", "finanzas"],
         "tributario": ["tributario"],
-        "produccion": ["produccion", "inventario", "calidad", "activos"],
         "configuracion": ["configuracion", "backups"],
       } %}
       {% for grupo_nom, links in grupos %}
@@ -305,8 +303,8 @@
   <!-- Barra inferior fija para celular -->
   <nav aria-label="Navegación rápida móvil" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 h-14 text-[10px] font-semibold text-slate-600 no-print">
     <a href="/" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav == 'dashboard' else '' }}"><span class="text-base leading-none">📊</span><span>Inicio</span></a>
-    <a href="/hielo" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav == 'hielo' else '' }}"><span class="text-base leading-none">🧊</span><span>Hielo</span></a>
-    <a href="/productos" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav == 'productos' else '' }}"><span class="text-base leading-none">🏷️</span><span>Prod.</span></a>
+    <a href="/pedidos" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav in ('hielo', 'ventas', 'cotizaciones', 'comprobantes') else '' }}"><span class="text-base leading-none">📦</span><span>Pedidos</span></a>
+    <a href="/flujo-caja" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav in ('flujo_caja', 'compras', 'rentabilidad', 'finanzas') else '' }}"><span class="text-base leading-none">💵</span><span>Finanzas</span></a>
     <a href="/clientes" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav in ('clientes', 'radar', 'logistica') else '' }}"><span class="text-base leading-none">👥</span><span>Clientes</span></a>
     <button type="button" onclick="toggleSidebar()" class="flex flex-col items-center justify-center gap-0.5"><span class="text-base leading-none">☰</span><span>Menú</span></button>
   </nav>
@@ -326,9 +324,9 @@
 
   <script>
     window.ERP_CMD_ITEMS = [
-      {% if can('dashboard') %}{ icon: "📊", label: "Dashboard Ejecutivo", hint: "Inicio", url: "/" },{% endif %}
-      {% if can('hielo') %}{ icon: "🧊", label: "Hielo · Ventas y Gastos", hint: "Principal", url: "/hielo#operacion" },{% endif %}
-      {% if can('hielo') %}{ icon: "📦", label: "Hielo · Kardex y Congeladora 339L", hint: "Stock", url: "/hielo#kardex" },{% endif %}
+      {% if can('dashboard') %}{ icon: "📊", label: "Dashboard Ejecutivo Consolidado", hint: "Inicio", url: "/" },{% endif %}
+      {% if can('hielo') %}{ icon: "📦", label: "Pedidos y Entregas (Hielo/Operación)", hint: "Comercial", url: "/pedidos#operacion" },{% endif %}
+      {% if can('hielo') %}{ icon: "🧊", label: "Hielo · Kardex y Congeladora 339L", hint: "Producción", url: "/hielo#kardex" },{% endif %}
       {% if can('hielo') %}{ icon: "⚙️", label: "Hielo · Máquinas y Costo por Bolsa", hint: "Equipos", url: "/hielo#equipos" },{% endif %}
       {% if can('hielo') %}{ icon: "📈", label: "Simulador de Inversión 300/600 kg", hint: "ROI / IGV", url: "/hielo#simulador" },{% endif %}
       {% if can('productos') %}{ icon: "🏷️", label: "Productos, SKU, Fotos y Sync Web", hint: "Catálogo", url: "/productos" },{% endif %}

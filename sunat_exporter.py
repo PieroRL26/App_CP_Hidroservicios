@@ -56,7 +56,8 @@ def generar_rvie_ple14_1(conn: sqlite3.Connection, period: str) -> Tuple[str, st
         conn.execute(
             "SELECT v.*, c.doc_tipo AS cli_doc_tipo, c.doc_num AS cli_doc_num, c.nombre AS cli_nombre "
             "FROM ventas v JOIN clientes c ON c.id = v.cliente_id "
-            "WHERE substr(v.fecha, 1, 7) = ? ORDER BY v.fecha ASC, v.id ASC",
+            "WHERE substr(v.fecha, 1, 7) = ? AND COALESCE(v.periodo_contable, 'OPERATIVO') = 'OPERATIVO' "
+            "ORDER BY v.fecha ASC, v.id ASC",
             (period_iso,),
         )
     )
@@ -142,6 +143,7 @@ def generar_rce_ple8_1(conn: sqlite3.Connection, period: str) -> Tuple[str, str,
     compras = rows(
         conn.execute(
             "SELECT * FROM compras WHERE substr(fecha, 1, 7) = ? "
+            "AND COALESCE(periodo_contable, 'OPERATIVO') = 'OPERATIVO' "
             "AND tipo_doc IN ('01', '03', '14', '1683') ORDER BY fecha ASC, id ASC",
             (period_iso,),
         )
@@ -297,7 +299,7 @@ def generar_asientos_pcge(conn: sqlite3.Connection, period: str) -> List[Dict[st
     ventas = rows(
         conn.execute(
             "SELECT v.*, c.doc_tipo AS cli_doc_tipo, c.doc_num AS cli_doc FROM ventas v JOIN clientes c ON c.id=v.cliente_id "
-            "WHERE substr(v.fecha,1,7)=? ORDER BY v.fecha, v.id",
+            "WHERE substr(v.fecha,1,7)=? AND COALESCE(v.periodo_contable,'OPERATIVO')='OPERATIVO' ORDER BY v.fecha, v.id",
             (period_iso,),
         )
     )
@@ -320,7 +322,7 @@ def generar_asientos_pcge(conn: sqlite3.Connection, period: str) -> List[Dict[st
         conn.execute(
             "SELECT cb.*, v.tipo_doc, v.serie, v.numero FROM cobros cb "
             "JOIN ventas v ON v.id=cb.venta_id "
-            "WHERE substr(cb.fecha,1,7)=? ORDER BY cb.fecha, cb.id",
+            "WHERE substr(cb.fecha,1,7)=? AND COALESCE(v.periodo_contable,'OPERATIVO')='OPERATIVO' ORDER BY cb.fecha, cb.id",
             (period_iso,),
         )
     )
@@ -333,7 +335,10 @@ def generar_asientos_pcge(conn: sqlite3.Connection, period: str) -> List[Dict[st
         add_entry(cuo_cb, cb["fecha"], glosa_cb, "1212", 0, cb["monto"], cb["tipo_doc"], cb["serie"], num_str)
 
     # 3. Compras / gastos / activos
-    compras = rows(conn.execute("SELECT * FROM compras WHERE substr(fecha,1,7)=? ORDER BY fecha, id", (period_iso,)))
+    compras = rows(conn.execute(
+        "SELECT * FROM compras WHERE substr(fecha,1,7)=? AND COALESCE(periodo_contable,'OPERATIVO')='OPERATIVO' ORDER BY fecha, id",
+        (period_iso,),
+    ))
     for c in compras:
         cuo = f"C{yyyymm}{c['id']:06d}"
         serie = c["serie"] or c["tipo_doc"]

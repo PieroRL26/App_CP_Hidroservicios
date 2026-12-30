@@ -9,8 +9,14 @@
     {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🏦 Préstamos, Personal y Docs</a>{% endif %}
     {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">5. 🏛️ SUNAT</a>{% endif %}
   </div>
-  <div class="flex flex-wrap gap-2 no-print">
-    <button type="button" onclick="openModal('modal-nueva-compra')" class="btn btn-primary btn-xs text-white">+ Registrar Compra / Gasto</button>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
+    <div class="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-xl p-0.5 text-[11px]">
+      <a href="/compras?anio={{ anio }}&fase=TODOS" class="btn btn-xs h-6 min-h-0 {{ 'btn-neutral text-white' if fase == 'TODOS' else 'btn-ghost' }}">Todas</a>
+      <a href="/compras?anio={{ anio }}&fase=PREOPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost text-amber-800' }}">🟡 Preop.</a>
+      <a href="/compras?anio={{ anio }}&fase=OPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost text-emerald-700' }}">🟢 Oper.</a>
+    </div>
+    <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-warning btn-xs text-amber-950">+ Gasto Rápido</button>
+    <button type="button" onclick="openModal('modal-nueva-compra')" class="btn btn-primary btn-xs text-white">+ Compra Formal</button>
     <button type="button" onclick="openModal('modal-nuevo-capital')" class="btn btn-success btn-xs text-white">+ Aporte Capital</button>
   </div>
 </nav>
@@ -47,8 +53,12 @@
       <button type="button" onclick="closeModal('modal-nueva-compra')" class="btn btn-ghost btn-xs">✕</button>
     </div>
     <form method="post" action="/compras/nuevo" class="space-y-3 text-xs">
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-2.5">
         <div><label class="text-[11px] text-slate-500">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="text-[11px] text-slate-500">Fase Contable</label><select name="periodo_contable" class="select select-bordered select-xs w-full bg-white">
+          <option value="OPERATIVO" {{ 'selected' if modo_operacion == 'OPERATIVO' else '' }}>🟢 Operativo (RUC / SUNAT)</option>
+          <option value="PREOPERATIVO" {{ 'selected' if modo_operacion != 'OPERATIVO' else '' }}>🟡 Preoperativo (sin SUNAT)</option>
+        </select></div>
         <div><label class="text-[11px] text-slate-500">Tipo Documento</label><select name="tipo_doc" id="c-doc" onchange="syncCompraForm()" class="select select-bordered select-xs w-full bg-white">{% for k, v in TIPOS_DOC_COMPRA.items() %}<option value="{{ k }}">{{ v.nombre }}</option>{% endfor %}</select></div>
         <div><label class="text-[11px] text-slate-500">Serie</label><input type="text" name="serie" placeholder="F001 / 1683" class="input input-bordered input-xs w-full bg-white" /></div>
         <div><label class="text-[11px] text-slate-500">Número</label><input type="text" name="numero" placeholder="0001234" class="input input-bordered input-xs w-full bg-white" /></div>
@@ -173,6 +183,63 @@
     <a href="/rentabilidad?anio={{ anio }}" class="btn btn-sm btn-outline border-sky-300 text-sky-700">📈 Rentabilidad por Producto</a>
   </div>
 </section>
+
+<!-- Gastos Rápidos / Operativos sin factura (Caja Hielo / Preoperativo) -->
+<section class="bg-white border border-amber-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h3 class="text-sm font-bold text-slate-900">⚡ Gastos Rápidos / Operativos ({{ gastos_rapidos|length }})</h3>
+      <p class="text-[11px] text-slate-500">Gastos sin factura (bolsas, combustible, energía, hielo, otros) integrados al Flujo de Caja Consolidado y aislados de SUNAT.</p>
+    </div>
+    <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-xs btn-warning text-amber-950 no-print">+ Registrar Gasto Rápido</button>
+  </div>
+  <table class="table table-xs w-full">
+    <thead><tr class="text-slate-500"><th>Fecha</th><th>Fase</th><th>Categoría</th><th>Descripción</th><th>Proveedor / Medio</th><th class="text-right">Monto</th></tr></thead>
+    <tbody>
+      {% for g in gastos_rapidos %}
+      <tr class="hover">
+        <td class="whitespace-nowrap tabular-nums">{{ g.fecha }}</td>
+        <td><span class="pill {{ 'pill-green' if g.fase == 'OPERATIVO' else 'pill-amber' }} py-0">{{ 'Oper.' if g.fase == 'OPERATIVO' else 'Preop.' }}</span></td>
+        <td class="font-semibold">{{ g.categoria }}</td>
+        <td>{{ g.descripcion }}</td>
+        <td class="text-slate-500">{{ g.proveedor or '—' }} · {{ g.medio_pago }}</td>
+        <td class="text-right font-bold tabular-nums text-rose-700">S/ {{ '%.2f'|format(g.monto) }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="text-center text-slate-400 py-4">Sin gastos rápidos en esta fase/año.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<!-- Modal Gasto Rápido (sin factura) -->
+<dialog id="modal-gasto-rapido-compra" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h3 class="font-bold text-sm text-slate-900">⚡ Registrar Gasto Rápido (sin factura)</h3>
+      <button type="button" onclick="closeModal('modal-gasto-rapido-compra')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/hielo/gastos" class="space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="next_url" value="/compras?anio={{ anio }}&fase={{ fase }}" />
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Monto (S/)</label><input type="number" step="0.01" min="0.01" name="monto" required class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      </div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Categoría</label><select name="categoria" class="select select-bordered select-xs w-full bg-white">{% for cat in CATEGORIAS_GASTO_HIELO %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select></div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Descripción *</label><input type="text" name="descripcion" required placeholder="Ej. Movilidad, bolsas, precintos..." class="input input-bordered input-xs w-full bg-white" /></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Proveedor (opc.)</label><input type="text" name="proveedor" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Medio de Pago</label><select name="medio_pago" class="select select-bordered select-xs w-full bg-white">{% for m in MEDIOS_PAGO_GASTO %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select></div>
+      </div>
+      <p class="text-[10.5px] text-slate-500">Se etiqueta automáticamente según tu fase actual (<strong>{{ modo_operacion }}</strong>) y no contamina libros SUNAT.</p>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-gasto-rapido-compra')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-warning btn-sm text-amber-950">Guardar Gasto</button>
+      </div>
+    </form>
+  </div>
+</dialog>
 
 <!-- Modal Editar Compra -->
 <dialog id="modal-edit-compra" class="modal">

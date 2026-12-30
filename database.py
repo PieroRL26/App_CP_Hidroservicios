@@ -282,6 +282,7 @@ CREATE TABLE IF NOT EXISTS ventas (
     sunat_portal_estado TEXT DEFAULT 'PENDIENTE_PORTAL',
     sunat_portal_nro TEXT DEFAULT '',
     sunat_nota_credito TEXT DEFAULT '',
+    periodo_contable TEXT DEFAULT 'OPERATIVO',
     observaciones TEXT,
     UNIQUE (serie, numero)
 );
@@ -340,6 +341,7 @@ CREATE TABLE IF NOT EXISTS compras (
     costo_contable REAL DEFAULT 0,       -- importe que va a gasto/costo/activo (base o total si IGV no recuperable)
     tratamiento_renta TEXT,              -- DEDUCIBLE | LIMITADO_6PCT | NO_DEDUCIBLE
     motivo_observacion TEXT,
+    periodo_contable TEXT DEFAULT 'OPERATIVO',
     item_id INTEGER REFERENCES items(id),
     item_cantidad REAL
 );
@@ -349,7 +351,8 @@ CREATE TABLE IF NOT EXISTS capital (
     fecha TEXT NOT NULL,
     concepto TEXT,
     monto REAL NOT NULL,
-    medio TEXT, nro_operacion TEXT
+    medio TEXT, nro_operacion TEXT,
+    periodo_contable TEXT DEFAULT 'OPERATIVO'
 );
 
 -- ============ V2.0: AUDITORÍA, CRM WHATSAPP, LOGÍSTICA Y FINANZAS ============
@@ -780,6 +783,7 @@ CONFIG_DEFAULT: Dict[str, str] = {
     "hielo_costo_bolsa_15": "0.18",
     "hielo_costo_bolsa_30": "0.28",
     "hielo_costo_mo_bolsa": "0.20",
+    "punto_restauracion_v60": "",
 }
 
 
@@ -955,6 +959,9 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("ventas", "sunat_portal_estado", "TEXT DEFAULT 'PENDIENTE_PORTAL'")
     add_col("ventas", "sunat_portal_nro", "TEXT DEFAULT ''")
     add_col("ventas", "sunat_nota_credito", "TEXT DEFAULT ''")
+    add_col("ventas", "periodo_contable", "TEXT DEFAULT 'OPERATIVO'")
+    add_col("compras", "periodo_contable", "TEXT DEFAULT 'OPERATIVO'")
+    add_col("capital", "periodo_contable", "TEXT DEFAULT 'OPERATIVO'")
     add_col("hielo_ventas", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
     add_col("hielo_ventas", "venta_oficial_id", "INTEGER DEFAULT NULL")
     add_col("hielo_ventas", "tipo_comprobante", "TEXT DEFAULT ''")
@@ -1067,6 +1074,8 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     for idx_sql in (
         "CREATE INDEX IF NOT EXISTS idx_ventas_fecha ON ventas(fecha)",
         "CREATE INDEX IF NOT EXISTS idx_ventas_cliente ON ventas(cliente_id)",
+        "CREATE INDEX IF NOT EXISTS idx_ventas_fase ON ventas(periodo_contable, fecha)",
+        "CREATE INDEX IF NOT EXISTS idx_compras_fase ON compras(periodo_contable, fecha)",
         "CREATE INDEX IF NOT EXISTS idx_venta_items_venta ON venta_items(venta_id)",
         "CREATE INDEX IF NOT EXISTS idx_cotizaciones_fecha_estado ON cotizaciones(fecha, estado)",
         "CREATE INDEX IF NOT EXISTS idx_cot_items_cot ON cotizacion_items(cotizacion_id)",
@@ -1149,6 +1158,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_v48_congeladora_y_sedes(conn)
         _migrar_v53_insumos_hielo(conn)
         _migrar_v53_metodos_pago(conn)
+        _migrar_v60_erp_unificado(conn, db_path)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1760,6 +1770,43 @@ def _migrar_v53_metodos_pago(conn: sqlite3.Connection) -> None:
             ("Yape: 950 156 536 · Plin: 930 341 213",),
         )
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_metodos_pago_v53', '1')")
+
+
+def _migrar_v60_erp_unificado(conn: sqlite3.Connection, db_path: Path | None = None) -> None:
+    """Migración idempotente v6.0.0: ERP unificado con punto de restauración automático."""
+    flag = conn.execute("SELECT valor FROM config WHERE clave='migracion_v60_unificado'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+
+    target = Path(db_path or DB_PATH)
+    tiene_datos = False
+    try:
+        for tbl in ("hielo_ventas", "ventas", "compras"):
+            if conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0] > 0:
+                tiene_datos = True
+                break
+    except sqlite3.OperationalError:
+        tiene_datos = False
+
+    backup_name = ""
+    if tiene_datos and target.exists() and target.stat().st_size > 4096:
+        try:
+            bk_path = crear_backup("pre_fusion_v60", target)
+            backup_name = bk_path.name
+        except Exception:
+            backup_name = ""
+
+    for tbl in ("ventas", "compras", "capital"):
+        conn.execute(
+            f"UPDATE {tbl} SET periodo_contable='OPERATIVO' "
+            "WHERE periodo_contable IS NULL OR TRIM(periodo_contable)=''"
+        )
+    if backup_name:
+        conn.execute(
+            "INSERT OR REPLACE INTO config(clave, valor) VALUES ('punto_restauracion_v60', ?)",
+            (backup_name,),
+        )
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v60_unificado', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:
