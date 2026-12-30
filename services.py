@@ -1336,6 +1336,9 @@ def registrar_ingreso_insumo_directo(
             medio_pago=medio_pago or "EFECTIVO",
             observaciones=ref_clean[:240],
             creado_por=creado_por,
+            item_id=int(item_id),
+            item_cantidad=qty,
+            registrar_en_almacen=False,
         )
     return {"codigo": it["codigo"], "nombre": it["nombre"], "cantidad": qty, "sincronizado_hielo": sincronizado_hielo}
 
@@ -6183,6 +6186,41 @@ def reactivar_venta_hielo(conn, venta_id: int, creado_por: str = "") -> None:
     _sync_disponible_web_paralelo(conn, hv["producto"])
 
 
+def _sincronizar_gasto_a_almacen(
+    conn,
+    gasto_id: int,
+    fecha: str,
+    descripcion: str,
+    monto: float,
+    item_id: int,
+    item_cantidad: float,
+    creado_por: str = "",
+) -> Dict[str, Any]:
+    """Ingresa un gasto rápido al almacén (`items` + `movimientos_inv`) y sincroniza `hielo_insumos` si aplica."""
+    it = conn.execute("SELECT * FROM items WHERE id=?", (int(item_id),)).fetchone()
+    if not it:
+        raise BusinessError("Insumo de almacén no encontrado.")
+    qty = round(float(item_cantidad or 0.0), 4)
+    if qty <= 0:
+        raise BusinessError("La cantidad a ingresar al almacén debe ser mayor a 0.")
+    m = r2(max(0.0, float(monto or 0.0)))
+    cu = (m / qty) if qty > 0 else 0.0
+    ref = f"Gasto #{int(gasto_id)} · {(descripcion or '').strip()[:60]}"
+    inv_ingreso(conn, int(item_id), str(fecha)[:10], qty, cu, ref)
+    sinc_hielo = False
+    if conn.execute("SELECT 1 FROM hielo_insumos WHERE codigo=?", (it["codigo"],)).fetchone():
+        conn.execute(
+            "INSERT INTO hielo_insumos_mov(fecha, insumo_codigo, tipo, cantidad, venta_id, costo_total, notas, creado_por) "
+            "VALUES (?,?, 'COMPRA', ?, NULL, ?, ?, ?)",
+            (str(fecha)[:10], it["codigo"], qty, m, ref, (creado_por or "")[:64]),
+        )
+        if m > 0:
+            conn.execute("UPDATE hielo_insumos SET costo_unit=? WHERE codigo=?", (round(cu, 4), it["codigo"]))
+        _recalcular_stock_insumo_hielo(conn, it["codigo"])
+        sinc_hielo = True
+    return {"codigo": it["codigo"], "nombre": it["nombre"], "cantidad": qty, "sincronizado_hielo": sinc_hielo}
+
+
 def crear_gasto_hielo(
     conn,
     fecha: str,
@@ -6193,6 +6231,9 @@ def crear_gasto_hielo(
     medio_pago: str = "EFECTIVO",
     observaciones: str = "",
     creado_por: str = "",
+    item_id: Optional[int] = None,
+    item_cantidad: float = 0.0,
+    registrar_en_almacen: bool = True,
 ) -> int:
     parse_date(fecha)
     desc = (descripcion or "").strip()
@@ -6207,15 +6248,117 @@ def crear_gasto_hielo(
     fase_op = (cfg_op.get("modo_operacion") or "PREOPERATIVO").strip().upper()
     if fase_op not in ("PREOPERATIVO", "OPERATIVO"):
         fase_op = "PREOPERATIVO"
-    return int(conn.execute(
+    it_row = None
+    qty = round(float(item_cantidad or 0.0), 4)
+    if item_id and int(item_id) > 0 and qty > 0:
+        it_row = conn.execute("SELECT id, codigo, nombre FROM items WHERE id=?", (int(item_id),)).fetchone()
+        if not it_row:
+            raise BusinessError("Insumo seleccionado para almacén no existe.")
+    gid = int(conn.execute(
         "INSERT INTO hielo_gastos("
-        "fecha, categoria, descripcion, proveedor, monto, medio_pago, periodo_contable, observaciones, creado_por"
-        ") VALUES (?,?,?,?,?,?,?,?,?)",
+        "fecha, categoria, descripcion, proveedor, monto, medio_pago, periodo_contable, observaciones, creado_por, "
+        "item_id, item_cantidad, item_codigo, item_nombre"
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             fecha[:10], cat, desc[:200], (proveedor or "").strip()[:120],
             r2(m), medio, fase_op, (observaciones or "").strip()[:300], creado_por[:64],
+            int(it_row["id"]) if it_row else None,
+            qty if it_row else None,
+            it_row["codigo"] if it_row else "",
+            it_row["nombre"] if it_row else "",
         ),
     ).lastrowid)
+    if it_row and registrar_en_almacen:
+        _sincronizar_gasto_a_almacen(
+            conn, gid, fecha[:10], desc, r2(m), int(it_row["id"]), qty, creado_por=creado_por
+        )
+    return gid
+
+
+def vincular_gasto_existente_almacen(
+    conn, gasto_id: int, item_id: int, cantidad: float, creado_por: str = ""
+) -> Dict[str, Any]:
+    """Vincula un gasto rápido existente al almacén (`items` + `hielo_insumos`) sin duplicar el egreso en caja."""
+    g = conn.execute("SELECT * FROM hielo_gastos WHERE id=?", (int(gasto_id),)).fetchone()
+    if not g:
+        raise BusinessError("Gasto rápido no encontrado.")
+    if g["item_id"]:
+        raise BusinessError("Este gasto ya fue ingresado al almacén anteriormente.")
+    it = conn.execute("SELECT id, codigo, nombre FROM items WHERE id=?", (int(item_id),)).fetchone()
+    if not it:
+        raise BusinessError("Insumo de almacén no encontrado.")
+    qty = round(float(cantidad or 0.0), 4)
+    if qty <= 0:
+        raise BusinessError("La cantidad debe ser mayor a 0.")
+    conn.execute(
+        "UPDATE hielo_gastos SET item_id=?, item_cantidad=?, item_codigo=?, item_nombre=? WHERE id=?",
+        (int(it["id"]), qty, it["codigo"], it["nombre"], int(gasto_id)),
+    )
+    return _sincronizar_gasto_a_almacen(
+        conn, int(gasto_id), g["fecha"], g["descripcion"], float(g["monto"] or 0.0),
+        int(it["id"]), qty, creado_por=creado_por,
+    )
+
+
+def detectar_posibles_duplicados_egresos(
+    conn, anio: Optional[int] = None, fase: str = "TODOS"
+) -> List[Dict[str, Any]]:
+    """Detecta posibles gastos duplicados (Gasto Rápido vs Compra Formal o Gasto Rápido repetido)."""
+    f_norm = (fase or "TODOS").strip().upper()
+    params_g: List[Any] = []
+    where_g = ["compra_oficial_id IS NULL"]
+    params_c: List[Any] = []
+    where_c = ["1=1"]
+    if anio:
+        where_g.append("substr(fecha, 1, 4) = ?")
+        params_g.append(str(int(anio)))
+        where_c.append("substr(fecha, 1, 4) = ?")
+        params_c.append(str(int(anio)))
+    if f_norm in ("PREOPERATIVO", "OPERATIVO"):
+        where_g.append("COALESCE(periodo_contable,'PREOPERATIVO') = ?")
+        params_g.append(f_norm)
+        where_c.append("COALESCE(periodo_contable,'OPERATIVO') = ?")
+        params_c.append(f_norm)
+
+    gastos = rows(conn.execute(
+        f"SELECT id, fecha, categoria, descripcion, monto FROM hielo_gastos WHERE {' AND '.join(where_g)} ORDER BY fecha DESC, id DESC",
+        params_g,
+    ))
+    compras = rows(conn.execute(
+        f"SELECT id, fecha, prov_nombre, descripcion, total FROM compras WHERE {' AND '.join(where_c)} ORDER BY fecha DESC, id DESC",
+        params_c,
+    ))
+    alertas: List[Dict[str, Any]] = []
+    # 1. Gasto Rápido vs Compra Formal (misma fecha y mismo monto ±0.01)
+    for g in gastos:
+        for c in compras:
+            if g["fecha"] == c["fecha"] and abs(float(g["monto"] or 0.0) - float(c["total"] or 0.0)) <= 0.01:
+                alertas.append({
+                    "tipo": "RAPIDO_VS_FORMAL",
+                    "fecha": g["fecha"],
+                    "monto": r2(float(g["monto"] or 0.0)),
+                    "detalle_a": f"Gasto rápido: {g['descripcion']} ({g['categoria']})",
+                    "detalle_b": f"Compra formal #{c['id']}: {c['prov_nombre'] or c['descripcion'] or ''}",
+                    "gasto_id": g["id"],
+                })
+                if len(alertas) >= 10:
+                    return alertas
+    # 2. Dos Gastos Rápidos idénticos en fecha y monto
+    for i in range(len(gastos)):
+        for j in range(i + 1, len(gastos)):
+            a, b = gastos[i], gastos[j]
+            if a["fecha"] == b["fecha"] and abs(float(a["monto"] or 0.0) - float(b["monto"] or 0.0)) <= 0.01:
+                alertas.append({
+                    "tipo": "RAPIDO_REPETIDO",
+                    "fecha": a["fecha"],
+                    "monto": r2(float(a["monto"] or 0.0)),
+                    "detalle_a": f"#{a['id']}: {a['descripcion']}",
+                    "detalle_b": f"#{b['id']}: {b['descripcion']}",
+                    "gasto_id": a["id"],
+                })
+                if len(alertas) >= 10:
+                    return alertas
+    return alertas
 
 
 def actualizar_gasto_hielo(
@@ -6252,9 +6395,33 @@ def actualizar_gasto_hielo(
 
 
 def eliminar_gasto_hielo(conn, gasto_id: int) -> None:
-    cur = conn.execute("DELETE FROM hielo_gastos WHERE id=?", (gasto_id,))
-    if cur.rowcount == 0:
+    prev = conn.execute(
+        "SELECT id, item_id, item_codigo FROM hielo_gastos WHERE id=?", (int(gasto_id),)
+    ).fetchone()
+    if not prev:
         raise BusinessError("Gasto de hielo no encontrado.")
+    conn.execute("DELETE FROM hielo_gastos WHERE id=?", (int(gasto_id),))
+    if prev["item_id"]:
+        like_ref = f"Gasto #{int(gasto_id)}%"
+        del_mv = conn.execute(
+            "DELETE FROM movimientos_inv WHERE item_id=? AND referencia LIKE ?",
+            (int(prev["item_id"]), like_ref),
+        )
+        if del_mv.rowcount > 0:
+            saldo_it = conn.execute(
+                "SELECT COALESCE(SUM(cantidad), 0) FROM movimientos_inv WHERE item_id=?",
+                (int(prev["item_id"]),),
+            ).fetchone()[0]
+            conn.execute(
+                "UPDATE items SET stock=? WHERE id=?",
+                (round(float(saldo_it or 0.0), 4), int(prev["item_id"])),
+            )
+        if prev["item_codigo"]:
+            conn.execute(
+                "DELETE FROM hielo_insumos_mov WHERE notas LIKE ?",
+                (like_ref,),
+            )
+            _recalcular_stock_insumo_hielo(conn, prev["item_codigo"])
 
 
 def crear_mov_stock_hielo(

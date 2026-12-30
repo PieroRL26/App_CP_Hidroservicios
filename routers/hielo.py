@@ -17,7 +17,7 @@ from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 import security
-from database import db_session, reconciliar_kardex_hielo
+from database import db_session, reconciliar_kardex_hielo, rows
 from pdf_docs import (
     codigo_nota_pedido_hielo,
     construir_doc_data_hielo,
@@ -68,6 +68,7 @@ from services import (
     reactivar_venta_hielo,
     registrar_mov_insumo_hielo,
     resumen_hielo,
+    vincular_gasto_existente_almacen,
 )
 
 router = APIRouter()
@@ -231,6 +232,10 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS", last_ve
             "MEDIOS_PAGO_HIELO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "CREDITO"],
             "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
             "MEDIOS_PAGO_VENTA": MEDIOS_PAGO_VENTA,
+            "items_almacen": rows(conn.execute(
+                "SELECT id, codigo, nombre, unidad, tipo FROM items "
+                "ORDER BY CASE WHEN tipo='EMPAQUE_HIELO' THEN 0 ELSE 1 END, nombre"
+            )),
         })
         return templates.TemplateResponse(request, "hielo.html", ctx)
 
@@ -1121,12 +1126,16 @@ def post_hielo_gasto(
     observaciones: str = Form(""),
     periodo: str = Form(""),
     next_url: str = Form(""),
+    item_id: str = Form(""),
+    item_cantidad: str = Form(""),
 ):
     per = _periodo_valido(periodo or fecha[:7])
     dest_ok = safe_next_url(next_url, f"/hielo?periodo={per}") if (next_url or "").strip() else f"/hielo?periodo={per}"
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
+            it_id_int = int(item_id) if (item_id and str(item_id).strip().isdigit()) else None
+            it_qty = float(to_float(item_cantidad) or 0.0) if it_id_int else 0.0
             gid = crear_gasto_hielo(
                 conn,
                 fecha=fecha,
@@ -1137,14 +1146,44 @@ def post_hielo_gasto(
                 medio_pago=medio_pago,
                 observaciones=observaciones,
                 creado_por=user.get("usuario", ""),
+                item_id=it_id_int,
+                item_cantidad=it_qty,
             )
+            extra = f" (+{it_qty:g} al almacén)" if (it_id_int and it_qty > 0) else ""
             security.log_audit(
                 conn, user, "hielo", "CREAR_GASTO_HIELO", "hielo_gasto", gid,
-                f"Gasto rápido #{gid}: {categoria} - S/ {float(to_float(monto) or 0.0):.2f}",
+                f"Gasto rápido #{gid}: {categoria} - S/ {float(to_float(monto) or 0.0):.2f}{extra}",
             )
-        return redir(dest_ok, msg="Gasto operativo registrado correctamente.")
+        msg_ok = "Gasto registrado e ingresado al almacén." if (it_id_int and it_qty > 0) else "Gasto operativo registrado correctamente."
+        return redir(dest_ok, msg=msg_ok)
     except (BusinessError, ValueError) as exc:
         return redir(dest_ok, err=str(exc))
+
+
+@router.post("/hielo/gastos/{gasto_id}/ingresar-almacen")
+def post_hielo_gasto_ingresar_almacen(
+    request: Request,
+    gasto_id: int,
+    item_id: str = Form(...),
+    item_cantidad: str = Form(...),
+    next_url: str = Form(""),
+):
+    dest = safe_next_url(next_url, "/compras")
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "hielo")
+            it_id_int = int(item_id) if (item_id and str(item_id).strip().isdigit()) else 0
+            qty = float(to_float(item_cantidad) or 0.0)
+            res = vincular_gasto_existente_almacen(
+                conn, gasto_id, it_id_int, qty, creado_por=user.get("usuario", "")
+            )
+            security.log_audit(
+                conn, user, "hielo", "GASTO_A_ALMACEN", "hielo_gasto", gasto_id,
+                f"Ingresó gasto #{gasto_id} al almacén: +{res['cantidad']:g} {res['codigo']}",
+            )
+        return redir(dest, msg=f"Ingresado al almacén: +{res['cantidad']:g} {res['nombre']} (sin duplicar gasto).")
+    except (BusinessError, ValueError) as exc:
+        return redir(dest, err=str(exc))
 
 
 @router.post("/hielo/gastos/{gasto_id}/editar")

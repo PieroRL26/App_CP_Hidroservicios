@@ -1015,6 +1015,7 @@
               <div class="font-medium text-slate-800">{{ g.descripcion }}</div>
               <div class="flex items-center gap-1 mt-0.5 flex-wrap">
                 <span class="pill pill-slate py-0 text-[9.5px]">{{ g.categoria }}</span>
+                {% if g.item_id %}<span class="pill pill-green py-0 text-[9.5px]">📦 {{ g.item_codigo }}</span>{% endif %}
                 {% if g.observaciones %}<span class="text-[10px] text-slate-400 truncate max-w-[160px]">{{ g.observaciones }}</span>{% endif %}
               </div>
             </td>
@@ -1466,7 +1467,7 @@
         <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
         <div>
           <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Categoría</label>
-          <select name="categoria" class="select select-bordered select-sm w-full bg-white">{% for cat in CATEGORIAS_GASTO_HIELO %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select>
+          <select name="categoria" id="hg-cat" onchange="autoToggleHgAlmacen()" class="select select-bordered select-sm w-full bg-white">{% for cat in CATEGORIAS_GASTO_HIELO %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select>
         </div>
       </div>
       <div class="grid grid-cols-2 gap-2.5">
@@ -1481,6 +1482,19 @@
         <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Proveedor (opc.)</label><input type="text" name="proveedor" placeholder="Ej. Fábrica de hielo" class="input input-bordered input-sm w-full bg-white" /></div>
       </div>
       <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Observaciones</label><textarea name="observaciones" rows="2" class="textarea textarea-bordered textarea-sm w-full bg-white"></textarea></div>
+      <div class="rounded-xl border border-cyan-200 bg-cyan-50/50 p-2.5 space-y-2">
+        <label class="flex items-center gap-2 cursor-pointer font-semibold text-cyan-950">
+          <input type="checkbox" id="hg-alm-chk" onchange="toggleHgAlmacen()" class="checkbox checkbox-xs checkbox-info" />
+          <span>📦 Ingresar también al Almacén (bolsas, precintos, insumos)</span>
+        </label>
+        <div id="hg-alm-wrap" class="hidden grid grid-cols-3 gap-2">
+          <select name="item_id" id="hg-item-id" class="col-span-2 select select-bordered select-xs bg-white">
+            <option value="">-- Elegir insumo --</option>
+            {% for it in items_almacen %}<option value="{{ it.id }}">{{ it.codigo }} · {{ it.nombre }}</option>{% endfor %}
+          </select>
+          <input type="number" step="0.1" min="0" name="item_cantidad" id="hg-item-qty" placeholder="Cantidad" class="input input-bordered input-xs bg-white" />
+        </div>
+      </div>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-nuevo-gasto-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
         <button type="submit" class="btn btn-sm bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">Registrar Gasto</button>
@@ -2269,6 +2283,24 @@
     openModal('modal-nuevo-insumo-hielo');
   }
 
+  function toggleHgAlmacen() {
+    const chk = document.getElementById('hg-alm-chk');
+    const wrap = document.getElementById('hg-alm-wrap');
+    const sel = document.getElementById('hg-item-id');
+    const qty = document.getElementById('hg-item-qty');
+    const on = Boolean(chk && chk.checked);
+    if (wrap) wrap.classList.toggle('hidden', !on);
+    if (!on && sel) sel.value = '';
+    if (!on && qty) qty.value = '';
+  }
+  function autoToggleHgAlmacen() {
+    const cat = document.getElementById('hg-cat')?.value || '';
+    const chk = document.getElementById('hg-alm-chk');
+    if (chk && /bolsa|precinto|insumo|empaque/i.test(cat)) {
+      chk.checked = true;
+      toggleHgAlmacen();
+    }
+  }
   function abrirEditarInsumoHielo(codigo) {
     const ins = HIELO_INSUMOS_MAP[codigo];
     if (!ins) return;

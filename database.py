@@ -1049,6 +1049,10 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_hielo_insumos_mov_venta ON hielo_insumos_mov(venta_id)")
     add_col("hielo_gastos", "periodo_contable", "TEXT DEFAULT 'PREOPERATIVO'")
     add_col("hielo_gastos", "compra_oficial_id", "INTEGER DEFAULT NULL")
+    add_col("hielo_gastos", "item_id", "INTEGER DEFAULT NULL")
+    add_col("hielo_gastos", "item_cantidad", "REAL DEFAULT NULL")
+    add_col("hielo_gastos", "item_codigo", "TEXT DEFAULT ''")
+    add_col("hielo_gastos", "item_nombre", "TEXT DEFAULT ''")
     add_col("hielo_stock_mov", "ubicacion", "TEXT DEFAULT 'CONGELADORA'")
     add_col("hielo_stock_mov", "maquina_id", "INTEGER DEFAULT NULL")
     conn.execute("""

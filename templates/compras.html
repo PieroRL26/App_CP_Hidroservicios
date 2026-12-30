@@ -21,7 +21,59 @@
   </div>
 </nav>
 
+{% set def_comp_tab = 'formales' if modo_operacion == 'OPERATIVO' else 'rapidos' %}
+
+<!-- Tira KPI Compacta de Egresos -->
+<section class="grid grid-cols-3 gap-2">
+  <button type="button" onclick="activarTabCompras('rapidos')" class="kpi-card-clickable bg-white border border-amber-200 rounded-xl p-2.5 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-amber-800 truncate">⚡ Gastos Rápidos</div>
+    <div class="text-base sm:text-xl font-extrabold text-rose-700 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(total_gastos_rapidos) }}</div>
+    <div class="text-[10px] text-slate-500">{{ gastos_rapidos|length }} reg. (sin factura)</div>
+  </button>
+  <button type="button" onclick="activarTabCompras('formales')" class="kpi-card-clickable bg-white border border-sky-200 rounded-xl p-2.5 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-sky-800 truncate">🧾 Compras Formales</div>
+    <div class="text-base sm:text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(total_compras_formales) }}</div>
+    <div class="text-[10px] text-slate-500">{{ compras|length }} doc. (SUNAT)</div>
+  </button>
+  <button type="button" onclick="activarTabCompras('capital')" class="kpi-card-clickable bg-white border border-emerald-200 rounded-xl p-2.5 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-emerald-700 truncate">💰 Capital Trabajo</div>
+    <div class="text-base sm:text-xl font-extrabold text-emerald-700 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(total_capital) }}</div>
+    <div class="text-[10px] text-slate-500">{{ capitales|length }} aporte(s)</div>
+  </button>
+</section>
+
+{% if posibles_duplicados %}
+<section class="rounded-2xl border border-amber-300 bg-amber-50/90 p-3 text-xs text-amber-950 space-y-1.5">
+  <div class="font-bold flex items-center gap-1.5">
+    <span>⚠️ Posibles egresos duplicados detectados ({{ posibles_duplicados|length }})</span>
+  </div>
+  <div class="space-y-1 text-[11px]">
+    {% for dup in posibles_duplicados %}
+    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200/70 pt-1">
+      <span><strong>{{ dup.fecha }}</strong> · <strong>S/ {{ '%.2f'|format(dup.monto) }}</strong> — {{ dup.detalle_a }} ↔ {{ dup.detalle_b }}</span>
+      <span class="pill pill-amber py-0 text-[9.5px]">{{ 'Rápido vs Formal' if dup.tipo == 'RAPIDO_VS_FORMAL' else 'Rápido repetido' }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="text-[10.5px] text-amber-800">Tip: Para compras de bolsas o precintos, regístralo <strong>una sola vez</strong> marcando "Ingresar también al Almacén".</div>
+</section>
+{% endif %}
+
+<!-- Pestañas Instantáneas de Compras y Gastos -->
+<nav class="erp-tabs no-print" role="tablist" aria-label="Secciones de Compras y Gastos">
+  <button type="button" role="tab" data-comp-tab="rapidos" onclick="activarTabCompras('rapidos')" class="erp-tab-btn {{ 'active' if def_comp_tab == 'rapidos' else '' }}">
+    ⚡ Gastos Rápidos <span class="pill pill-amber py-0 text-[10px]">{{ gastos_rapidos|length }}</span>
+  </button>
+  <button type="button" role="tab" data-comp-tab="formales" onclick="activarTabCompras('formales')" class="erp-tab-btn {{ 'active' if def_comp_tab == 'formales' else '' }}">
+    🧾 Compras Formales <span class="pill pill-sky py-0 text-[10px]">{{ compras|length }}</span>
+  </button>
+  <button type="button" role="tab" data-comp-tab="capital" onclick="activarTabCompras('capital')" class="erp-tab-btn {{ 'active' if def_comp_tab == 'capital' else '' }}">
+    💰 Capital <span class="pill pill-green py-0 text-[10px]">{{ capitales|length }}</span>
+  </button>
+</nav>
+
 <!-- Resumen compacto de Capital de Trabajo -->
+<div data-comp-panel="capital" class="{{ '' if def_comp_tab == 'capital' else 'hidden' }}">
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5">
   <div class="flex flex-wrap justify-between items-center gap-2">
     <div>
@@ -44,6 +96,7 @@
   </div>
   {% endif %}
 </section>
+</div>
 
 <!-- Modales de Registro: Compra/Gasto y Capital -->
 <dialog id="modal-nueva-compra" class="modal">
@@ -137,6 +190,7 @@
   </div>
 </dialog>
 
+<div data-comp-panel="formales" class="{{ '' if def_comp_tab == 'formales' else 'hidden' }} space-y-3">
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2.5">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="text-sm font-bold text-slate-900">Registro de Compras, Gastos y Validación Tributaria</h3>
@@ -171,45 +225,43 @@
     </tbody>
   </table>
 </section>
-
-<section class="bg-gradient-to-r from-emerald-50 via-white to-sky-50 border border-emerald-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-  <div class="space-y-0.5">
-    <h3 class="text-sm font-bold text-slate-900">Resumen Ejecutivo {{ anio }} · Flujo de Caja y P&amp;L</h3>
-    <p class="text-xs text-slate-600">
-      Ingresos: <strong>S/ {{ "{:,.2f}".format(pnl_total.ingresos) }}</strong> ·
-      Utilidad Neta P&amp;L: <strong class="{{ 'text-emerald-700' if pnl_total.utilidad_neta >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(pnl_total.utilidad_neta) }}</strong> ·
-      Saldo de Caja Real: <strong class="{{ 'text-emerald-700' if flujo_total.saldo >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(flujo_total.saldo) }}</strong>
-    </p>
-  </div>
-  <div class="flex flex-wrap gap-2">
-    <a href="/flujo-caja?anio={{ anio }}" class="btn btn-sm btn-primary text-white">💵 Ver Flujo de Caja, P&amp;L y CxC completo →</a>
-    <a href="/rentabilidad?anio={{ anio }}" class="btn btn-sm btn-outline border-sky-300 text-sky-700">📈 Rentabilidad por Producto</a>
-  </div>
-</section>
+</div>
 
 <!-- Gastos Rápidos / Operativos sin factura (Caja Hielo / Preoperativo) -->
+<div data-comp-panel="rapidos" class="{{ '' if def_comp_tab == 'rapidos' else 'hidden' }}">
 <section class="bg-white border border-amber-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2.5">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
       <h3 class="text-sm font-bold text-slate-900">⚡ Gastos Rápidos / Operativos ({{ gastos_rapidos|length }})</h3>
-      <p class="text-[11px] text-slate-500">Gastos sin factura (bolsas, combustible, energía, hielo, otros) integrados al Flujo de Caja Consolidado y aislados de SUNAT.</p>
+      <p class="text-[11px] text-slate-500">Gastos sin factura integrados al Flujo de Caja Consolidado y aislados de SUNAT. Puedes ingresarlos directo al almacén sin duplicar el egreso.</p>
     </div>
-    <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-xs btn-warning text-amber-950 no-print">+ Registrar Gasto Rápido</button>
+    <div class="flex flex-wrap items-center gap-1.5 no-print">
+      <input id="buscar-gastos-rapidos" type="search" oninput="filtrarTabla('buscar-gastos-rapidos', 'tbody-gastos-rapidos')" placeholder="Buscar gasto..." class="input input-bordered input-xs w-44 bg-white" />
+      <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-xs btn-warning text-amber-950">+ Gasto Rápido</button>
+    </div>
   </div>
   <table class="table table-xs w-full">
-    <thead><tr class="text-slate-500"><th>Fecha</th><th>Fase</th><th>Categoría</th><th>Descripción</th><th>Proveedor / Medio</th><th class="text-right">Monto</th><th class="text-right no-print">Acc.</th></tr></thead>
-    <tbody>
+    <thead><tr class="text-slate-500"><th>Fecha</th><th>Fase</th><th>Categoría / Descripción</th><th>Almacén</th><th class="text-right">Monto</th><th class="text-right no-print">Acc.</th></tr></thead>
+    <tbody id="tbody-gastos-rapidos">
       {% for g in gastos_rapidos %}
       <tr class="hover erp-row-clickable" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleGastoRapido({{ loop.index0 }})">
         <td class="whitespace-nowrap tabular-nums">{{ g.fecha }}</td>
         <td><span class="pill {{ 'pill-green' if g.fase == 'OPERATIVO' else 'pill-amber' }} py-0">{{ 'Oper.' if g.fase == 'OPERATIVO' else 'Preop.' }}</span></td>
-        <td class="font-semibold">{{ g.categoria }}</td>
-        <td>{{ g.descripcion }}</td>
-        <td class="text-slate-500">{{ g.proveedor or '—' }} · {{ g.medio_pago }}</td>
+        <td>
+          <div class="font-medium text-slate-900">{{ g.descripcion }}</div>
+          <div class="text-[10px] text-slate-500">{{ g.categoria }}{% if g.proveedor %} · {{ g.proveedor }}{% endif %} · {{ g.medio_pago }}</div>
+        </td>
+        <td class="whitespace-nowrap">
+          {% if g.item_id %}
+          <span class="pill pill-green py-0 text-[10px]">📦 +{{ '%g'|format(g.item_cantidad or 0) }} {{ g.item_codigo }}</span>
+          {% else %}
+          <button type="button" onclick="abrirVincularAlmacenGasto({{ loop.index0 }})" class="btn btn-xs btn-outline border-cyan-400 text-cyan-800 bg-white no-print" title="Ingresar este gasto al almacén sin duplicar egreso">+ Almacén</button>
+          {% endif %}
+        </td>
         <td class="text-right font-bold tabular-nums text-rose-700 whitespace-nowrap">S/ {{ '%.2f'|format(g.monto) }}</td>
         <td class="text-right whitespace-nowrap no-print">
           <button type="button" onclick="abrirEditarGastoRapido({{ loop.index0 }})" class="btn btn-xs btn-ghost text-sky-700 hover:bg-sky-50 px-1.5" title="Editar gasto">✏️</button>
-          <form method="post" action="/hielo/gastos/{{ g.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este gasto rápido?')">
+          <form method="post" action="/hielo/gastos/{{ g.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este gasto rápido? (Si ingresó al almacén también se revertirá el stock)')">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
             <input type="hidden" name="next_url" value="/compras?anio={{ anio }}&fase={{ fase }}" />
             <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50 px-1.5" title="Eliminar gasto">🗑️</button>
@@ -217,10 +269,24 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="7" class="text-center text-slate-400 py-4">Sin gastos rápidos en esta fase/año.</td></tr>
+      <tr><td colspan="6" class="text-center text-slate-400 py-4">Sin gastos rápidos en esta fase/año.</td></tr>
       {% endfor %}
     </tbody>
   </table>
+</section>
+</div>
+
+<section class="bg-gradient-to-r from-emerald-50 via-white to-sky-50 border border-emerald-200 rounded-2xl p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+  <div class="text-xs text-slate-600">
+    <strong class="text-slate-900">Resumen {{ anio }}:</strong>
+    Ingresos P&amp;L: <strong>S/ {{ "{:,.2f}".format(pnl_total.ingresos) }}</strong> ·
+    Utilidad: <strong class="{{ 'text-emerald-700' if pnl_total.utilidad_neta >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(pnl_total.utilidad_neta) }}</strong> ·
+    Saldo Caja: <strong class="{{ 'text-emerald-700' if flujo_total.saldo >= 0 else 'text-red-600' }}">S/ {{ "{:,.2f}".format(flujo_total.saldo) }}</strong>
+  </div>
+  <div class="flex flex-wrap gap-1.5">
+    <a href="/flujo-caja?anio={{ anio }}" class="btn btn-xs btn-primary text-white">💵 Flujo de Caja →</a>
+    <a href="/rentabilidad?anio={{ anio }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700 bg-white">📈 Costos y Rentabilidad</a>
+  </div>
 </section>
 
 <!-- Modal Gasto Rápido (sin factura) -->
@@ -237,16 +303,60 @@
         <div><label class="block text-[11px] text-slate-600 mb-0.5">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-xs w-full bg-white" /></div>
         <div><label class="block text-[11px] text-slate-600 mb-0.5">Monto (S/)</label><input type="number" step="0.01" min="0.01" name="monto" required class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
       </div>
-      <div><label class="block text-[11px] text-slate-600 mb-0.5">Categoría</label><select name="categoria" class="select select-bordered select-xs w-full bg-white">{% for cat in CATEGORIAS_GASTO_HIELO %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select></div>
-      <div><label class="block text-[11px] text-slate-600 mb-0.5">Descripción *</label><input type="text" name="descripcion" required placeholder="Ej. Movilidad, bolsas, precintos..." class="input input-bordered input-xs w-full bg-white" /></div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Categoría</label><select name="categoria" id="gr-cat" onchange="autoToggleGrAlmacen('gr')" class="select select-bordered select-xs w-full bg-white">{% for cat in CATEGORIAS_GASTO_HIELO %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select></div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Descripción *</label><input type="text" name="descripcion" required placeholder="Ej. Compra 1000 precintos / movilidad..." class="input input-bordered input-xs w-full bg-white" /></div>
       <div class="grid grid-cols-2 gap-2">
         <div><label class="block text-[11px] text-slate-600 mb-0.5">Proveedor (opc.)</label><input type="text" name="proveedor" class="input input-bordered input-xs w-full bg-white" /></div>
         <div><label class="block text-[11px] text-slate-600 mb-0.5">Medio de Pago</label><select name="medio_pago" class="select select-bordered select-xs w-full bg-white">{% for m in MEDIOS_PAGO_GASTO %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="rounded-xl border border-cyan-200 bg-cyan-50/50 p-2.5 space-y-2">
+        <label class="flex items-center gap-2 cursor-pointer font-semibold text-cyan-950">
+          <input type="checkbox" id="gr-alm-chk" onchange="toggleGrAlmacen('gr')" class="checkbox checkbox-xs checkbox-info" />
+          <span>📦 Ingresar también al Almacén (bolsas, precintos, insumos)</span>
+        </label>
+        <div id="gr-alm-wrap" class="hidden grid grid-cols-3 gap-2">
+          <select name="item_id" id="gr-item-id" class="col-span-2 select select-bordered select-xs bg-white">
+            <option value="">-- Elegir insumo --</option>
+            {% for it in items %}<option value="{{ it.id }}">{{ it.codigo }} · {{ it.nombre }}</option>{% endfor %}
+          </select>
+          <input type="number" step="0.1" min="0" name="item_cantidad" id="gr-item-qty" placeholder="Cantidad" class="input input-bordered input-xs bg-white" />
+        </div>
       </div>
       <p class="text-[10.5px] text-slate-500">Se etiqueta automáticamente según tu fase actual (<strong>{{ modo_operacion }}</strong>) y no contamina libros SUNAT.</p>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-gasto-rapido-compra')" class="btn btn-ghost btn-sm">Cancelar</button>
         <button type="submit" class="btn btn-warning btn-sm text-amber-950">Guardar Gasto</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal Vincular Gasto Existente a Almacén (sin duplicar gasto) -->
+<dialog id="modal-vincular-almacen-gasto" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h3 class="font-bold text-sm text-slate-900">📦 Ingresar Gasto al Almacén</h3>
+      <button type="button" onclick="closeModal('modal-vincular-almacen-gasto')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <p id="va-gasto-lbl" class="text-xs text-slate-600 mb-2"></p>
+    <form id="va-gasto-form" method="post" action="" class="space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="next_url" value="/compras?anio={{ anio }}&fase={{ fase }}" />
+      <div>
+        <label class="block text-[11px] text-slate-600 mb-0.5">Insumo de almacén *</label>
+        <select name="item_id" required class="select select-bordered select-xs w-full bg-white">
+          <option value="">-- Seleccionar insumo --</option>
+          {% for it in items %}<option value="{{ it.id }}">{{ it.codigo }} · {{ it.nombre }} ({{ it.unidad }})</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] text-slate-600 mb-0.5">Cantidad recibida *</label>
+        <input type="number" step="0.1" min="0.1" name="item_cantidad" required placeholder="Ej. 500" class="input input-bordered input-xs w-full bg-white" />
+      </div>
+      <p class="text-[10.5px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2">Se sumará al Kardex valorizado y al stock de empaque de hielo <strong>sin volver a descontar dinero de caja</strong>.</p>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-vincular-almacen-gasto')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Ingresar al Almacén</button>
       </div>
     </form>
   </div>
@@ -448,28 +558,64 @@ function abrirEditarGastoRapido(idx) {
   document.getElementById('eg-rap-obs').value = g.observaciones || '';
   openModal('modal-edit-gasto-rapido');
 }
+function activarTabCompras(tab) {
+  document.querySelectorAll('[data-comp-tab]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.compTab === tab);
+  });
+  document.querySelectorAll('[data-comp-panel]').forEach(p => {
+    p.classList.toggle('hidden', p.dataset.compPanel !== tab);
+  });
+}
+function toggleGrAlmacen(prefix) {
+  const chk = document.getElementById(prefix + '-alm-chk');
+  const wrap = document.getElementById(prefix + '-alm-wrap');
+  const sel = document.getElementById(prefix + '-item-id');
+  const qty = document.getElementById(prefix + '-item-qty');
+  const on = Boolean(chk && chk.checked);
+  if (wrap) wrap.classList.toggle('hidden', !on);
+  if (!on && sel) sel.value = '';
+  if (!on && qty) qty.value = '';
+}
+function autoToggleGrAlmacen(prefix) {
+  const cat = document.getElementById(prefix + '-cat')?.value || '';
+  const chk = document.getElementById(prefix + '-alm-chk');
+  if (chk && /bolsa|precinto|insumo|empaque/i.test(cat)) {
+    chk.checked = true;
+    toggleGrAlmacen(prefix);
+  }
+}
+function abrirVincularAlmacenGasto(idx) {
+  const g = GASTOS_RAP_LIST[idx];
+  if (!g) return;
+  document.getElementById('va-gasto-form').action = `/hielo/gastos/${encodeURIComponent(String(g.id))}/ingresar-almacen`;
+  document.getElementById('va-gasto-lbl').textContent = `${g.fecha} · ${g.descripcion} (S/ ${Number(g.monto || 0).toFixed(2)})`;
+  openModal('modal-vincular-almacen-gasto');
+}
 function abrirDetalleGastoRapido(idx) {
   const g = GASTOS_RAP_LIST[idx];
   if (!g) return;
+  const acts = [];
+  if (!g.item_id) acts.push({ label: '📦 Ingresar a Almacén', cls: 'btn-outline border-cyan-400 text-cyan-800 bg-white', onclick: () => abrirVincularAlmacenGasto(idx) });
+  acts.push({ label: '✏️ Editar gasto', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarGastoRapido(idx) });
   abrirDetalleRegistro({
     title: `Gasto Rápido · ${g.categoria || ''}`,
     subtitle: g.descripcion || '',
     badges: [
       { text: `S/ ${Number(g.monto || 0).toFixed(2)}`, cls: 'pill-red' },
       { text: g.fase === 'OPERATIVO' ? '🟢 Operativo' : '🟡 Preoperativo', cls: g.fase === 'OPERATIVO' ? 'pill-green' : 'pill-amber' },
+      ...(g.item_id ? [{ text: `📦 +${g.item_cantidad} ${g.item_codigo}`, cls: 'pill-green' }] : []),
     ],
     rows: [
       ['Fecha', g.fecha],
       ['Categoría', g.categoria],
       ['Descripción', g.descripcion],
+      ['Almacén', g.item_id ? `+${g.item_cantidad} ${g.item_codigo} · ${g.item_nombre || ''}` : 'No vinculado a stock'],
       ['Proveedor', g.proveedor || '—'],
       ['Medio de pago', g.medio_pago || '—'],
       ['Monto', `S/ ${Number(g.monto || 0).toFixed(2)}`],
       ['Observaciones', g.observaciones || ''],
     ],
-    actions: [
-      { label: '✏️ Editar gasto', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarGastoRapido(idx) },
-    ],
+    actions: acts,
   });
 }
 </script>
