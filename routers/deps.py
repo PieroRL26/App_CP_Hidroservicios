@@ -269,6 +269,6 @@ def base_ctx(
         "ZONAS_ENTREGA": zonas_ent,
         "MINIMOS_PRODUCTO": minimos_por_producto(conn),
         "TURNOS": obtener_catalogo(conn, "TURNO", TURNOS),
-        "TIPOS_INSUMO": obtener_catalogo(conn, "TIPO_INSUMO", ["ENVASE", "QUIMICO", "REPUESTO", "MERCADERIA"]),
+        "TIPOS_INSUMO": obtener_catalogo(conn, "TIPO_INSUMO", ["ENVASE", "EMPAQUE_HIELO", "QUIMICO", "REPUESTO", "MERCADERIA"]),
         "UNIDADES_INSUMO": obtener_catalogo(conn, "UNIDAD_INSUMO", ["und", "L", "gal", "kg", "m"]),
     }

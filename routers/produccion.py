@@ -29,6 +29,7 @@ from services import (
     actualizar_qc_lectura,
     ajustar_inventario,
     bom_listado,
+    capacidad_bom_productos,
     crear_item,
     crear_lote,
     descartar_lote,
@@ -43,6 +44,8 @@ from services import (
     kardex_insumo,
     liberar_lote_directo,
     liberar_tras_reanalisis,
+    listar_insumos_hielo,
+    registrar_ingreso_insumo_directo,
     lotes_listado,
     registrar_descarga,
     registrar_micro,
@@ -251,6 +254,10 @@ def inventario_page(request: Request, item_id: Optional[str] = None):
             "kardex": kardex_insumo(conn, item_id=filtro_id, limit=180),
             "filtro_item_id": filtro_id,
             "bom_lista": bom_listado(conn),
+            "capacidad_bom": capacidad_bom_productos(conn),
+            "hielo_insumos_data": listar_insumos_hielo(conn, limit_movs=40),
+            "todos_productos": rows(conn.execute("SELECT codigo, nombre, sku, categoria FROM productos WHERE activo=1 ORDER BY orden, codigo")),
+            "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
             "activos_aux": rows(conn.execute(
                 "SELECT * FROM activos WHERE categoria IN ('PALETS','FLOTA_BIDONES','DISPENSADORES') ORDER BY id"
             )),
@@ -258,6 +265,45 @@ def inventario_page(request: Request, item_id: Optional[str] = None):
             "flota_disp": flota_disponible(conn, "DISPENSADOR"),
         })
         return templates.TemplateResponse(request, "inventario.html", ctx)
+
+
+@router.post("/inventario/ingreso")
+def post_ingreso_inventario(
+    request: Request,
+    item_id: int = Form(...),
+    fecha: str = Form(...),
+    cantidad: float = Form(...),
+    costo_total: float = Form(0.0),
+    referencia: str = Form("Compra / Ingreso directo"),
+    proveedor: str = Form(""),
+    medio_pago: str = Form("EFECTIVO"),
+    registrar_gasto: Optional[str] = Form(None),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "inventario")
+            reg_g = str(registrar_gasto or "").strip().lower() in ("1", "on", "true", "si")
+            info = registrar_ingreso_insumo_directo(
+                conn,
+                item_id=item_id,
+                fecha=fecha,
+                cantidad=cantidad,
+                costo_total=costo_total,
+                referencia=referencia,
+                registrar_gasto_rapido=reg_g,
+                proveedor=proveedor,
+                medio_pago=medio_pago,
+                creado_por=user.get("usuario", ""),
+            )
+            security.log_audit(
+                conn, user, "inventario", "INGRESO", "item", item_id,
+                f"Ingreso {info['cantidad']:g}x {info['codigo']} ({referencia})"
+                + (" [+gasto rápido]" if reg_g else ""),
+            )
+        sync_txt = " (sincronizado con Empaque Hielo)" if info["sincronizado_hielo"] else ""
+        return redir("/inventario", msg=f"Ingreso registrado: +{info['cantidad']:g} {info['nombre']}{sync_txt}.")
+    except (BusinessError, ValueError) as e:
+        return redir("/inventario", err=str(e))
 
 
 @router.get("/inventario/kardex.csv")

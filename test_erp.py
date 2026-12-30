@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4232,7 +4232,7 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4284,7 +4284,7 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     with database.db_session(seeded_env) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) >= 15000
@@ -4299,7 +4299,8 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
         assert 'id="sidebar-backdrop"' in html_dash
         assert 'rel="preconnect" href="https://cdn.jsdelivr.net"' in html_dash
         assert "fixed inset-x-3 top-14" in html_dash
-        assert "grid-cols-5" in html_dash
+        assert "Navegación rápida móvil" not in html_dash
+        assert 'id="sidebar"' in html_dash
 
         css = client.get("/static/styles.css").text
         assert "overflow-x: clip" in css
@@ -4330,7 +4331,7 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
     import routers.deps as deps
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     base_dir = Path(__file__).resolve().parent
     pkg = json.loads((base_dir / "package.json").read_text(encoding="utf-8"))
     assert "tailwindcss" in pkg["devDependencies"] and "daisyui" in pkg["devDependencies"]
@@ -4352,10 +4353,10 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
         # Modo compilado (producción Docker): usa /static/tailwind.min.css sin cdn.tailwindcss.com
         monkeypatch.setitem(deps.templates.env.globals, "has_compiled_css", lambda: True)
         html_prod = client.get("/").text
-        assert "/static/tailwind.min.css?v=6.0.0" in html_prod
+        assert "/static/tailwind.min.css?v=6.1.0" in html_prod
         assert "cdn.tailwindcss.com" not in html_prod
         html_login = client.get("/login").text
-        assert "/static/tailwind.min.css?v=6.0.0" in html_login
+        assert "/static/tailwind.min.css?v=6.1.0" in html_login
         assert "cdn.tailwindcss.com" not in html_login
 
         # Crear pedido PROGRAMADO y venta ENTREGADA para comprobar tarjetas móviles + tablas escritorio
@@ -4398,7 +4399,7 @@ def test_v52_fix_pills_movil_y_botones_info_compactos(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4443,7 +4444,7 @@ def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4690,7 +4691,7 @@ def test_v60_erp_unificado_fases_consolidado_y_punto_restauracion(seeded_env):
     import sunat_exporter
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.0.0"
+    assert APP_VERSION == "6.1.0"
     hoy = date.today().isoformat()
     anio = int(hoy[:4])
     per_iso = hoy[:7]
@@ -4777,6 +4778,118 @@ def test_v60_erp_unificado_fases_consolidado_y_punto_restauracion(seeded_env):
         html_bk = client.get("/backups").text
         assert "Punto de Restauración Pre-Fusión ERP v6.0" in html_bk
         assert pr_name in html_bk
+
+
+def test_v61_menu_unico_y_bom_insumos_multiproducto(seeded_env):
+    """Valida v6.1.0:
+    1. Menú único (sin barra inferior móvil) en /, /pedidos e /inventario.
+    2. Materiales de hielo (BOLSA_15KG, BOLSA_3KG, PRECINTO_HIELO) en `items` y `producto_bom`.
+    3. Producto futuro + insumo nuevo + receta BOM editable desde /inventario/bom/guardar.
+    4. Compras/ingresos de insumos suman al Kardex (corrigiendo saldo negativo previo) y sincronizan hielo_insumos.
+    5. Venta oficial de ICE15KG y producto futuro descuenta BOM (con bonificación) y anular_venta lo restaura.
+    6. capacidad_bom_productos detecta unidades posibles e insumo limitante.
+    """
+    from datetime import date
+    import app as erp_app
+    import database
+    import services
+    from models import APP_VERSION, VentaIn, VentaItemIn
+
+    assert APP_VERSION == "6.1.0"
+    hoy = date.today().isoformat()
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+            # Verificar semilla de materiales de hielo en items y producto_bom
+            for cod in ("BOLSA_15KG", "BOLSA_3KG", "PRECINTO_HIELO"):
+                assert conn.execute("SELECT 1 FROM items WHERE codigo=?", (cod,)).fetchone() is not None
+            bom_ice15 = dict(services.bom_de_producto(conn, "ICE15KG"))
+            assert bom_ice15.get("BOLSA_15KG") == 1.0 and bom_ice15.get("PRECINTO_HIELO") == 1.0
+
+            # Crear producto futuro (Filtro de sedimentos) y tarifa
+            conn.execute(
+                "INSERT OR IGNORE INTO productos(codigo,nombre,litros,producible,cuenta_bidones,requiere_lote,activo,orden,sku,categoria,origen_producto) "
+                "VALUES ('FILT_SED','Filtro Sedimentos 20\"',0,0,0,0,1,20,'AQN-FLT-20','FILTROS','REVENTA')"
+            )
+            conn.execute(
+                "INSERT INTO tarifas(producto, min_qty, max_qty, precio, bonificacion_unidades, bonificacion_producto) "
+                "VALUES ('FILT_SED', 1, NULL, 35.0, 0, '')"
+            )
+
+        # 1. Menú único sin barra inferior móvil
+        for ruta in ("/", "/pedidos", "/inventario"):
+            html = client.get(ruta).text
+            assert "Navegación rápida móvil" not in html, f"Barra inferior encontrada en {ruta}"
+            assert 'id="sidebar"' in html
+
+        # 2. Crear insumo nuevo CAJA_FILT y configurar BOM para FILT_SED
+        assert client.post("/inventario/item/guardar", data={
+            "codigo": "CAJA_FILT", "nombre": "Caja empaque filtro", "tipo": "ENVASE",
+            "unidad": "und", "stock_minimo": "10", "stock": "0", "costo_promedio": "1.50", "cuenta_pcge": "2611",
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/inventario/bom/guardar", data={
+            "producto_codigo": "FILT_SED", "item_codigo": "CAJA_FILT", "cantidad": "2",
+        }, follow_redirects=False).status_code == 303
+
+        # 3. Venta antes de comprar (saldo negativo permitido en BOM) + compra posterior (bugfix inv_ingreso)
+        with database.db_session(seeded_env) as conn:
+            cid = conn.execute("SELECT id FROM clientes LIMIT 1").fetchone()[0]
+            vid_flt = services.crear_venta(conn, VentaIn(
+                fecha=hoy, tipo_doc="03", cliente_id=cid, medio_pago="EFECTIVO",
+                items=[VentaItemIn(producto="FILT_SED", cantidad=3)],
+            ))
+            # 3 filtros * 2 cajas = -6
+            assert conn.execute("SELECT stock FROM items WHERE codigo='CAJA_FILT'").fetchone()[0] == -6.0
+            caja_id = conn.execute("SELECT id FROM items WHERE codigo='CAJA_FILT'").fetchone()[0]
+            b15_id = conn.execute("SELECT id FROM items WHERE codigo='BOLSA_15KG'").fetchone()[0]
+
+        # Ingresar 20 cajas -> debe quedar 14 (-6 + 20), NO 20 (bugfix inv_ingreso)
+        assert client.post("/inventario/ingreso", data={
+            "item_id": str(caja_id), "fecha": hoy, "cantidad": "20", "costo_total": "30",
+            "referencia": "Compra cajas",
+        }, follow_redirects=False).status_code == 303
+        # Ingresar 100 bolsas 1.5 kg desde /inventario/ingreso -> sincroniza también hielo_insumos
+        assert client.post("/inventario/ingreso", data={
+            "item_id": str(b15_id), "fecha": hoy, "cantidad": "100", "costo_total": "18",
+            "referencia": "Compra bolsas 1.5kg", "registrar_gasto": "1",
+        }, follow_redirects=False).status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT stock FROM items WHERE codigo='CAJA_FILT'").fetchone()[0] == 14.0
+            assert conn.execute("SELECT stock FROM items WHERE codigo='BOLSA_15KG'").fetchone()[0] == 100.0
+            assert conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='BOLSA_15KG'").fetchone()[0] == 100.0
+
+            # Capacidad BOM de FILT_SED: 14 / 2 = 7 unidades
+            caps = {c["producto_codigo"]: c for c in services.capacidad_bom_productos(conn)}
+            assert caps["FILT_SED"]["unidades_posibles"] == 7
+            assert caps["FILT_SED"]["insumo_limitante_cod"] == "CAJA_FILT"
+
+            # Venta de ICE15KG (10 u.) descuenta 10 BOLSA_15KG y 10 PRECINTO_HIELO; anular restaura
+            vid_h = services.crear_venta(conn, VentaIn(
+                fecha=hoy, tipo_doc="03", cliente_id=cid, medio_pago="EFECTIVO",
+                items=[VentaItemIn(producto="ICE15KG", cantidad=10, precio_manual=2.50)],
+            ))
+            assert conn.execute("SELECT stock FROM items WHERE codigo='BOLSA_15KG'").fetchone()[0] == 90.0
+            assert conn.execute("SELECT stock FROM items WHERE codigo='PRECINTO_HIELO'").fetchone()[0] == -10.0
+
+            services.anular_venta(conn, vid_h)
+            assert conn.execute("SELECT stock FROM items WHERE codigo='BOLSA_15KG'").fetchone()[0] == 100.0
+            assert conn.execute("SELECT stock FROM items WHERE codigo='PRECINTO_HIELO'").fetchone()[0] == 0.0
+
+            # Anular venta FILT_SED restaura 6 cajas -> 20
+            services.anular_venta(conn, vid_flt)
+            assert conn.execute("SELECT stock FROM items WHERE codigo='CAJA_FILT'").fetchone()[0] == 20.0
+
+        # 4. Verificar UI rediseñada de /inventario
+        html_inv = client.get("/inventario").text
+        assert "Capacidad Estimada según Stock de Insumos" in html_inv
+        assert "FILT_SED" in html_inv
+        assert "BOLSA_15KG" in html_inv
+        assert html_inv.count('id="modal-nuevo-bom"') == 1
+        assert html_inv.count('id="modal-ajuste-inv"') == 1
+        assert 'id="modal-ingreso-inv"' in html_inv
+
 
 
 

@@ -1159,6 +1159,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_v53_insumos_hielo(conn)
         _migrar_v53_metodos_pago(conn)
         _migrar_v60_erp_unificado(conn, db_path)
+        _migrar_v61_insumos_y_bom_unificado(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1807,6 +1808,32 @@ def _migrar_v60_erp_unificado(conn: sqlite3.Connection, db_path: Path | None = N
             (backup_name,),
         )
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v60_unificado', '1')")
+
+
+def _migrar_v61_insumos_y_bom_unificado(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v6.1.0: refleja materiales de hielo en `items` y `producto_bom`."""
+    empaque_items = [
+        ("BOLSA_15KG", "Bolsa Hielo 1.5 kg", "EMPAQUE_HIELO", "und", 0.0, 200.0, 0.18, "2611"),
+        ("BOLSA_3KG", "Bolsa Hielo 3 kg", "EMPAQUE_HIELO", "und", 0.0, 100.0, 0.28, "2611"),
+        ("PRECINTO_HIELO", "Precinto / Zunchillo Hielo", "EMPAQUE_HIELO", "und", 0.0, 300.0, 0.04, "2611"),
+    ]
+    for cod, nom, tipo, uni, stk, smin, cu, pcge in empaque_items:
+        conn.execute(
+            "INSERT OR IGNORE INTO items(codigo, nombre, tipo, unidad, stock, stock_minimo, costo_promedio, cuenta_pcge) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (cod, nom, tipo, uni, stk, smin, cu, pcge),
+        )
+    bom_hielo = [
+        ("ICE15KG", "BOLSA_15KG", 1.0),
+        ("ICE15KG", "PRECINTO_HIELO", 1.0),
+        ("ICE3KG", "BOLSA_3KG", 1.0),
+        ("ICE3KG", "PRECINTO_HIELO", 1.0),
+    ]
+    for prod_cod, item_cod, qty in bom_hielo:
+        conn.execute(
+            "INSERT OR IGNORE INTO producto_bom(producto_codigo, item_codigo, cantidad) VALUES (?,?,?)",
+            (prod_cod, item_cod, qty),
+        )
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

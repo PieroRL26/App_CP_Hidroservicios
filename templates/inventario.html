@@ -9,178 +9,354 @@
     {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. ⚙️ Equipos OI</a>{% endif %}
   </div>
   <div class="flex flex-wrap items-center gap-1.5 no-print">
+    <button type="button" onclick="abrirIngresoRapido()" class="btn btn-success btn-xs text-white">+ Ingreso / Compra</button>
     <button type="button" onclick="openModal('modal-ajuste-inv')" class="btn btn-warning btn-xs">+ Ajuste / Merma</button>
     <button type="button" onclick="abrirNuevoItem()" class="btn btn-primary btn-xs text-white">+ Nuevo Insumo</button>
   </div>
 </nav>
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-  <div class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-      <div>
-        <h2 class="text-sm font-bold text-slate-900">Insumos y Envases de Consumo / Venta (BOM)</h2>
-        <span class="text-[11px] text-slate-500">Se consumen al producir o vender</span>
-      </div>
-      <input id="buscar-inventario" type="search" oninput="filtrarTabla('buscar-inventario', 'tbody-inventario')" placeholder="Buscar código, insumo, tipo..." class="input input-bordered input-xs w-full sm:w-56 bg-white" />
-    </div>
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Cód.</th><th>Descripción</th><th>Tipo</th><th>Stock Actual</th><th>Mínimo</th><th>Costo Prom.</th><th>Estado</th><th>Acciones</th></tr></thead>
-      <tbody id="tbody-inventario">
-        {% for it in items %}
-        <tr class="hover">
-          <td class="font-mono text-sky-700 font-semibold">{{ it.codigo }}</td>
-          <td class="font-medium">{{ it.nombre }}</td>
-          <td><span class="pill pill-slate">{{ it.tipo }}</span></td>
-          <td class="font-bold tabular-nums {{ 'text-red-600' if it.stock < it.stock_minimo else 'text-emerald-600' }}">{{ "{:,.1f}".format(it.stock) }} {{ it.unidad }}</td>
-          <td class="tabular-nums text-slate-500">{{ "{:,.0f}".format(it.stock_minimo) }} {{ it.unidad }}</td>
-          <td class="tabular-nums">S/ {{ "%.4f"|format(it.costo_promedio) }}</td>
-          <td>
-            {% if it.stock < it.stock_minimo %}<span class="pill pill-red">REPONER</span>
-            {% else %}<span class="pill pill-green">OK</span>{% endif %}
-          </td>
-          <td class="whitespace-nowrap space-x-1">
-            <button type="button" onclick='abrirEditarItem({{ it|tojson }})' class="btn btn-xs btn-ghost border border-slate-200">✏️</button>
-            {% if it.codigo not in ('BOT10','TAPA10','PREC10','ETIQ10','BID20N','TAPA20','PREC20','ETIQ20','CANO20','DET','SAN','AI','CART2','DISPV') %}
-            <form method="post" action="/inventario/item/{{ it.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar insumo?')">
-              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
-            </form>
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+<!-- Tira KPI Compacta -->
+{% set items_reponer = [] %}
+{% set ns = namespace(valor_total=0.0, n_reponer=0, n_hielo=0) %}
+{% for it in items %}
+  {% set val_i = (([0.0, (it.stock or 0.0)]|max) * (it.costo_promedio or 0.0)) %}
+  {% set ns.valor_total = ns.valor_total + val_i %}
+  {% if (it.stock or 0) < (it.stock_minimo or 0) %}{% set ns.n_reponer = ns.n_reponer + 1 %}{% endif %}
+  {% if it.tipo == 'EMPAQUE_HIELO' %}{% set ns.n_hielo = ns.n_hielo + 1 %}{% endif %}
+{% endfor %}
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+  <div class="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Insumos</div>
+    <div class="text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">{{ items|length }}</div>
+    <div class="text-[10px] text-slate-400">Empaque hielo: {{ ns.n_hielo }}</div>
   </div>
+  <div class="bg-white border {{ 'border-rose-300 bg-rose-50/40' if ns.n_reponer > 0 else 'border-emerald-200' }} rounded-xl p-3 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wider {{ 'text-rose-700' if ns.n_reponer > 0 else 'text-emerald-700' }}">Por Reponer</div>
+    <div class="text-xl font-extrabold tabular-nums mt-0.5 {{ 'text-rose-700' if ns.n_reponer > 0 else 'text-emerald-700' }}">{{ ns.n_reponer }}</div>
+    <div class="text-[10px] text-slate-500">Bajo stock mínimo</div>
+  </div>
+  <div class="bg-white border border-sky-200 rounded-xl p-3 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wider text-sky-700">Stock Valorizado</div>
+    <div class="text-xl font-extrabold text-sky-800 tabular-nums mt-0.5">S/ {{ '{:,.2f}'.format(ns.valor_total) }}</div>
+    <div class="text-[10px] text-slate-400">Costo prom. ponderado</div>
+  </div>
+  <div class="bg-white border border-indigo-200 rounded-xl p-3 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-700">Productos con BOM</div>
+    <div class="text-xl font-extrabold text-indigo-800 tabular-nums mt-0.5">{{ capacidad_bom|length }}</div>
+    <div class="text-[10px] text-slate-400">{{ bom_lista|length }} línea(s) de receta</div>
+  </div>
+</section>
 
-  <div class="space-y-4">
-    <div class="bg-white border border-sky-200 rounded-2xl p-4 shadow-sm space-y-3">
+<!-- Pestañas Instantáneas de Inventario -->
+<nav class="erp-tabs no-print" role="tablist" aria-label="Secciones de Inventario">
+  <button type="button" role="tab" data-inv-tab="stock" onclick="activarTabInv('stock')" class="erp-tab-btn active">
+    📦 Stock e Insumos <span class="pill pill-slate py-0 text-[10px]">{{ items|length }}</span>
+  </button>
+  <button type="button" role="tab" data-inv-tab="bom" onclick="activarTabInv('bom')" class="erp-tab-btn">
+    ⚙️ Recetas BOM ({{ bom_lista|length }})
+  </button>
+  <button type="button" role="tab" data-inv-tab="kardex" onclick="activarTabInv('kardex')" class="erp-tab-btn">
+    📋 Kardex Valorizado
+  </button>
+  <button type="button" role="tab" data-inv-tab="empaque" onclick="activarTabInv('empaque')" class="erp-tab-btn">
+    🧊 Empaque Hielo &amp; Flota
+  </button>
+</nav>
+
+<!-- TAB 1: STOCK E INSUMOS -->
+<div data-inv-panel="stock" class="space-y-3">
+  <section class="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <h2 class="text-sm font-bold text-slate-900">Stock de Insumos, Empaques y Envases</h2>
+        <button type="button" class="erp-info-btn" aria-label="Cómo funciona el inventario" title="Ver detalles" onclick="abrirInfoAyuda('Control Unificado de Insumos y Empaques', 'Registra aquí bolsas de hielo, precintos, botellas, tapas, etiquetas, químicos y materiales de futuros productos. Al comprar en + Ingreso o en Compras (grupo INVENTARIO) se suma al Kardex, y al producir o vender se descuenta según la receta BOM.')">i</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <div class="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-xl p-0.5 text-[11px]">
+          <button type="button" data-it-flt="TODOS" onclick="filtrarTipoItems('TODOS')" class="btn btn-xs h-6 min-h-0 btn-neutral text-white it-flt-btn">Todos</button>
+          <button type="button" data-it-flt="REPONER" onclick="filtrarTipoItems('REPONER')" class="btn btn-xs h-6 min-h-0 btn-ghost text-rose-700 it-flt-btn">⚠️ Reponer ({{ ns.n_reponer }})</button>
+          <button type="button" data-it-flt="EMPAQUE_HIELO" onclick="filtrarTipoItems('EMPAQUE_HIELO')" class="btn btn-xs h-6 min-h-0 btn-ghost text-cyan-800 it-flt-btn">🧊 Hielo</button>
+        </div>
+        <input id="buscar-inventario" type="search" oninput="aplicarFiltroInventario()" placeholder="Buscar código, insumo..." class="input input-bordered input-xs flex-1 sm:w-52 bg-white" />
+      </div>
+    </div>
+
+    <div class="overflow-x-auto erp-table-scroll -mx-1 px-1">
+      <table class="table table-xs w-full">
+        <thead>
+          <tr class="text-slate-500">
+            <th>Cód.</th><th>Descripción</th><th>Tipo</th><th class="text-right">Stock Actual</th><th class="text-right">Mínimo</th><th class="text-right">Costo Prom.</th><th>Estado</th><th class="text-right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-inventario">
+          {% for it in items %}
+          {% set bajo = (it.stock or 0) < (it.stock_minimo or 0) %}
+          <tr class="hover inv-row" data-tipo="{{ it.tipo }}" data-reponer="{{ '1' if bajo else '0' }}">
+            <td class="font-mono text-sky-700 font-semibold whitespace-nowrap">{{ it.codigo }}</td>
+            <td class="font-medium">{{ it.nombre }}</td>
+            <td><span class="pill {{ 'pill-sky' if it.tipo == 'EMPAQUE_HIELO' else 'pill-slate' }}">{{ it.tipo }}</span></td>
+            <td class="text-right font-bold tabular-nums whitespace-nowrap {{ 'text-red-600' if bajo else 'text-emerald-600' }}">{{ "{:,.1f}".format(it.stock) }} {{ it.unidad }}</td>
+            <td class="text-right tabular-nums text-slate-500 whitespace-nowrap">{{ "{:,.0f}".format(it.stock_minimo) }} {{ it.unidad }}</td>
+            <td class="text-right tabular-nums whitespace-nowrap">S/ {{ "%.4f"|format(it.costo_promedio) }}</td>
+            <td>
+              {% if bajo %}<span class="pill pill-red">REPONER</span>{% else %}<span class="pill pill-green">OK</span>{% endif %}
+            </td>
+            <td class="text-right whitespace-nowrap space-x-1">
+              <button type="button" onclick='abrirIngresoRapido({{ it.id }})' class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white" title="Registrar compra / ingreso al Kardex">+ Ingreso</button>
+              <button type="button" onclick='abrirEditarItem({{ it|tojson }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar">✏️</button>
+              {% if it.codigo not in ('BOT10','TAPA10','PREC10','ETIQ10','BID20N','TAPA20','PREC20','ETIQ20','CANO20','DET','SAN','AI','CART2','DISPV','BOLSA_15KG','BOLSA_3KG','PRECINTO_HIELO') %}
+              <form method="post" action="/inventario/item/{{ it.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar insumo?')">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Eliminar">✕</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<!-- TAB 2: RECETAS BOM POR PRODUCTO + CAPACIDAD ESTIMADA -->
+<div data-inv-panel="bom" class="hidden space-y-3">
+  {% if capacidad_bom %}
+  <section class="bg-white border border-sky-200 rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-1.5">
+        <h3 class="text-sm font-bold text-slate-900">📊 Capacidad Estimada según Stock de Insumos</h3>
+        <button type="button" class="erp-info-btn" aria-label="Cómo se calcula la capacidad" title="Ver detalles" onclick="abrirInfoAyuda('Capacidad Estimada y Cuello de Botella', 'Calcula cuántas unidades de cada producto puedes producir o vender con el stock actual de insumos y te alerta cuál material se agotará primero para que compres a tiempo.')">i</button>
+      </div>
+      <span class="text-[11px] text-slate-500">Alerta automática de compra</span>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+      {% for cb in capacidad_bom %}
+      <div class="rounded-xl border {{ 'border-rose-300 bg-rose-50/50' if cb.estado == 'CRITICO' else ('border-amber-300 bg-amber-50/50' if cb.estado == 'BAJO' else 'border-emerald-200 bg-emerald-50/30') }} p-3 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="font-bold text-xs text-slate-900 truncate">{{ cb.producto_codigo }} · {{ cb.producto_nombre }}</div>
+          <div class="text-[10.5px] text-slate-600 truncate">Limita: <strong>{{ cb.insumo_limitante }}</strong> ({{ '%g'|format(cb.limitante_stock) }} {{ cb.limitante_unidad }})</div>
+          <div class="text-[10px] text-slate-500">{{ cb.n_insumos }} insumo(s) · Costo BOM: <strong>S/ {{ '%.2f'|format(cb.costo_bom_unit) }}</strong>/u</div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-lg font-extrabold tabular-nums {{ 'text-rose-700' if cb.estado == 'CRITICO' else ('text-amber-700' if cb.estado == 'BAJO' else 'text-emerald-700') }}">{{ cb.unidades_posibles }}</div>
+          <span class="pill {{ 'pill-red' if cb.estado == 'CRITICO' else ('pill-amber' if cb.estado == 'BAJO' else 'pill-green') }} py-0 text-[9px]">{{ cb.estado }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="text-sm font-bold text-slate-900">Receta de Materiales (BOM) — Todos los Productos</h3>
+        <p class="text-[11px] text-slate-500">Configura qué insumos y cuánto consume cada unidad vendida o producida (Hielo, Agua, Filtros, Químicos o productos futuros).</p>
+      </div>
+      <button type="button" onclick="abrirNuevoBom()" class="btn btn-primary btn-xs text-white no-print">+ Agregar Línea BOM</button>
+    </div>
+    <div class="overflow-x-auto erp-table-scroll -mx-1 px-1">
+      <table class="table table-xs w-full">
+        <thead><tr class="text-slate-500"><th>Producto</th><th>Cód. Insumo</th><th>Insumo Consumido</th><th class="text-right">Cant. / Unidad</th><th class="text-right">Stock Actual</th><th class="text-right">Acciones</th></tr></thead>
+        <tbody>
+          {% for b in bom_lista %}
+          <tr class="hover">
+            <td class="font-semibold text-sky-700 whitespace-nowrap">{{ b.producto_codigo }} · {{ b.producto_nombre or b.producto_codigo }}</td>
+            <td class="font-mono whitespace-nowrap">{{ b.item_codigo }}</td>
+            <td>{{ b.item_nombre }}</td>
+            <td class="text-right font-bold tabular-nums whitespace-nowrap">{{ "%g"|format(b.cantidad) }} {{ b.item_unidad }}</td>
+            <td class="text-right tabular-nums whitespace-nowrap {{ 'text-red-600 font-bold' if (b.stock or 0) <= 0 else 'text-slate-600' }}">{{ "{:,.1f}".format(b.stock or 0) }} {{ b.item_unidad }}</td>
+            <td class="text-right whitespace-nowrap space-x-1">
+              <button type="button" onclick='abrirEditarBom({{ b.producto_codigo|tojson }}, {{ b.item_codigo|tojson }}, {{ b.cantidad }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar cantidad">✏️</button>
+              <form method="post" action="/inventario/bom/{{ b.id }}/eliminar" class="inline" onsubmit="return confirm('¿Quitar insumo de la receta BOM?')">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Quitar">✕</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="text-center text-slate-400 py-5">Sin líneas BOM configuradas aún.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<!-- TAB 3: KARDEX VALORIZADO -->
+<div data-inv-panel="kardex" class="hidden">
+  <section class="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="text-sm font-bold text-slate-900">Kardex Valorizado de Insumos y Empaques</h3>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <form method="get" action="/inventario" class="flex items-center gap-1.5">
+          <select name="item_id" onchange="this.form.submit()" class="select select-bordered select-xs bg-white">
+            <option value="">Todos los insumos</option>
+            {% for it in items %}
+            <option value="{{ it.id }}" {{ 'selected' if filtro_item_id == it.id else '' }}>{{ it.codigo }} · {{ it.nombre }}</option>
+            {% endfor %}
+          </select>
+          {% if filtro_item_id %}<a href="/inventario#kardex" class="btn btn-ghost btn-xs">Ver todos</a>{% endif %}
+        </form>
+        <a href="/inventario/kardex.csv{{ '?item_id=' ~ filtro_item_id if filtro_item_id else '' }}" class="btn btn-outline btn-xs border-emerald-400 text-emerald-700">📥 Exportar CSV</a>
+      </div>
+    </div>
+    <div class="overflow-x-auto erp-table-scroll -mx-1 px-1">
+      <table class="table table-xs w-full">
+        <thead>
+          <tr class="text-slate-500">
+            <th>Fecha</th><th>Insumo</th><th>Tipo</th>
+            <th class="text-right">Entrada</th><th class="text-right">Salida</th><th class="text-right">Saldo</th>
+            <th class="text-right">Costo Unit.</th><th class="text-right">Valor Mov.</th><th class="text-right">Saldo Val.</th>
+            <th>Referencia</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in kardex %}
+          <tr class="hover">
+            <td class="whitespace-nowrap tabular-nums">{{ m.fecha }}</td>
+            <td class="whitespace-nowrap"><span class="font-mono text-sky-700">{{ m.codigo }}</span> {{ m.nombre }}</td>
+            <td><span class="pill {{ 'pill-green' if m.entrada else 'pill-amber' }}">{{ m.tipo }}</span></td>
+            <td class="text-right tabular-nums text-emerald-700 font-semibold">{{ "{:,.1f}".format(m.entrada) if m.entrada else '—' }}</td>
+            <td class="text-right tabular-nums text-amber-700 font-semibold">{{ "{:,.1f}".format(m.salida) if m.salida else '—' }}</td>
+            <td class="text-right tabular-nums font-bold text-slate-900 whitespace-nowrap">{{ "{:,.1f}".format(m.saldo_cant) }} {{ m.unidad }}</td>
+            <td class="text-right tabular-nums">S/ {{ "%.4f"|format(m.costo_unit) }}</td>
+            <td class="text-right tabular-nums">S/ {{ "%.2f"|format(m.valor_mov) }}</td>
+            <td class="text-right tabular-nums font-semibold text-sky-700">S/ {{ "%.2f"|format(m.saldo_valor) }}</td>
+            <td class="text-slate-500 max-w-[200px] truncate">{{ m.referencia }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="10" class="text-center text-slate-400 py-5">Sin movimientos en el Kardex para este filtro.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<!-- TAB 4: EMPAQUE HIELO & FLOTA RETORNABLE -->
+<div data-inv-panel="empaque" class="hidden space-y-3">
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+    <section class="lg:col-span-2 bg-white border border-cyan-200 rounded-2xl p-4 shadow-sm space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <h3 class="text-sm font-bold text-cyan-900">🧊 Stock Rápido de Empaque de Hielo (Caja Paralela)</h3>
+          <button type="button" class="erp-info-btn" aria-label="Información de empaque hielo" title="Ver detalles" onclick="abrirInfoAyuda('Empaque Hielo Sincronizado', 'Las compras en + Ingreso o Compras (grupo INVENTARIO) se reflejan automáticamente aquí. Cada bolsa de hielo entregada en Pedidos descuenta sus bolsas y precintos.')">i</button>
+        </div>
+        <a href="/hielo#kardex" class="btn btn-xs btn-outline border-cyan-400 text-cyan-800">Abrir Kardex Hielo →</a>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        {% for hi in hielo_insumos_data['items'] %}
+        <div class="rounded-xl border {{ 'border-rose-300 bg-rose-50/50' if hi.bajo_minimo else 'border-slate-200 bg-slate-50/70' }} p-3">
+          <div class="font-bold text-xs text-slate-900 truncate">{{ hi.nombre }}</div>
+          <div class="text-[10px] font-mono text-slate-500">{{ hi.codigo }}</div>
+          <div class="text-lg font-extrabold tabular-nums mt-1 {{ 'text-rose-700' if hi.bajo_minimo else 'text-slate-900' }}">{{ '%g'|format(hi.stock_actual) }} <span class="text-[11px] font-semibold text-slate-500">{{ hi.unidad }}</span></div>
+          <div class="text-[10px] text-slate-500">Mín.: {{ '%g'|format(hi.stock_minimo) }} · S/ {{ '%.2f'|format(hi.costo_unit) }}/u</div>
+        </div>
+        {% else %}
+        <div class="col-span-full text-xs text-slate-400">Sin insumos de empaque registrados.</div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="bg-white border border-sky-200 rounded-2xl p-4 shadow-sm space-y-3">
       <h2 class="text-sm font-bold text-sky-800">Activos Auxiliares y Flota Retornable</h2>
       <p class="text-[11px] text-slate-500">No se gastan con el BOM; forman parte del Activo Fijo en almacén o comodato.</p>
       <div class="grid grid-cols-2 gap-2 text-xs">
         <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
           <div class="text-slate-500">Flota Bidones 20L</div>
-          <div class="text-lg font-bold text-slate-900">{{ flota_bidon.disponible }} / {{ flota_bidon.total }}</div>
+          <div class="text-lg font-bold text-slate-900 tabular-nums">{{ flota_bidon.disponible }} / {{ flota_bidon.total }}</div>
           <div class="text-[10px] text-amber-700">Prestados: {{ flota_bidon.prestado }}</div>
         </div>
         <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
           <div class="text-slate-500">Dispensadores</div>
-          <div class="text-lg font-bold text-slate-900">{{ flota_disp.disponible }} / {{ flota_disp.total }}</div>
+          <div class="text-lg font-bold text-slate-900 tabular-nums">{{ flota_disp.disponible }} / {{ flota_disp.total }}</div>
           <div class="text-[10px] text-amber-700">Prestados: {{ flota_disp.prestado }}</div>
         </div>
       </div>
       <div class="space-y-1 text-xs border-t border-slate-200 pt-2">
-        {% for a in activos_aux %}<div class="flex justify-between"><span>{{ a.nombre }}</span><strong>{{ a.cantidad }} und.</strong></div>{% endfor %}
+        {% for a in activos_aux %}<div class="flex justify-between gap-2"><span class="truncate">{{ a.nombre }}</span><strong class="shrink-0 tabular-nums">{{ a.cantidad }} und.</strong></div>{% endfor %}
       </div>
-    </div>
+    </section>
   </div>
 </div>
 
-<!-- Receta BOM Diferenciada (20L vs 10L) -->
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div>
-      <h3 class="text-sm font-bold text-slate-900">Receta de Materiales (BOM) por Presentación (20L vs 10L)</h3>
-      <p class="text-[11px] text-slate-500">Define qué insumos consume cada producto al registrar un lote.</p>
+<!-- Modal Ingreso / Compra Rápida de Insumo al Kardex -->
+<dialog id="modal-ingreso-inv" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="text-sm font-bold text-slate-900">📥 Registrar Compra / Ingreso a Kardex</h3>
+      <button type="button" onclick="closeModal('modal-ingreso-inv')" class="btn btn-ghost btn-xs">✕</button>
     </div>
-    <button type="button" onclick="openModal('modal-nuevo-bom')" class="btn btn-primary btn-xs text-white no-print">+ Agregar Línea BOM</button>
-  </div>
-  <div class="overflow-x-auto">
-    <table class="table table-xs w-full">
-      <thead><tr class="text-slate-500"><th>Presentación</th><th>Cód. Insumo</th><th>Insumo Consumido</th><th>Cant. por Unidad</th><th>Stock Actual</th><th></th></tr></thead>
-      <tbody>
-        {% for b in bom_lista %}
-        <tr class="hover">
-          <td class="font-semibold text-sky-700">{{ b.producto_codigo }} · {{ b.producto_nombre }}</td>
-          <td class="font-mono">{{ b.item_codigo }}</td>
-          <td>{{ b.item_nombre }}</td>
-          <td class="font-bold tabular-nums">{{ "%g"|format(b.cantidad) }} {{ b.item_unidad }}</td>
-          <td class="tabular-nums {{ 'text-red-600 font-bold' if (b.stock or 0) <= 0 else 'text-slate-600' }}">{{ "{:,.1f}".format(b.stock or 0) }} {{ b.item_unidad }}</td>
-          <td>
-            <form method="post" action="/inventario/bom/{{ b.id }}/eliminar" onsubmit="return confirm('¿Quitar insumo de la receta BOM?')">
-              <button type="submit" class="btn btn-xs btn-ghost text-red-600">✕</button>
-            </form>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</section>
-
-<!-- Kardex Valorizado con Filtro y Exportación -->
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h3 class="text-sm font-bold text-slate-900">Kardex Valorizado de Insumos y Envases</h3>
-    <div class="flex flex-wrap items-center gap-2 text-xs">
-      <form method="get" action="/inventario" class="flex items-center gap-1.5">
-        <select name="item_id" onchange="this.form.submit()" class="select select-bordered select-xs bg-white">
-          <option value="">Todos los insumos</option>
-          {% for it in items %}
-          <option value="{{ it.id }}" {{ 'selected' if filtro_item_id == it.id else '' }}>{{ it.codigo }} · {{ it.nombre }}</option>
-          {% endfor %}
+    <form method="post" action="/inventario/ingreso" class="space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Insumo / Material</label>
+        <select name="item_id" id="ing-item-id" required class="select select-bordered select-sm w-full bg-white">
+          {% for it in items %}<option value="{{ it.id }}">{{ it.codigo }} — {{ it.nombre }} ({{ '%g'|format(it.stock) }} {{ it.unidad }})</option>{% endfor %}
         </select>
-        {% if filtro_item_id %}<a href="/inventario" class="btn btn-ghost btn-xs">Ver todos</a>{% endif %}
-      </form>
-      <a href="/inventario/kardex.csv{{ '?item_id=' ~ filtro_item_id if filtro_item_id else '' }}" class="btn btn-outline btn-xs border-emerald-400 text-emerald-700">📥 Exportar Kardex CSV</a>
-    </div>
-  </div>
-  <table class="table table-xs w-full">
-    <thead>
-      <tr class="text-slate-500">
-        <th>Fecha</th><th>Insumo</th><th>Tipo</th>
-        <th class="text-right">Entrada</th><th class="text-right">Salida</th><th class="text-right">Saldo Cant.</th>
-        <th class="text-right">Costo Unit.</th><th class="text-right">Valor Mov.</th><th class="text-right">Saldo Val.</th>
-        <th>Referencia</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for m in kardex %}
-      <tr class="hover">
-        <td class="whitespace-nowrap">{{ m.fecha }}</td>
-        <td><span class="font-mono text-sky-700">{{ m.codigo }}</span> {{ m.nombre }}</td>
-        <td><span class="pill pill-slate">{{ m.tipo }}</span></td>
-        <td class="text-right tabular-nums text-emerald-700 font-semibold">{{ "{:,.1f}".format(m.entrada) if m.entrada else '—' }}</td>
-        <td class="text-right tabular-nums text-amber-700 font-semibold">{{ "{:,.1f}".format(m.salida) if m.salida else '—' }}</td>
-        <td class="text-right tabular-nums font-bold text-slate-900">{{ "{:,.1f}".format(m.saldo_cant) }} {{ m.unidad }}</td>
-        <td class="text-right tabular-nums">S/ {{ "%.4f"|format(m.costo_unit) }}</td>
-        <td class="text-right tabular-nums">S/ {{ "%.2f"|format(m.valor_mov) }}</td>
-        <td class="text-right tabular-nums font-semibold text-sky-700">S/ {{ "%.2f"|format(m.saldo_valor) }}</td>
-        <td class="text-slate-500">{{ m.referencia }}</td>
-      </tr>
-      {% else %}
-      <tr><td colspan="10" class="text-center text-slate-400 py-4">Sin movimientos en el Kardex para este filtro.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-
-<!-- Modal Crear / Editar Insumo -->
-<dialog id="modal-item" class="modal">
-  <div class="modal-box bg-white">
-    <h3 class="font-bold text-sm mb-3" id="it-modal-title">Nuevo Insumo / Envase</h3>
-    <form method="post" action="/inventario/item/guardar" class="space-y-2.5 text-xs">
-      <input type="hidden" name="item_id" id="it-id" value="" />
-      <div class="grid grid-cols-3 gap-2">
-        <div><label>Código</label><input type="text" name="codigo" id="it-cod" required class="input input-bordered input-xs w-full bg-white uppercase" /></div>
-        <div class="col-span-2"><label>Nombre / Descripción</label><input type="text" name="nombre" id="it-nom" required class="input input-bordered input-xs w-full bg-white" /></div>
       </div>
-      <div class="grid grid-cols-3 gap-2">
-        <div><label>Tipo</label><select name="tipo" id="it-tipo" data-catalogo="TIPO_INSUMO" data-catalogo-label="Tipo Insumo" class="select select-bordered select-xs w-full bg-white">{% for t in TIPOS_INSUMO %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></div>
-        <div><label>Unidad</label><select name="unidad" id="it-uni" data-catalogo="UNIDAD_INSUMO" data-catalogo-label="Unidad" class="select select-bordered select-xs w-full bg-white">{% for u in UNIDADES_INSUMO %}<option value="{{ u }}">{{ u }}</option>{% endfor %}</select></div>
-        <div><label>Stock Mín.</label><input type="number" step="0.1" name="stock_minimo" id="it-min" value="10" class="input input-bordered input-xs w-full bg-white" /></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Cantidad *</label><input type="number" step="0.01" min="0.01" name="cantidad" required placeholder="Ej. 500" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
       </div>
-      <div id="it-ini-wrap" class="grid grid-cols-3 gap-2">
-        <div><label>Stock Inicial</label><input type="number" step="0.1" name="stock" id="it-stk" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label>Costo Prom. S/</label><input type="number" step="0.0001" name="costo_promedio" id="it-cos" value="0" class="input input-bordered input-xs w-full bg-white" /></div>
-        <div><label>Cuenta PCGE</label><input type="text" name="cuenta_pcge" id="it-pcge" value="2611" class="input input-bordered input-xs w-full bg-white" /></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Costo total (S/)</label><input type="number" step="0.01" min="0" name="costo_total" value="0" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Referencia</label><input type="text" name="referencia" value="Compra directa" class="input input-bordered input-sm w-full bg-white" /></div>
+      </div>
+      <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+        <label class="flex items-center gap-2 cursor-pointer font-semibold text-amber-900">
+          <input type="checkbox" name="registrar_gasto" value="1" class="checkbox checkbox-xs checkbox-warning" />
+          <span>Registrar también como Gasto Rápido en Caja</span>
+        </label>
+        <div class="grid grid-cols-2 gap-2">
+          <input type="text" name="proveedor" placeholder="Proveedor (opc.)" class="input input-bordered input-xs w-full bg-white" />
+          <select name="medio_pago" class="select select-bordered select-xs w-full bg-white">
+            {% for mp in MEDIOS_PAGO_GASTO %}<option value="{{ mp }}">{{ mp }}</option>{% endfor %}
+          </select>
+        </div>
       </div>
       <div class="modal-action">
-        <button type="button" onclick="closeModal('modal-item')" class="btn btn-ghost btn-sm">Cancelar</button>
-        <button type="submit" class="btn btn-primary btn-sm">Guardar Insumo</button>
+        <button type="button" onclick="closeModal('modal-ingreso-inv')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-success btn-sm text-white">Ingresar al Kardex</button>
       </div>
     </form>
   </div>
 </dialog>
+
+<!-- Modal Crear / Editar Insumo -->
+<dialog id="modal-item" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-bold text-sm" id="it-modal-title">Nuevo Insumo / Envase</h3>
+      <button type="button" onclick="closeModal('modal-item')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form method="post" action="/inventario/item/guardar" class="space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="item_id" id="it-id" value="" />
+      <div class="grid grid-cols-3 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Código</label><input type="text" name="codigo" id="it-cod" required class="input input-bordered input-xs w-full bg-white uppercase font-mono" /></div>
+        <div class="col-span-2"><label class="block text-[11px] text-slate-600 mb-0.5">Nombre / Descripción</label><input type="text" name="nombre" id="it-nom" required class="input input-bordered input-xs w-full bg-white" /></div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Tipo</label><select name="tipo" id="it-tipo" data-catalogo="TIPO_INSUMO" data-catalogo-label="Tipo Insumo" class="select select-bordered select-xs w-full bg-white">{% for t in TIPOS_INSUMO %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Unidad</label><select name="unidad" id="it-uni" data-catalogo="UNIDAD_INSUMO" data-catalogo-label="Unidad" class="select select-bordered select-xs w-full bg-white">{% for u in UNIDADES_INSUMO %}<option value="{{ u }}">{{ u }}</option>{% endfor %}</select></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Stock Mín.</label><input type="number" step="0.1" name="stock_minimo" id="it-min" value="10" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      </div>
+      <div id="it-ini-wrap" class="grid grid-cols-3 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Stock Inicial</label><input type="number" step="0.1" name="stock" id="it-stk" value="0" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Costo Prom. S/</label><input type="number" step="0.0001" name="costo_promedio" id="it-cos" value="0" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Cuenta PCGE</label><input type="text" name="cuenta_pcge" id="it-pcge" value="2611" class="input input-bordered input-xs w-full bg-white font-mono" /></div>
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-item')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Insumo</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 <!-- Modal Ajuste / Merma Insumo -->
 <dialog id="modal-ajuste-inv" class="modal">
   <div class="modal-box bg-white max-w-md">
@@ -189,19 +365,20 @@
       <button type="button" onclick="closeModal('modal-ajuste-inv')" class="btn btn-ghost btn-xs">✕</button>
     </div>
     <form method="post" action="/inventario/ajustar" class="space-y-2.5 text-xs">
-      <select name="item_id" required class="select select-bordered input-sm w-full bg-white">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <select name="item_id" required class="select select-bordered select-sm w-full bg-white">
         {% for it in items %}<option value="{{ it.id }}">{{ it.codigo }} - {{ it.nombre }} ({{ it.stock|round(1) }})</option>{% endfor %}
       </select>
       <div class="grid grid-cols-2 gap-2">
         <input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm bg-white" />
-        <select name="tipo" class="select select-bordered input-sm bg-white">
+        <select name="tipo" class="select select-bordered select-sm bg-white">
           <option value="MERMA">Merma / Dañado (-)</option>
           <option value="AJUSTE_SALIDA">Ajuste salida (-)</option>
           <option value="AJUSTE_INGRESO">Ajuste ingreso (+)</option>
         </select>
       </div>
       <div class="grid grid-cols-2 gap-2">
-        <input type="number" step="0.1" min="0.1" name="cantidad" placeholder="Cantidad" required class="input input-bordered input-sm bg-white" />
+        <input type="number" step="0.1" min="0.1" name="cantidad" placeholder="Cantidad" required class="input input-bordered input-sm bg-white tabular-nums" />
         <input type="text" name="motivo" placeholder="Motivo" required class="input input-bordered input-sm bg-white" />
       </div>
       <div class="modal-action">
@@ -212,29 +389,30 @@
   </div>
 </dialog>
 
-<!-- Modal Línea BOM -->
+<!-- Modal Línea BOM (todos los productos activos: hielo, agua, filtros, químicos y futuros) -->
 <dialog id="modal-nuevo-bom" class="modal">
   <div class="modal-box bg-white max-w-md">
     <div class="flex items-center justify-between mb-3">
-      <h3 class="text-sm font-bold text-slate-900">Agregar / Actualizar Línea BOM</h3>
+      <h3 class="text-sm font-bold text-slate-900" id="bom-modal-title">Agregar / Actualizar Línea BOM</h3>
       <button type="button" onclick="closeModal('modal-nuevo-bom')" class="btn btn-ghost btn-xs">✕</button>
     </div>
     <form method="post" action="/inventario/bom/guardar" class="space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <div>
-        <label class="text-[11px] text-slate-500">Presentación</label>
-        <select name="producto_codigo" class="select select-bordered input-sm w-full bg-white">
-          {% for cod, pr in PRODUCTOS.items() if pr.producible %}<option value="{{ cod }}">{{ cod }} · {{ pr.nombre }}</option>{% endfor %}
+        <label class="block text-[11px] text-slate-600 mb-0.5">Producto (incluye hielo y productos futuros)</label>
+        <select name="producto_codigo" id="bom-prod" class="select select-bordered select-sm w-full bg-white">
+          {% for pr in todos_productos %}<option value="{{ pr.codigo }}">{{ pr.codigo }} · {{ pr.nombre }}</option>{% endfor %}
         </select>
       </div>
       <div>
-        <label class="text-[11px] text-slate-500">Insumo consumido</label>
-        <select name="item_codigo" class="select select-bordered input-sm w-full bg-white">
+        <label class="block text-[11px] text-slate-600 mb-0.5">Insumo / Material consumido</label>
+        <select name="item_codigo" id="bom-item" class="select select-bordered select-sm w-full bg-white">
           {% for it in items %}<option value="{{ it.codigo }}">{{ it.codigo }} · {{ it.nombre }}</option>{% endfor %}
         </select>
       </div>
       <div>
-        <label class="text-[11px] text-slate-500">Cantidad por unidad</label>
-        <input type="number" step="0.1" min="0.1" name="cantidad" value="1" required class="input input-bordered input-sm w-full bg-white" />
+        <label class="block text-[11px] text-slate-600 mb-0.5">Cantidad por unidad vendida / producida</label>
+        <input type="number" step="0.01" min="0.01" name="cantidad" id="bom-qty" value="1" required class="input input-bordered input-sm w-full bg-white tabular-nums" />
       </div>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-nuevo-bom')" class="btn btn-ghost btn-sm">Cancelar</button>
@@ -247,6 +425,62 @@
 
 {% block scripts %}
 <script>
+let _invTipoFiltro = 'TODOS';
+
+function activarTabInv(tab) {
+  const valid = ['stock', 'bom', 'kardex', 'empaque'];
+  const t = valid.includes(tab) ? tab : 'stock';
+  document.querySelectorAll('[data-inv-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.invTab === t);
+  });
+  document.querySelectorAll('[data-inv-panel]').forEach((p) => {
+    p.classList.toggle('hidden', p.dataset.invPanel !== t);
+  });
+  try { localStorage.setItem('acqua_inv_tab', t); } catch (_e) {}
+}
+
+function filtrarTipoItems(filtro) {
+  _invTipoFiltro = filtro;
+  document.querySelectorAll('.it-flt-btn').forEach((b) => {
+    const act = b.dataset.itFlt === filtro;
+    b.classList.toggle('btn-neutral', act);
+    b.classList.toggle('text-white', act);
+    b.classList.toggle('btn-ghost', !act);
+  });
+  aplicarFiltroInventario();
+}
+
+function aplicarFiltroInventario() {
+  const q = normalizarTextoFiltro((document.getElementById('buscar-inventario')?.value || '').trim());
+  document.querySelectorAll('#tbody-inventario tr.inv-row').forEach((tr) => {
+    const okTipo = _invTipoFiltro === 'TODOS'
+      || (_invTipoFiltro === 'REPONER' && tr.dataset.reponer === '1')
+      || (tr.dataset.tipo === _invTipoFiltro);
+    const okTxt = !q || normalizarTextoFiltro(tr.textContent).includes(q);
+    tr.classList.toggle('hidden', !(okTipo && okTxt));
+  });
+}
+
+function abrirIngresoRapido(itemId) {
+  const sel = document.getElementById('ing-item-id');
+  if (sel && itemId) sel.value = String(itemId);
+  openModal('modal-ingreso-inv');
+}
+
+function abrirNuevoBom() {
+  document.getElementById('bom-modal-title').textContent = 'Agregar / Actualizar Línea BOM';
+  document.getElementById('bom-qty').value = '1';
+  openModal('modal-nuevo-bom');
+}
+
+function abrirEditarBom(prodCod, itemCod, qty) {
+  document.getElementById('bom-modal-title').textContent = `Editar BOM · ${prodCod} → ${itemCod}`;
+  document.getElementById('bom-prod').value = prodCod;
+  document.getElementById('bom-item').value = itemCod;
+  document.getElementById('bom-qty').value = qty;
+  openModal('modal-nuevo-bom');
+}
+
 function abrirNuevoItem() {
   document.getElementById('it-modal-title').textContent = 'Nuevo Insumo / Envase';
   document.getElementById('it-id').value = '';
@@ -257,6 +491,7 @@ function abrirNuevoItem() {
   document.getElementById('it-ini-wrap').classList.remove('hidden');
   openModal('modal-item');
 }
+
 function abrirEditarItem(it) {
   document.getElementById('it-modal-title').textContent = 'Editar Insumo · ' + it.codigo;
   document.getElementById('it-id').value = it.id;
@@ -270,5 +505,15 @@ function abrirEditarItem(it) {
   document.getElementById('it-ini-wrap').classList.add('hidden');
   openModal('modal-item');
 }
+
+document.addEventListener('DOMContentLoaded', () => {
+  const h = (window.location.hash || '').replace('#', '');
+  const hasItemFilter = new URLSearchParams(window.location.search).has('item_id');
+  if (hasItemFilter) activarTabInv('kardex');
+  else if (['stock', 'bom', 'kardex', 'empaque'].includes(h)) activarTabInv(h);
+  else {
+    try { activarTabInv(localStorage.getItem('acqua_inv_tab') || 'stock'); } catch (_e) {}
+  }
+});
 </script>
 {% endblock %}

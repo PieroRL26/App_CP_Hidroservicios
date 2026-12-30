@@ -136,8 +136,8 @@
 
   <!-- Main Workspace -->
   <div id="main-wrap" class="flex-1 lg:ml-64 flex flex-col min-w-0 transition-all duration-200">
-    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 sm:gap-3 shadow-2xs">
-      <div class="flex items-center gap-3 min-w-0">
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-2.5 sm:px-5 py-1.5 sm:py-2 flex items-center justify-between gap-1.5 sm:gap-3 shadow-2xs">
+      <div class="flex items-center gap-2 sm:gap-3 min-w-0">
         <button onclick="toggleSidebar()" class="btn btn-ghost btn-sm border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shrink-0" title="Mostrar / ocultar menú de módulos">☰</button>
         <div class="min-w-0">
           <div class="flex items-center gap-2">
@@ -253,7 +253,7 @@
       </div>
     </header>
 
-    <main class="flex-1 p-2.5 sm:p-4 pb-20 lg:pb-5 space-y-3 max-w-[1600px] w-full mx-auto min-w-0">
+    <main class="flex-1 p-2.5 sm:p-4 pb-6 space-y-3 max-w-[1600px] w-full mx-auto min-w-0">
       {% if msg %}
       <div class="erp-flash-msg alert alert-success text-xs sm:text-sm py-2.5 shadow-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl">
         <span>✅ {{ msg }}</span>
@@ -299,15 +299,6 @@
       </form>
     </div>
   </dialog>
-
-  <!-- Barra inferior fija para celular -->
-  <nav aria-label="Navegación rápida móvil" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 h-14 text-[10px] font-semibold text-slate-600 no-print">
-    <a href="/" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav == 'dashboard' else '' }}"><span class="text-base leading-none">📊</span><span>Inicio</span></a>
-    <a href="/pedidos" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav in ('hielo', 'ventas', 'cotizaciones', 'comprobantes') else '' }}"><span class="text-base leading-none">📦</span><span>Pedidos</span></a>
-    <a href="/flujo-caja" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav in ('flujo_caja', 'compras', 'rentabilidad', 'finanzas') else '' }}"><span class="text-base leading-none">💵</span><span>Finanzas</span></a>
-    <a href="/clientes" class="flex flex-col items-center justify-center gap-0.5 {{ 'text-sky-700 font-bold' if nav in ('clientes', 'radar', 'logistica') else '' }}"><span class="text-base leading-none">👥</span><span>Clientes</span></a>
-    <button type="button" onclick="toggleSidebar()" class="flex flex-col items-center justify-center gap-0.5"><span class="text-base leading-none">☰</span><span>Menú</span></button>
-  </nav>
 
   <!-- Modal Paleta de Comandos Rápida (Ctrl+K) -->
   <dialog id="modal-cmd-palette" class="modal">

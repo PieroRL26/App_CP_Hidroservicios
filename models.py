@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "6.0.0"
+APP_VERSION = "6.1.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 ENCARGADOS_CALIDAD = (
@@ -207,6 +207,9 @@ ITEMS_DEFAULT = [
     ("AI", "Anti-incrustante para membrana OI", "QUIMICO", "gal", 1, "2521"),
     ("CART2", "Cartucho pulidor 2.5x20 - 2 micras", "REPUESTO", "und", 2, "2524"),
     ("DISPV", "Dispensador / caño para venta (mercadería)", "MERCADERIA", "und", 5, "2011"),
+    ("BOLSA_15KG", "Bolsa Hielo 1.5 kg", "EMPAQUE_HIELO", "und", 200, "2611"),
+    ("BOLSA_3KG", "Bolsa Hielo 3 kg", "EMPAQUE_HIELO", "und", 100, "2611"),
+    ("PRECINTO_HIELO", "Precinto / Zunchillo Hielo", "EMPAQUE_HIELO", "und", 300, "2611"),
 ]
 
 # BOM: unidades de insumo por unidad producida (diferenciado 20L vs 10L)

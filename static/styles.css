@@ -401,6 +401,33 @@ html, body, #main-wrap {
   max-width: 100%;
 }
 
+/* Contenedor de tabla con altura controlada y cabecera pegajosa */
+.erp-table-scroll {
+  max-height: 62vh;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 0.75rem;
+}
+.erp-table-scroll table.table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
+/* Modales limpios y respirables en escritorio y móvil */
+dialog.modal .modal-box {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  border-radius: 1rem;
+  border: 1px solid #e2e8f0;
+  padding: 1.15rem 1.25rem;
+}
+dialog.modal .modal-action {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #f1f5f9;
+}
+
 /* Reglas mobile-first: evitar solapamientos y recortes en celular */
 @media (max-width: 640px) {
   :where(.pill), :where(.cat-chip) {

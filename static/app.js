@@ -145,6 +145,17 @@ function closeSidebarMobile() {
   if (bd) bd.classList.add('hidden');
 }
 
+// Auto-cerrar menú lateral móvil al elegir un módulo
+document.addEventListener('DOMContentLoaded', () => {
+  const sb = document.getElementById('sidebar');
+  if (!sb) return;
+  sb.querySelectorAll('a[href]').forEach((a) => {
+    a.addEventListener('click', () => {
+      if (window.innerWidth < 1024) closeSidebarMobile();
+    });
+  });
+});
+
 function toggleSidebar() {
   const isDesktop = window.innerWidth >= 1024;
   if (isDesktop) {
