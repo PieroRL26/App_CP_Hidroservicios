@@ -1159,8 +1159,11 @@ def post_hielo_gasto_editar(
     medio_pago: str = Form("EFECTIVO"),
     observaciones: str = Form(""),
     periodo: str = Form(""),
+    next_url: str = Form(""),
 ):
     per = _periodo_valido(periodo or fecha[:7])
+    fallback = f"/hielo?periodo={per}"
+    dest = safe_next_url(next_url, fallback)
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
@@ -1179,9 +1182,9 @@ def post_hielo_gasto_editar(
                 conn, user, "hielo", "EDITAR_GASTO_HIELO", "hielo_gasto", gasto_id,
                 f"Editó gasto hielo #{gasto_id}: {categoria} - S/ {float(to_float(monto) or 0.0):.2f}",
             )
-        return redir(f"/hielo?periodo={per}", msg="Gasto de hielo actualizado y flujo recalculado.")
+        return redir(dest, msg="Gasto de hielo actualizado y flujo recalculado.")
     except (BusinessError, ValueError) as exc:
-        return redir(f"/hielo?periodo={per}", err=str(exc))
+        return redir(dest, err=str(exc))
 
 
 @router.post("/hielo/gastos/{gasto_id}/eliminar")
@@ -1189,8 +1192,11 @@ def post_hielo_gasto_eliminar(
     request: Request,
     gasto_id: int,
     periodo: str = Form(""),
+    next_url: str = Form(""),
 ):
     per = _periodo_valido(periodo)
+    fallback = f"/hielo?periodo={per}"
+    dest = safe_next_url(next_url, fallback)
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
@@ -1199,9 +1205,9 @@ def post_hielo_gasto_eliminar(
                 conn, user, "hielo", "ELIMINAR_GASTO_HIELO", "hielo_gasto", gasto_id,
                 f"Eliminó gasto de hielo #{gasto_id}",
             )
-        return redir(f"/hielo?periodo={per}", msg="Gasto de hielo eliminado y flujo recalculado.")
+        return redir(dest, msg="Gasto de hielo eliminado y flujo recalculado.")
     except BusinessError as exc:
-        return redir(f"/hielo?periodo={per}", err=str(exc))
+        return redir(dest, err=str(exc))
 
 
 @router.post("/hielo/stock")

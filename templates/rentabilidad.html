@@ -4,10 +4,10 @@
 
 <nav aria-label="Flujo financiero" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 💳 Compras</a>{% endif %}
+    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 💳 Compras y Gastos</a>{% endif %}
     {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💵 Flujo y P&amp;L</a>{% endif %}
     {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🏦 Préstamos y Personal</a>{% endif %}
-    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-primary text-white">4. 📈 Rentabilidad</a>{% endif %}
+    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-primary text-white">4. 📈 Costos y Rentabilidad</a>{% endif %}
     {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">5. 🏛️ SUNAT</a>{% endif %}
   </div>
 </nav>
@@ -48,38 +48,78 @@
 </section>
 
 <!-- 2. KPIs DE RENTABILIDAD GLOBAL -->
-<section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-    <div class="text-[11px] font-semibold text-slate-500 uppercase">Ingresos Netos (sin IGV)</div>
-    <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">S/ {{ "{:,.2f}".format(resumen.ingresos_netos) }}</div>
-    <div class="text-[11px] text-slate-500 mt-1">Periodo: {{ sel_periodo if sel_periodo != 'ANUAL' else 'Año ' ~ anio }}</div>
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+  <div class="bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="text-[10px] font-bold text-slate-500 uppercase">Ingresos Netos (sin IGV)</div>
+    <div class="text-lg sm:text-xl font-bold text-slate-900 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(resumen.ingresos_netos) }}</div>
+    <div class="text-[10px] text-slate-500">Periodo: {{ sel_periodo if sel_periodo != 'ANUAL' else 'Año ' ~ anio }}</div>
   </div>
-  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-    <div class="text-[11px] font-semibold text-slate-500 uppercase">Costo Total Prod. + Venta</div>
-    <div class="text-xl font-bold text-amber-700 tabular-nums mt-1">S/ {{ "{:,.2f}".format(resumen.costo_total) }}</div>
-    <div class="text-[11px] text-slate-500 mt-1">CIF Planta: S/ {{ "{:,.2f}".format(resumen.total_cif) }} · OPEX: S/ {{ "{:,.2f}".format(resumen.total_opex) }}</div>
+  <div class="bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="text-[10px] font-bold text-slate-500 uppercase">Costo Total Prod. + Venta</div>
+    <div class="text-lg sm:text-xl font-bold text-amber-700 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(resumen.costo_total) }}</div>
+    <div class="text-[10px] text-slate-500">CIF: S/ {{ "{:,.0f}".format(resumen.total_cif) }} · OPEX: S/ {{ "{:,.0f}".format(resumen.total_opex) }}</div>
   </div>
-  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-    <div class="text-[11px] font-semibold text-slate-500 uppercase">Margen Neto Ponderado</div>
-    <div class="text-xl font-bold {{ 'text-emerald-700' if resumen.margen_global_pct >= 20 else ('text-amber-600' if resumen.margen_global_pct > 0 else 'text-slate-600') }} tabular-nums mt-1">
+  <div class="bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="text-[10px] font-bold text-slate-500 uppercase">Margen Neto Ponderado</div>
+    <div class="text-lg sm:text-xl font-bold {{ 'text-emerald-700' if resumen.margen_global_pct >= 20 else ('text-amber-600' if resumen.margen_global_pct > 0 else 'text-slate-600') }} tabular-nums mt-0.5">
       {{ "%.1f"|format(resumen.margen_global_pct) }}%
     </div>
-    <div class="text-[11px] text-slate-500 mt-1">Utilidad asignada: S/ {{ "{:,.2f}".format(resumen.utilidad_total) }}</div>
+    <div class="text-[10px] text-slate-500">Utilidad: S/ {{ "{:,.2f}".format(resumen.utilidad_total) }}</div>
   </div>
-  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-    <div class="text-[11px] font-semibold text-slate-500 uppercase">Producto Líder / Alerta</div>
+  <div class="bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
+    <div class="text-[10px] font-bold text-slate-500 uppercase">Producto Líder / Alerta</div>
     {% if resumen.top_prod %}
-    <div class="text-sm font-bold text-emerald-700 truncate mt-1">🏆 {{ resumen.top_prod.nombre }}</div>
-    <div class="text-[11px] text-slate-500 mt-1">
+    <div class="text-xs sm:text-sm font-bold text-emerald-700 truncate mt-0.5">🏆 {{ resumen.top_prod.nombre }}</div>
+    <div class="text-[10px] text-slate-500">
       Margen: <strong>{{ "%.1f"|format(resumen.top_prod.margen_neto_pct) }}%</strong>
       {% if resumen.low_prod and resumen.low_prod.codigo != resumen.top_prod.codigo %}
       · Menor: <span class="text-amber-700 font-semibold">{{ resumen.low_prod.codigo }} ({{ "%.1f"|format(resumen.low_prod.margen_neto_pct) }}%)</span>
       {% endif %}
     </div>
     {% else %}
-    <div class="text-sm font-bold text-slate-400 mt-1">Sin costos/ventas aún</div>
-    <div class="text-[11px] text-slate-500 mt-1">Registra compras o costos base abajo</div>
+    <div class="text-xs font-bold text-slate-400 mt-0.5">Sin costos/ventas aún</div>
+    <div class="text-[10px] text-slate-500">Registra compras o costos base</div>
     {% endif %}
+  </div>
+</section>
+
+<!-- 2.2 COSTO TÉCNICO DE HIELO (OPERACIÓN ACTUAL) -->
+{% set ch15 = costo_hielo.bolsa_15kg %}
+{% set ch30 = costo_hielo.bolsa_3kg %}
+<section class="bg-white border border-cyan-200 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="min-w-0">
+      <h2 class="text-sm font-bold text-slate-900">🧊 Costo Técnico de Hielo (1.5 kg y 3 kg)</h2>
+      <p class="text-[11px] text-slate-500">Capacidad real: <strong>{{ costo_hielo.capacidad.real_kg_dia }} kg/día</strong> (~{{ costo_hielo.capacidad.bolsas_15kg_dia }} bol. 1.5 kg/d) · Uso periodo: <strong>{{ costo_hielo.capacidad.uso_capacidad_pct }}%</strong></p>
+    </div>
+    <div class="flex flex-wrap items-center gap-1.5 no-print">
+      <a href="/hielo#equipos" class="btn btn-xs btn-outline border-cyan-400 text-cyan-800 bg-white">⚙️ Equipos y Parámetros</a>
+      <a href="/hielo#simulador" class="btn btn-xs btn-outline border-sky-300 text-sky-700 bg-white">📈 Simulador 300/600 kg</a>
+    </div>
+  </div>
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+    <div class="rounded-xl border border-cyan-100 bg-cyan-50/40 p-3 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="font-bold text-cyan-950">❄️ Bolsa 1.5 kg (ICE15KG)</div>
+        <div class="text-[10.5px] text-slate-600 tabular-nums">Luz S/{{ '%.2f'|format(ch15.energia) }} · Agua S/{{ '%.2f'|format(ch15.agua) }} · Empaque S/{{ '%.2f'|format(ch15.empaque) }} · MO S/{{ '%.2f'|format(ch15.mano_obra) }} · Depr S/{{ '%.2f'|format(ch15.depreciacion) }}</div>
+        <div class="text-[10.5px] text-slate-600 tabular-nums mt-0.5">Mg. min: <strong class="text-emerald-700">{{ ch15.margen_minorista.pct }}%</strong> · Mg. may: <strong class="text-emerald-700">{{ ch15.margen_mayorista.pct }}%</strong>{% if ch15.costo_observado > 0 %} · Obs.: <strong>S/ {{ '%.2f'|format(ch15.costo_observado) }}</strong>{% endif %}</div>
+      </div>
+      <div class="text-right shrink-0 tabular-nums">
+        <div class="text-[10px] text-slate-500 uppercase font-semibold">Costo Est.</div>
+        <div class="text-lg font-extrabold text-slate-900">S/ {{ '%.2f'|format(ch15.costo_tecnico) }}</div>
+      </div>
+    </div>
+    <div class="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="font-bold text-indigo-950">🧊 Bolsa 3 kg (ICE3KG)</div>
+        <div class="text-[10.5px] text-slate-600 tabular-nums">Luz S/{{ '%.2f'|format(ch30.energia) }} · Agua S/{{ '%.2f'|format(ch30.agua) }} · Empaque S/{{ '%.2f'|format(ch30.empaque) }} · MO S/{{ '%.2f'|format(ch30.mano_obra) }} · Depr S/{{ '%.2f'|format(ch30.depreciacion) }}</div>
+        <div class="text-[10.5px] text-slate-600 tabular-nums mt-0.5">Mg. min: <strong class="text-emerald-700">{{ ch30.margen_minorista.pct }}%</strong> · Mg. may: <strong class="text-emerald-700">{{ ch30.margen_mayorista.pct }}%</strong>{% if ch30.costo_observado > 0 %} · Obs.: <strong>S/ {{ '%.2f'|format(ch30.costo_observado) }}</strong>{% endif %}</div>
+      </div>
+      <div class="text-right shrink-0 tabular-nums">
+        <div class="text-[10px] text-slate-500 uppercase font-semibold">Costo Est.</div>
+        <div class="text-lg font-extrabold text-slate-900">S/ {{ '%.2f'|format(ch30.costo_tecnico) }}</div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -139,40 +179,35 @@
     </div>
   </div>
 
+  <div class="text-[10.5px] text-slate-400 -mt-1 no-print">💡 Toca cualquier producto para ver BOM, CIF/Depr., Costo de Venta, Precio Equilibrio, Punto de Equilibrio y Margen Bruto.</div>
   <table class="table table-xs w-full text-right">
     <thead>
       <tr class="text-slate-500">
         <th class="text-left">Producto / Fuente</th>
         <th>Prod / Vend</th>
-        <th>Mat. / BOM</th>
-        <th>CIF + Depr.</th>
-        <th class="text-sky-700">Costo Prod.</th>
-        <th class="text-indigo-700">Costo Venta</th>
-        <th class="text-amber-700">Costo Total Unit.</th>
-        <th>Venta Neta (s/IGV)</th>
-        <th>Precio Equilibrio</th>
-        <th>Venta Equilibrio</th>
-        <th>Margen Bruto</th>
+        <th class="text-amber-700">Costo Unit.</th>
+        <th>Venta Neta</th>
         <th class="text-emerald-700">Margen Neto</th>
-        <th>Precio Sug. (c/IGV)</th>
+        <th>Precio Sug.</th>
         <th>Utilidad Total</th>
       </tr>
     </thead>
     <tbody class="tabular-nums">
       {% for f in filas %}
-      <tr class="hover {{ 'bg-red-50/50' if f.estado == 'PERDIDA' else '' }}">
+      <tr class="hover erp-row-clickable {{ 'bg-red-50/50' if f.estado == 'PERDIDA' else '' }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleRentabilidad('{{ f.codigo }}')">
         <td class="text-left">
           <div class="font-bold text-slate-900">{{ f.codigo }} · {{ f.nombre }}</div>
           <div class="flex flex-wrap items-center gap-1 mt-0.5">
-            <span class="pill {{ 'pill-green' if f.fuente == 'REAL' else ('pill-amber' if f.fuente == 'MIXTO' else ('pill-sky' if f.fuente == 'ESTIMADO' else 'pill-slate')) }}">{{ f.fuente }}</span>
+            <span class="pill {{ 'pill-green' if f.fuente == 'REAL' else ('pill-amber' if f.fuente == 'MIXTO' else ('pill-sky' if f.fuente == 'ESTIMADO' else 'pill-slate')) }} py-0">{{ f.fuente }}</span>
             {% if f.precio_fuente == 'SIN_TARIFA' %}
-            <span class="pill pill-amber">SIN TARIFA</span>
-            <a href="/productos" class="text-[10px] text-amber-700 underline">Asignar precio</a>
-            {% else %}
-            <span class="text-[10px] text-slate-400">{{ f.precio_fuente }}</span>
+            <span class="pill pill-amber py-0">SIN TARIFA</span>
+            <a href="/productos" class="text-[10px] text-amber-700 underline">Asignar</a>
             {% endif %}
             {% if f.punto_equilibrio_und > 0 %}
             <span class="text-[10px] text-slate-500">· PE: {{ f.punto_equilibrio_und }} und</span>
+            {% endif %}
+            {% if f.precio_equilibrio_igv > 0 %}
+            <span class="text-[10px] text-slate-400" title="Precio Equilibrio c/IGV">· P.Eq: S/{{ "%.2f"|format(f.precio_equilibrio_igv) }}</span>
             {% endif %}
           </div>
         </td>
@@ -180,58 +215,27 @@
           <div class="font-semibold">{{ f.unidades_producidas }} / {{ f.unidades_vendidas }}</div>
           {% if f.bono_unidades > 0 %}<div class="text-[10px] text-amber-700">+{{ f.bono_unidades }} bono</div>{% endif %}
         </td>
-        <td>S/ {{ "%.2f"|format(f.costo_materiales_unit) }}</td>
-        <td>S/ {{ "%.2f"|format(f.costo_cif_unit) }}</td>
-        <td class="font-semibold text-sky-700">S/ {{ "%.2f"|format(f.costo_prod_unit) }}</td>
-        <td class="font-semibold text-indigo-700">
-          <div>S/ {{ "%.2f"|format(f.costo_venta_unit) }}</div>
-          {% if f.costo_venta_extra > 0 %}<div class="text-[10px] text-slate-400">inc. S/ {{ "%.2f"|format(f.costo_venta_extra) }} rep.</div>{% endif %}
-        </td>
-        <td class="font-bold text-amber-800">
+        <td class="font-bold text-amber-800 whitespace-nowrap">
           <div>S/ {{ "%.2f"|format(f.costo_total_unit) }}</div>
           {% if f.delta_costo_pct is not none %}
           <div class="text-[10px] {{ 'text-red-600' if f.delta_costo_pct > 0 else 'text-emerald-700' }}">
-            {{ '▲ +' if f.delta_costo_pct > 0 else '▼ ' }}{{ "%.1f"|format(f.delta_costo_pct) }}% vs mes ant.
+            {{ '▲ +' if f.delta_costo_pct > 0 else '▼ ' }}{{ "%.1f"|format(f.delta_costo_pct) }}%
           </div>
           {% endif %}
         </td>
-        <td>
+        <td class="whitespace-nowrap">
           <div class="font-semibold">S/ {{ "%.2f"|format(f.precio_neto_unit) }}</div>
           <div class="text-[10px] text-slate-400">c/IGV S/ {{ "%.2f"|format(f.precio_bruto_unit) }}</div>
         </td>
-        <td>
-          {% if f.precio_equilibrio_igv > 0 %}
-          <div class="font-bold {{ 'text-emerald-700' if f.brecha_precio_igv >= 0 else 'text-red-600' }}">S/ {{ "%.2f"|format(f.precio_equilibrio_igv) }}</div>
-          <div class="text-[10px] text-slate-500">s/IGV S/ {{ "%.2f"|format(f.precio_equilibrio_neto) }}</div>
-          <div class="text-[10px] {{ 'text-emerald-700' if f.brecha_precio_igv >= 0 else 'text-red-600' }}">
-            {{ '▲ +' if f.brecha_precio_igv >= 0 else '▼ ' }}S/ {{ "%.2f"|format(f.brecha_precio_igv) }}
-          </div>
-          {% else %}
-          <span class="text-slate-400">—</span>
-          {% endif %}
-        </td>
-        <td>
-          {% if f.punto_equilibrio_und > 0 %}
-          <div class="font-bold text-slate-900">{{ f.punto_equilibrio_und }} und</div>
-          <div class="text-[10px] text-sky-700">S/ {{ "{:,.0f}".format(f.venta_equilibrio_igv) }} c/IGV</div>
-          <div class="text-[10px] text-slate-400">MC: S/ {{ "%.2f"|format(f.margen_contribucion_unit) }}</div>
-          {% else %}
-          <div class="text-[10px] text-slate-400">MC: S/ {{ "%.2f"|format(f.margen_contribucion_unit) }}</div>
-          {% endif %}
-        </td>
-        <td>
-          <div>S/ {{ "%.2f"|format(f.margen_bruto_unit) }}</div>
-          <div class="text-[10px] text-slate-500">{{ "%.1f"|format(f.margen_bruto_pct) }}%</div>
-        </td>
-        <td>
+        <td class="whitespace-nowrap">
           <div class="font-bold {{ 'text-emerald-700' if f.estado == 'OPTIMO' else ('text-amber-700' if f.estado == 'AJUSTADO' else ('text-red-600' if f.estado == 'PERDIDA' else 'text-slate-400')) }}">
             S/ {{ "%.2f"|format(f.margen_neto_unit) }}
           </div>
-          <span class="pill {{ 'pill-green' if f.estado == 'OPTIMO' else ('pill-amber' if f.estado == 'AJUSTADO' else ('pill-red' if f.estado == 'PERDIDA' else 'pill-slate')) }}">
+          <span class="pill {{ 'pill-green' if f.estado == 'OPTIMO' else ('pill-amber' if f.estado == 'AJUSTADO' else ('pill-red' if f.estado == 'PERDIDA' else 'pill-slate')) }} py-0">
             {{ "%.1f"|format(f.margen_neto_pct) }}%
           </span>
         </td>
-        <td>
+        <td class="whitespace-nowrap">
           {% if f.precio_sugerido_igv > 0 %}
           <div class="font-semibold text-slate-800">S/ {{ "%.2f"|format(f.precio_sugerido_igv) }}</div>
           <div class="text-[10px] text-slate-400">Obj. {{ "%.0f"|format(f.margen_objetivo_pct) }}%</div>
@@ -239,7 +243,7 @@
           <span class="text-slate-400">—</span>
           {% endif %}
         </td>
-        <td class="font-bold {{ 'text-emerald-700' if f.utilidad_total >= 0 else 'text-red-600' }}">
+        <td class="font-bold whitespace-nowrap {{ 'text-emerald-700' if f.utilidad_total >= 0 else 'text-red-600' }}">
           S/ {{ "{:,.2f}".format(f.utilidad_total) }}
         </td>
       </tr>
@@ -556,5 +560,39 @@ function recalcularSimEq() {
 }
 
 cargarSimProducto();
+
+function abrirDetalleRentabilidad(codigo) {
+  const f = SIM_FILAS.find(x => x.codigo === codigo);
+  if (!f) return;
+  const estCls = f.estado === 'OPTIMO' ? 'pill-green' : (f.estado === 'AJUSTADO' ? 'pill-amber' : (f.estado === 'PERDIDA' ? 'pill-red' : 'pill-slate'));
+  abrirDetalleRegistro({
+    title: `${f.codigo} · ${f.nombre}`,
+    subtitle: `Fuente: ${f.fuente} · Precio fuente: ${f.precio_fuente || '—'}`,
+    badges: [
+      { text: `${Number(f.margen_neto_pct || 0).toFixed(1)}% margen neto`, cls: estCls },
+      { text: f.estado || 'SIN_DATOS', cls: estCls },
+    ],
+    rows: [
+      ['Producido / Vendido', `${f.unidades_producidas || 0} / ${f.unidades_vendidas || 0}${f.bono_unidades ? ' (+' + f.bono_unidades + ' bono)' : ''}`],
+      ['Materiales / BOM', `S/ ${Number(f.costo_materiales_unit || 0).toFixed(2)}`],
+      ['CIF + Depreciación', `S/ ${Number(f.costo_cif_unit || 0).toFixed(2)}`],
+      ['Costo Producción Unit.', `S/ ${Number(f.costo_prod_unit || 0).toFixed(2)}`],
+      ['Costo Venta Unit.', `S/ ${Number(f.costo_venta_unit || 0).toFixed(2)}${f.costo_venta_extra > 0 ? ' (inc. reparto S/ ' + Number(f.costo_venta_extra).toFixed(2) + ')' : ''}`],
+      ['Costo Total Unit.', `S/ ${Number(f.costo_total_unit || 0).toFixed(2)}${f.delta_costo_pct !== null && f.delta_costo_pct !== undefined ? ' (' + (f.delta_costo_pct > 0 ? '+' : '') + Number(f.delta_costo_pct).toFixed(1) + '% vs ant.)' : ''}`],
+      ['Valor Venta (s/IGV / c/IGV)', `S/ ${Number(f.precio_neto_unit || 0).toFixed(2)} / S/ ${Number(f.precio_bruto_unit || 0).toFixed(2)}`],
+      ['Precio Equilibrio (c/IGV)', f.precio_equilibrio_igv > 0 ? `S/ ${Number(f.precio_equilibrio_igv).toFixed(2)} (s/IGV S/ ${Number(f.precio_equilibrio_neto || 0).toFixed(2)})` : ''],
+      ['Punto de Equilibrio', f.punto_equilibrio_und > 0 ? `${f.punto_equilibrio_und} und (S/ ${Number(f.venta_equilibrio_igv || 0).toFixed(2)} c/IGV)` : ''],
+      ['Margen Contribución Unit.', `S/ ${Number(f.margen_contribucion_unit || 0).toFixed(2)}`],
+      ['Margen Bruto', `S/ ${Number(f.margen_bruto_unit || 0).toFixed(2)} (${Number(f.margen_bruto_pct || 0).toFixed(1)}%)`],
+      ['Margen Neto', `S/ ${Number(f.margen_neto_unit || 0).toFixed(2)} (${Number(f.margen_neto_pct || 0).toFixed(1)}%)`],
+      ['Precio Sugerido (c/IGV)', f.precio_sugerido_igv > 0 ? `S/ ${Number(f.precio_sugerido_igv).toFixed(2)} (obj. ${Number(f.margen_objetivo_pct || 0).toFixed(0)}%)` : ''],
+      ['Utilidad Total Periodo', `S/ ${Number(f.utilidad_total || 0).toFixed(2)}`],
+    ],
+    actions: [
+      { label: '🏷️ Editar Precio / Web', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', href: '/productos' },
+      ...(f.codigo === 'ICE15KG' || f.codigo === 'ICE3KG' ? [{ label: '⚙️ Equipos Hielo', cls: 'btn-outline border-cyan-400 text-cyan-800 bg-white', href: '/hielo#equipos' }] : []),
+    ],
+  });
+}
 </script>
 {% endblock %}

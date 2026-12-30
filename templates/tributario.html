@@ -3,10 +3,10 @@
 
 <nav aria-label="Flujo financiero" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 💳 Compras</a>{% endif %}
+    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 💳 Compras y Gastos</a>{% endif %}
     {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💵 Flujo y P&amp;L</a>{% endif %}
     {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🏦 Préstamos y Personal</a>{% endif %}
-    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Rentabilidad</a>{% endif %}
+    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Costos y Rentabilidad</a>{% endif %}
     {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-primary text-white">5. 🏛️ SUNAT</a>{% endif %}
   </div>
 </nav>

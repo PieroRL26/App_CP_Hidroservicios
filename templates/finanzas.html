@@ -3,21 +3,13 @@
 
 <nav aria-label="Flujo financiero" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 💳 Compras</a>{% endif %}
+    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 💳 Compras y Gastos</a>{% endif %}
     {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💵 Flujo y P&amp;L</a>{% endif %}
     {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-primary text-white">3. 🏦 Préstamos y Personal</a>{% endif %}
-    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Rentabilidad</a>{% endif %}
+    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Costos y Rentabilidad</a>{% endif %}
     {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">5. 🏛️ SUNAT</a>{% endif %}
   </div>
 </nav>
-
-<section class="bg-gradient-to-r from-sky-50 via-white to-emerald-50 border border-sky-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-  <div class="text-xs space-y-0.5">
-    <h2 class="text-sm font-bold text-sky-900">📈 Nuevo: Rentabilidad y Costo Unitario Evolutivo por Producto</h2>
-    <p class="text-slate-600">Analiza el costo real de producir y vender cada presentación (BOM Kardex, CIF/Depreciación, OPEX y reparto) y su evolución mensual automática.</p>
-  </div>
-  <a href="/rentabilidad" class="btn btn-sm btn-primary text-white">📈 Ir a Rentabilidad por Producto →</a>
-</section>
 
 <nav class="erp-tabs" role="tablist" aria-label="Secciones de Finanzas">
   <button type="button" role="tab" data-fin-tab="prestamos" onclick="activarTabFin('prestamos')" class="erp-tab-btn active">🏦 Préstamos ({{ prestamos|length }})</button>
@@ -103,7 +95,7 @@
         <thead><tr class="text-slate-500"><th>Fecha</th><th>Empleado</th><th>Centro</th><th>Base+Bono</th><th>Neto</th><th></th></tr></thead>
         <tbody>
           {% for pl in personal %}
-          <tr>
+          <tr class="hover erp-row-clickable" onclick="if (!shouldIgnoreRowClick(event)) abrirDetallePersonal({{ loop.index0 }})">
             <td>{{ pl.fecha_pago }}</td>
             <td><div class="font-semibold">{{ pl.empleado }}</div><div class="text-[10px] text-slate-400">{{ pl.cargo }} · {{ pl.periodo }}</div></td>
             <td><span class="pill pill-slate">{{ 'COGS' if pl.centro_costo=='PLANTA_COGS' else 'OPEX' }}</span></td>
@@ -260,4 +252,32 @@ document.addEventListener('DOMContentLoaded', () => {
     </form>
   </div>
 </dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const PERSONAL_LIST = {{ personal | tojson }};
+function abrirDetallePersonal(idx) {
+  const pl = PERSONAL_LIST[idx];
+  if (!pl) return;
+  abrirDetalleRegistro({
+    title: `${pl.empleado || 'Personal'} · ${pl.periodo || ''}`,
+    subtitle: pl.cargo || '',
+    badges: [
+      { text: pl.centro_costo === 'PLANTA_COGS' ? 'COGS Planta' : 'OPEX', cls: 'pill-slate' },
+      { text: `Neto: S/ ${Number(pl.neto_pagar || 0).toFixed(2)}`, cls: 'pill-sky' },
+    ],
+    rows: [
+      ['Fecha de pago', pl.fecha_pago || '—'],
+      ['Empleado', pl.empleado || '—'],
+      ['Cargo', pl.cargo || '—'],
+      ['Periodo', pl.periodo || '—'],
+      ['Centro de costo', pl.centro_costo === 'PLANTA_COGS' ? 'Planta (COGS)' : 'Operativo (OPEX)'],
+      ['Sueldo base', `S/ ${Number(pl.monto_base || 0).toFixed(2)}`],
+      ['Bonificación', `S/ ${Number(pl.bonificacion || 0).toFixed(2)}`],
+      ['Neto a pagar', `S/ ${Number(pl.neto_pagar || 0).toFixed(2)}`],
+    ],
+  });
+}
+</script>
 {% endblock %}

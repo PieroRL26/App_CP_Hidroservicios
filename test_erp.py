@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4232,7 +4232,7 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4284,7 +4284,7 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     with database.db_session(seeded_env) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) >= 15000
@@ -4331,7 +4331,7 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
     import routers.deps as deps
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     base_dir = Path(__file__).resolve().parent
     pkg = json.loads((base_dir / "package.json").read_text(encoding="utf-8"))
     assert "tailwindcss" in pkg["devDependencies"] and "daisyui" in pkg["devDependencies"]
@@ -4353,10 +4353,10 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
         # Modo compilado (producción Docker): usa /static/tailwind.min.css sin cdn.tailwindcss.com
         monkeypatch.setitem(deps.templates.env.globals, "has_compiled_css", lambda: True)
         html_prod = client.get("/").text
-        assert "/static/tailwind.min.css?v=6.3.1" in html_prod
+        assert "/static/tailwind.min.css?v=6.4.0" in html_prod
         assert "cdn.tailwindcss.com" not in html_prod
         html_login = client.get("/login").text
-        assert "/static/tailwind.min.css?v=6.3.1" in html_login
+        assert "/static/tailwind.min.css?v=6.4.0" in html_login
         assert "cdn.tailwindcss.com" not in html_login
 
         # Crear pedido PROGRAMADO y venta ENTREGADA para comprobar tarjetas móviles + tablas escritorio
@@ -4399,7 +4399,7 @@ def test_v52_fix_pills_movil_y_botones_info_compactos(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4444,7 +4444,7 @@ def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4691,7 +4691,7 @@ def test_v60_erp_unificado_fases_consolidado_y_punto_restauracion(seeded_env):
     import sunat_exporter
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     hoy = date.today().isoformat()
     anio = int(hoy[:4])
     per_iso = hoy[:7]
@@ -4795,7 +4795,7 @@ def test_v61_menu_unico_y_bom_insumos_multiproducto(seeded_env):
     import services
     from models import APP_VERSION, VentaIn, VentaItemIn
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4906,7 +4906,7 @@ def test_v62_modulos_compactos_tarjetas_y_detalle_ampliable(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         from datetime import date as _d
@@ -4996,7 +4996,7 @@ def test_v63_detalle_universal_y_bom_bidireccional(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5069,7 +5069,7 @@ def test_v631_acceso_produccion_y_dropdowns_movil(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.3.1"
+    assert APP_VERSION == "6.4.0"
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
@@ -5108,6 +5108,73 @@ def test_v631_acceso_produccion_y_dropdowns_movil(seeded_env):
         styles_css = client.get(f"/static/styles.css?v={APP_VERSION}").text
         assert "max-width: calc(100vw - 16px)" in styles_css
         assert "overflow-wrap: anywhere" in styles_css
+
+
+def test_v64_separacion_gastos_y_costos_profesional(seeded_env):
+    """Valida v6.4.0:
+    1. Gastos rápidos editables y eliminables desde /compras con redirección via next_url.
+    2. Hub financiero renombrado a '1. Compras y Gastos' y '4. Costos y Rentabilidad'.
+    3. En /hielo, el historial de gastos aparece plegado por defecto con enlace a /compras.
+    4. /rentabilidad integra bloque 'Costo Técnico de Hielo' y tabla compacta con abrirDetalleRentabilidad.
+    5. /finanzas sin banner redundante 'Nuevo: Rentabilidad' y con abrirDetallePersonal.
+    """
+    from datetime import date
+    import re
+    import app as erp_app
+    import database
+    import services
+    from models import APP_VERSION
+
+    assert APP_VERSION == "6.4.0"
+    hoy = date.today().isoformat()
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+            gid = services.crear_gasto_hielo(
+                conn, fecha=hoy, categoria="Bolsas y Precintos",
+                descripcion="Bolsas demo v64", monto=30.0, medio_pago="EFECTIVO",
+            )
+
+        # Editar gasto rápido desde /compras y volver a /compras
+        r_ed = client.post(f"/hielo/gastos/{gid}/editar", data={
+            "fecha": hoy, "categoria": "Bolsas y Precintos",
+            "descripcion": "Bolsas demo v64 editado", "monto": "45.50",
+            "medio_pago": "YAPE_PLIN", "next_url": "/compras?fase=TODOS",
+        }, follow_redirects=False)
+        assert r_ed.status_code == 303 and r_ed.headers["location"].startswith("/compras")
+        with database.db_session(seeded_env) as conn:
+            row = conn.execute("SELECT monto, descripcion FROM hielo_gastos WHERE id=?", (gid,)).fetchone()
+            assert row["monto"] == 45.5 and row["descripcion"] == "Bolsas demo v64 editado"
+
+        html_c = client.get("/compras").text
+        assert "1. 💳 Compras y Gastos" in html_c
+        assert "4. 📈 Costos y Rentabilidad" in html_c
+        assert 'id="modal-edit-gasto-rapido"' in html_c
+        assert "function abrirEditarGastoRapido(" in html_c
+
+        html_h = client.get("/hielo").text
+        assert "Ver en Compras y Gastos" in html_h
+        m_gd = re.search(r'<details[^>]*>\s*<summary[^>]*>\s*<h2[^>]*>Historial de Gastos de Hielo', html_h, re.S)
+        assert m_gd is not None and " open " not in m_gd.group(0) and not m_gd.group(0).startswith("<details open")
+
+        html_r = client.get("/rentabilidad").text
+        assert "Costo Técnico de Hielo" in html_r
+        assert "function abrirDetalleRentabilidad(" in html_r
+        assert "erp-row-clickable" in html_r
+
+        html_f = client.get("/finanzas").text
+        assert "Nuevo: Rentabilidad" not in html_f
+        assert "function abrirDetallePersonal(" in html_f
+
+        # Eliminar gasto rápido desde /compras y volver a /compras
+        r_del = client.post(f"/hielo/gastos/{gid}/eliminar", data={
+            "next_url": "/compras?fase=TODOS",
+        }, follow_redirects=False)
+        assert r_del.status_code == 303 and r_del.headers["location"].startswith("/compras")
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT 1 FROM hielo_gastos WHERE id=?", (gid,)).fetchone() is None
+
 
 
 

@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 import security
 from database import DOCS_DIR, db_session, rows
+from hielo_ops import calcular_costo_real_bolsa
 from models import CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_HIELO, MEDIOS_PAGO_COMPRA, TIPOS_DOC_COMPRA
 from routers.deps import base_ctx, read_upload_limited, redir, require_module, safe_mime_for_filename, sanitize_filename, templates, to_float, validate_file_magic
 from services import (
@@ -450,8 +451,14 @@ def rentabilidad_page(
     with db_session() as conn:
         user = require_module(request, conn, "finanzas")
         data = analisis_rentabilidad_productos(conn, anio=anio, periodo=periodo, producto_sel=producto)
-        ctx = base_ctx(request, "rentabilidad", "Rentabilidad y Costo Unitario por Producto", conn, user)
+        per_hielo = (
+            f"{periodo[:4]}-{periodo[4:]}"
+            if periodo and periodo != "ANUAL" and len(periodo) == 6
+            else "TODOS"
+        )
+        ctx = base_ctx(request, "rentabilidad", "Costos y Rentabilidad por Producto", conn, user)
         ctx.update(data)
+        ctx["costo_hielo"] = calcular_costo_real_bolsa(conn, per_hielo)
         return templates.TemplateResponse(request, "rentabilidad.html", ctx)
 
 

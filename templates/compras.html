@@ -3,10 +3,10 @@
 
 <nav aria-label="Flujo financiero" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-primary text-white">1. 💳 Compras</a>{% endif %}
+    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-primary text-white">1. 💳 Compras y Gastos</a>{% endif %}
     {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💵 Flujo y P&amp;L</a>{% endif %}
     {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🏦 Préstamos y Personal</a>{% endif %}
-    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Rentabilidad</a>{% endif %}
+    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Costos y Rentabilidad</a>{% endif %}
     {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">5. 🏛️ SUNAT</a>{% endif %}
   </div>
   <div class="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -197,19 +197,27 @@
     <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-xs btn-warning text-amber-950 no-print">+ Registrar Gasto Rápido</button>
   </div>
   <table class="table table-xs w-full">
-    <thead><tr class="text-slate-500"><th>Fecha</th><th>Fase</th><th>Categoría</th><th>Descripción</th><th>Proveedor / Medio</th><th class="text-right">Monto</th></tr></thead>
+    <thead><tr class="text-slate-500"><th>Fecha</th><th>Fase</th><th>Categoría</th><th>Descripción</th><th>Proveedor / Medio</th><th class="text-right">Monto</th><th class="text-right no-print">Acc.</th></tr></thead>
     <tbody>
       {% for g in gastos_rapidos %}
-      <tr class="hover erp-row-clickable" onclick="abrirDetalleGastoRapido({{ loop.index0 }})">
+      <tr class="hover erp-row-clickable" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleGastoRapido({{ loop.index0 }})">
         <td class="whitespace-nowrap tabular-nums">{{ g.fecha }}</td>
         <td><span class="pill {{ 'pill-green' if g.fase == 'OPERATIVO' else 'pill-amber' }} py-0">{{ 'Oper.' if g.fase == 'OPERATIVO' else 'Preop.' }}</span></td>
         <td class="font-semibold">{{ g.categoria }}</td>
         <td>{{ g.descripcion }}</td>
         <td class="text-slate-500">{{ g.proveedor or '—' }} · {{ g.medio_pago }}</td>
-        <td class="text-right font-bold tabular-nums text-rose-700">S/ {{ '%.2f'|format(g.monto) }}</td>
+        <td class="text-right font-bold tabular-nums text-rose-700 whitespace-nowrap">S/ {{ '%.2f'|format(g.monto) }}</td>
+        <td class="text-right whitespace-nowrap no-print">
+          <button type="button" onclick="abrirEditarGastoRapido({{ loop.index0 }})" class="btn btn-xs btn-ghost text-sky-700 hover:bg-sky-50 px-1.5" title="Editar gasto">✏️</button>
+          <form method="post" action="/hielo/gastos/{{ g.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este gasto rápido?')">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+            <input type="hidden" name="next_url" value="/compras?anio={{ anio }}&fase={{ fase }}" />
+            <button type="submit" class="btn btn-xs btn-ghost text-red-600 hover:bg-red-50 px-1.5" title="Eliminar gasto">🗑️</button>
+          </form>
+        </td>
       </tr>
       {% else %}
-      <tr><td colspan="6" class="text-center text-slate-400 py-4">Sin gastos rápidos en esta fase/año.</td></tr>
+      <tr><td colspan="7" class="text-center text-slate-400 py-4">Sin gastos rápidos en esta fase/año.</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -239,6 +247,35 @@
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-gasto-rapido-compra')" class="btn btn-ghost btn-sm">Cancelar</button>
         <button type="submit" class="btn btn-warning btn-sm text-amber-950">Guardar Gasto</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modal Editar Gasto Rápido (sin factura) -->
+<dialog id="modal-edit-gasto-rapido" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h3 class="font-bold text-sm text-slate-900">✏️ Editar Gasto Rápido</h3>
+      <button type="button" onclick="closeModal('modal-edit-gasto-rapido')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form id="eg-rap-form" method="post" action="" class="space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="next_url" value="/compras?anio={{ anio }}&fase={{ fase }}" />
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Fecha</label><input type="date" name="fecha" id="eg-rap-fecha" required class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Monto (S/)</label><input type="number" step="0.01" min="0.01" name="monto" id="eg-rap-monto" required class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      </div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Categoría</label><select name="categoria" id="eg-rap-cat" class="select select-bordered select-xs w-full bg-white">{% for cat in CATEGORIAS_GASTO_HIELO %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select></div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Descripción *</label><input type="text" name="descripcion" id="eg-rap-desc" required class="input input-bordered input-xs w-full bg-white" /></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Proveedor (opc.)</label><input type="text" name="proveedor" id="eg-rap-prov" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Medio de Pago</label><select name="medio_pago" id="eg-rap-medio" class="select select-bordered select-xs w-full bg-white">{% for m in MEDIOS_PAGO_GASTO %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select></div>
+      </div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Observaciones (opc.)</label><input type="text" name="observaciones" id="eg-rap-obs" class="input input-bordered input-xs w-full bg-white" /></div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-edit-gasto-rapido')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar cambios</button>
       </div>
     </form>
   </div>
@@ -394,6 +431,23 @@ function abrirDetalleCompra(id) {
     ],
   });
 }
+function abrirEditarGastoRapido(idx) {
+  const g = GASTOS_RAP_LIST[idx];
+  if (!g) return;
+  document.getElementById('eg-rap-form').action = `/hielo/gastos/${encodeURIComponent(String(g.id))}/editar`;
+  document.getElementById('eg-rap-fecha').value = g.fecha || '';
+  document.getElementById('eg-rap-monto').value = Number(g.monto || 0).toFixed(2);
+  const catSel = document.getElementById('eg-rap-cat');
+  if (catSel && g.categoria && !Array.from(catSel.options).some(o => o.value === g.categoria)) {
+    catSel.add(new Option(g.categoria, g.categoria));
+  }
+  if (catSel) catSel.value = g.categoria || '';
+  document.getElementById('eg-rap-desc').value = g.descripcion || '';
+  document.getElementById('eg-rap-prov').value = g.proveedor || '';
+  document.getElementById('eg-rap-medio').value = g.medio_pago || 'EFECTIVO';
+  document.getElementById('eg-rap-obs').value = g.observaciones || '';
+  openModal('modal-edit-gasto-rapido');
+}
 function abrirDetalleGastoRapido(idx) {
   const g = GASTOS_RAP_LIST[idx];
   if (!g) return;
@@ -411,6 +465,10 @@ function abrirDetalleGastoRapido(idx) {
       ['Proveedor', g.proveedor || '—'],
       ['Medio de pago', g.medio_pago || '—'],
       ['Monto', `S/ ${Number(g.monto || 0).toFixed(2)}`],
+      ['Observaciones', g.observaciones || ''],
+    ],
+    actions: [
+      { label: '✏️ Editar gasto', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarGastoRapido(idx) },
     ],
   });
 }

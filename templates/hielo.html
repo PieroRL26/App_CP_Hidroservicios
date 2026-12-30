@@ -982,11 +982,14 @@
   </div>
 </div>
 
-<!-- Tabla Gastos de Hielo (Desplegable) -->
-<details open class="erp-collapsible card bg-white border border-slate-200 shadow-2xs p-4 space-y-3">
+<!-- Tabla Gastos de Hielo (Plegada por defecto — gestión central en Compras y Gastos) -->
+<details class="erp-collapsible card bg-white border border-slate-200 shadow-2xs p-4 space-y-3">
   <summary class="flex flex-wrap items-center justify-between gap-2">
     <h2 class="font-bold text-sm text-slate-900">Historial de Gastos de Hielo ({{ res.gastos|length }}) <span class="text-rose-700 tabular-nums ml-1">· S/ {{ '%.2f'|format(res.gastos_total) }}</span></h2>
-    <span class="btn btn-xs btn-ghost border border-slate-200 no-print">Mostrar / Ocultar <span class="erp-chevron">▾</span></span>
+    <div class="flex items-center gap-1.5 no-print">
+      {% if can('compras') %}<a href="/compras?fase={{ fase }}" class="btn btn-xs btn-outline border-rose-300 text-rose-700 bg-white">💳 Ver en Compras y Gastos →</a>{% endif %}
+      <span class="btn btn-xs btn-ghost border border-slate-200">Desplegar <span class="erp-chevron">▾</span></span>
+    </div>
   </summary>
   <div class="space-y-2.5 pt-2">
     <div class="flex justify-end no-print">
@@ -1108,9 +1111,12 @@
   <!-- Costo Real por Bolsa -->
   <div class="card bg-white border border-emerald-200 shadow-2xs">
     <div class="card-body p-5 space-y-3">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="font-bold text-sm text-slate-900">💰 Costo Real por Bolsa</h2>
-        <button type="button" onclick="openModal('modal-costos-hielo')" class="btn btn-xs btn-outline border-slate-300 no-print">⚙️ Ajustar</button>
+        <div class="flex items-center gap-1 no-print">
+          {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-outline border-emerald-300 text-emerald-700 bg-white">📈 Rentabilidad Global →</a>{% endif %}
+          <button type="button" onclick="openModal('modal-costos-hielo')" class="btn btn-xs btn-outline border-slate-300">⚙️ Ajustar</button>
+        </div>
       </div>
       {% set cb15 = costo_bolsa.bolsa_15kg %}
       {% set cb30 = costo_bolsa.bolsa_3kg %}
