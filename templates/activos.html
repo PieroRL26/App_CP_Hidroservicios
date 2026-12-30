@@ -35,6 +35,43 @@
   </div>
 </div>
 
+{% if maquinas_hielo %}
+<section class="bg-white border border-cyan-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="text-sm font-bold text-slate-900">🧊 Equipos de Frío y Hielo (Operación Activa)</h2>
+      <p class="text-[11px] text-slate-500">Congeladora, máquinas de hielo y equipos preoperativos gestionados en Operación Hielo.</p>
+    </div>
+    {% if can('hielo') %}
+    <div class="flex items-center gap-1.5 no-print">
+      <a href="/hielo#equipos" class="btn btn-xs btn-outline border-cyan-400 text-cyan-800 bg-cyan-50">⚙️ Gestionar en Hielo</a>
+      <a href="/hielo#simulador" class="btn btn-xs btn-ghost border border-slate-200">📈 Simulador 300/600 kg</a>
+    </div>
+    {% endif %}
+  </div>
+  <table class="table table-xs w-full">
+    <thead>
+      <tr class="text-slate-500">
+        <th>Equipo</th><th>Tipo</th><th class="text-right">Cap. Nominal</th><th class="text-right">Cap. Real</th><th class="text-right">Potencia</th><th>Modalidad</th><th>Estado</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in maquinas_hielo %}
+      <tr class="hover">
+        <td class="font-semibold text-slate-900">{{ m.nombre }}</td>
+        <td><span class="pill pill-sky">{{ m.tipo }}</span></td>
+        <td class="text-right tabular-nums">{{ '%.0f'|format(m.capacidad_nominal_kg or 0) }} kg/d</td>
+        <td class="text-right tabular-nums font-bold text-cyan-700">{{ '%.0f'|format(m.capacidad_real_kg or 0) }} kg/d</td>
+        <td class="text-right tabular-nums">{{ '%.2f'|format(m.potencia_kw or 0) }} kW</td>
+        <td class="text-[10.5px] text-slate-600">{{ m.adquisicion_tipo }}</td>
+        <td><span class="pill {{ 'pill-green' if m.estado == 'OPERATIVA' else 'pill-slate' }}">{{ m.estado }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2.5">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h2 class="text-sm font-bold text-slate-900">Inventario de Activos Fijos (Planta 300 LPH Inversiones RYO + Auxiliares)</h2>

@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4232,7 +4232,7 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4284,7 +4284,7 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     with database.db_session(seeded_env) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) >= 15000
@@ -4331,7 +4331,7 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
     import routers.deps as deps
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     base_dir = Path(__file__).resolve().parent
     pkg = json.loads((base_dir / "package.json").read_text(encoding="utf-8"))
     assert "tailwindcss" in pkg["devDependencies"] and "daisyui" in pkg["devDependencies"]
@@ -4353,10 +4353,10 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
         # Modo compilado (producción Docker): usa /static/tailwind.min.css sin cdn.tailwindcss.com
         monkeypatch.setitem(deps.templates.env.globals, "has_compiled_css", lambda: True)
         html_prod = client.get("/").text
-        assert "/static/tailwind.min.css?v=6.5.0" in html_prod
+        assert "/static/tailwind.min.css?v=6.6.0" in html_prod
         assert "cdn.tailwindcss.com" not in html_prod
         html_login = client.get("/login").text
-        assert "/static/tailwind.min.css?v=6.5.0" in html_login
+        assert "/static/tailwind.min.css?v=6.6.0" in html_login
         assert "cdn.tailwindcss.com" not in html_login
 
         # Crear pedido PROGRAMADO y venta ENTREGADA para comprobar tarjetas móviles + tablas escritorio
@@ -4399,7 +4399,7 @@ def test_v52_fix_pills_movil_y_botones_info_compactos(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4444,7 +4444,7 @@ def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4691,7 +4691,7 @@ def test_v60_erp_unificado_fases_consolidado_y_punto_restauracion(seeded_env):
     import sunat_exporter
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today().isoformat()
     anio = int(hoy[:4])
     per_iso = hoy[:7]
@@ -4795,7 +4795,7 @@ def test_v61_menu_unico_y_bom_insumos_multiproducto(seeded_env):
     import services
     from models import APP_VERSION, VentaIn, VentaItemIn
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4906,7 +4906,7 @@ def test_v62_modulos_compactos_tarjetas_y_detalle_ampliable(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         from datetime import date as _d
@@ -4996,7 +4996,7 @@ def test_v63_detalle_universal_y_bom_bidireccional(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5069,7 +5069,7 @@ def test_v631_acceso_produccion_y_dropdowns_movil(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
@@ -5125,7 +5125,7 @@ def test_v64_separacion_gastos_y_costos_profesional(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5193,7 +5193,7 @@ def test_v65_gasto_rapido_almacen_duplicados_y_tabs_compras(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "6.5.0"
+    assert APP_VERSION == "6.6.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5263,6 +5263,172 @@ def test_v65_gasto_rapido_almacen_duplicados_y_tabs_compras(seeded_env):
 
         html_h = client.get("/hielo").text
         assert 'id="hg-alm-chk"' in html_h and 'name="item_id"' in html_h
+
+
+def test_v66_conexiones_completas_y_backup_migracion(seeded_env):
+    """Valida v6.6.0 (Opción 1):
+    0. Migración v6.6.0 crea backup automático pre_v66_conexiones cuando hay datos y vincula clientes históricos.
+    1. clientes_listado incluye compras y CxC de hielo_ventas sin duplicar ventas convertidas a oficial.
+    2. POST /logistica/hoja-ruta/desde-hielo genera Hoja de Ruta con ice15/ice30, peso y link Google Maps seguro.
+    3. POST /cotizaciones/{id}/convertir-pedido crea pedido PROGRAMADO en hielo_ventas sin descontar stock físico.
+    4. _calcular_rentabilidad_rango incluye producción y ventas reales de ICE15KG desde Hielo.
+    5. actualizar_gasto_hielo sincroniza costo/fecha hacia movimientos_inv e hielo_insumos_mov; /inventario muestra Neto hielo.
+    6. /activos muestra hielo_maquinas y alertas_sistema detecta cuotas de préstamo próximas/vencidas y déficit de empaque.
+    """
+    from datetime import date, timedelta
+    import app as erp_app
+    import database
+    import services
+    from models import APP_VERSION
+
+    assert APP_VERSION == "6.6.0"
+    hoy = date.today().isoformat()
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+
+            # 0. Verificar backup automático de migración al haber datos
+            cli_id = services.guardar_cliente(conn, {
+                "nombre": "Licorería Polar Test",
+                "doc_tipo": "1",
+                "doc_num": "45678912",
+                "telefono": "987654321",
+                "zona": "Ancón",
+                "direccion": "Av. Principal 123",
+                "maps_url": "https://maps.google.com/?q=-11.77,-77.17",
+            })
+            # Insertar venta histórica sin cliente_id para probar vinculación automática
+            conn.execute(
+                "INSERT INTO hielo_ventas(fecha, cliente_nombre, producto, cantidad, precio_unit, subtotal, total, pagado, estado_pago, estado_entrega) "
+                "VALUES (?, 'Licorería Polar Test', 'ICE15KG', 10, 2.50, 25.0, 25.0, 10.0, 'PARCIAL', 'ENTREGADO')",
+                (hoy,),
+            )
+            # Re-ejecutar migración con datos presentes (reseteando flag)
+            conn.execute("DELETE FROM config WHERE clave='migracion_v66_conexiones'")
+            conn.execute("DELETE FROM config WHERE clave='punto_restauracion_v66'")
+            database._migrar_v66_conexiones(conn, seeded_env)
+            assert conn.execute("SELECT valor FROM config WHERE clave='migracion_v66_conexiones'").fetchone()[0] == "1"
+            bk_row = conn.execute("SELECT valor FROM config WHERE clave='punto_restauracion_v66'").fetchone()
+            assert bk_row and "pre_v66_conexiones" in bk_row[0]
+            # Confirmar vinculación histórica
+            hv_cid = conn.execute(
+                "SELECT cliente_id FROM hielo_ventas WHERE cliente_nombre='Licorería Polar Test' ORDER BY id DESC LIMIT 1"
+            ).fetchone()[0]
+            assert hv_cid == cli_id
+
+            # 1. clientes_listado incluye hielo (S/ 25 compra, S/ 15 CxC) sin duplicar ventas convertidas
+            cli_row = next(c for c in services.clientes_listado(conn) if c["id"] == cli_id)
+            assert abs(cli_row["compras_hielo"] - 25.0) < 0.01
+            assert abs(cli_row["cxc_hielo"] - 15.0) < 0.01
+            assert cli_row["total_compras"] >= 25.0
+            assert cli_row["cxc"] >= 15.0
+
+            # Producción de hielo y pedido programado
+            services.crear_mov_stock_hielo(
+                conn, fecha=hoy, producto="ICE15KG", tipo="PRODUCCION", cantidad=20,
+                notas="Lote v66",
+            )
+            services.crear_venta_hielo(
+                conn, fecha=hoy, cliente_nombre="Licorería Polar Test", telefono="987654321",
+                distrito="Ancón", producto="ICE15KG", cantidad=12, precio_unit=2.50,
+                pagado=0.0, medio_pago="EFECTIVO", cliente_id=cli_id, modo_cliente="registrado",
+                estado_entrega="PROGRAMADO", fecha_entrega_programada=hoy,
+            )
+
+        # 2. Hoja de Ruta desde pedidos programados de hielo
+        r_hr = client.post("/logistica/hoja-ruta/desde-hielo", data={
+            "fecha": hoy, "chofer": "Carlos", "vehiculo": "Moto Furgón",
+        }, follow_redirects=False)
+        assert r_hr.status_code == 303 and "/logistica/hoja-ruta/" in r_hr.headers["location"]
+        hr_url = r_hr.headers["location"].split("?")[0]
+        html_hr = client.get(hr_url).text
+        assert "Hielo 1.5 kg" in html_hr
+        assert "Maps" in html_hr
+        assert "Licorería Polar Test" in html_hr
+        hid = int(hr_url.rstrip("/").split("/")[-1])
+        with database.db_session(seeded_env) as conn:
+            det_hr = services.hoja_ruta_detalle(conn, hid)
+            assert det_hr["totales"]["ice15"] == 12
+            assert det_hr["totales"]["peso_kg"] >= 18.0
+            assert det_hr["items"][0]["maps_link"].startswith("https://")
+
+        # 3. Cotización -> Pedido Programado (sin descontar stock físico)
+        from models import VentaIn, VentaItemIn
+        with database.db_session(seeded_env) as conn:
+            stk_antes = services.stock_hielo_actual(conn)["ICE15KG"]["stock_actual"]
+            cot_id = services.crear_cotizacion(conn, VentaIn(
+                fecha=hoy,
+                tipo_doc="03",
+                cliente_id=cli_id,
+                distrito="Ancón",
+                items=[VentaItemIn(producto="ICE15KG", cantidad=10)],
+            ))
+        r_cp = client.post(f"/cotizaciones/{cot_id}/convertir-pedido", data={
+            "fecha_entrega": hoy, "hora_entrega": "11:00 am", "medio_pago": "YAPE", "monto_pagado": "10",
+        }, follow_redirects=False)
+        assert r_cp.status_code == 303 and r_cp.headers["location"].startswith("/pedidos")
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT estado FROM cotizaciones WHERE id=?", (cot_id,)).fetchone()[0] == "CONVERTIDA"
+            stk_despues = services.stock_hielo_actual(conn)["ICE15KG"]["stock_actual"]
+            assert stk_despues == stk_antes, "Convertir a pedido PROGRAMADO no debe descontar stock físico"
+
+            # 4. Rentabilidad incluye producción y ventas entregadas de hielo
+            eq = services._calcular_rentabilidad_rango(conn, hoy, hoy)
+            f_ice = next(f for f in eq["filas"] if f["codigo"] == "ICE15KG")
+            assert f_ice["unidades_producidas"] >= 20
+            assert f_ice["unidades_vendidas"] >= 10
+            assert f_ice["ingresos_brutos"] >= 25.0
+
+            # 5. actualizar_gasto_hielo sincroniza costo en ambos almacenes
+            prec_id = conn.execute("SELECT id FROM items WHERE codigo='PRECINTO_HIELO'").fetchone()[0]
+            gid = services.crear_gasto_hielo(
+                conn, fecha=hoy, categoria="Bolsas y Precintos",
+                descripcion="Precintos v66", monto=20.0, item_id=prec_id, item_cantidad=100,
+            )
+            services.actualizar_gasto_hielo(
+                conn, gasto_id=gid, fecha=hoy, categoria="Bolsas y Precintos",
+                descripcion="Precintos v66 edit", monto=30.0,
+            )
+            mv_cu = conn.execute(
+                "SELECT costo_unit FROM movimientos_inv WHERE item_id=? AND referencia LIKE ?",
+                (prec_id, f"Gasto #{gid}%"),
+            ).fetchone()[0]
+            hi_ct = conn.execute(
+                "SELECT costo_total FROM hielo_insumos_mov WHERE insumo_codigo='PRECINTO_HIELO' AND notas LIKE ?",
+                (f"Gasto #{gid}%",),
+            ).fetchone()[0]
+            assert abs(float(mv_cu) - 0.30) < 0.001
+            assert abs(float(hi_ct) - 30.0) < 0.01
+
+            # 6. Alertas de préstamo próximo/vencido y déficit de empaque
+            vence = (date.today() + timedelta(days=2)).isoformat()
+            pid = conn.execute(
+                "INSERT INTO prestamos(nombre, tipo, entidad, fecha_desembolso, monto, tasa_anual, plazo_meses, estado) "
+                "VALUES ('Préstamo Máquina v66', 'BANCARIO', 'BCP', ?, 5000, 12, 12, 'ACTIVO')",
+                (hoy,),
+            ).lastrowid
+            conn.execute(
+                "INSERT INTO prestamo_cuotas(prestamo_id, nro_cuota, fecha_vencimiento, saldo_inicial, amortizacion, interes, cuota_total, saldo_final, estado) "
+                "VALUES (?, 1, ?, 5000.0, 394.0, 50.0, 444.0, 4606.0, 'PENDIENTE')",
+                (pid, vence),
+            )
+            alertas = services.alertas_sistema(conn)
+            assert any(a["modulo"] == "Préstamos" for a in alertas)
+            assert any(a["modulo"] == "Empaque Hielo" and "insuficiente" in a["texto"].lower() for a in alertas)
+
+        # 6b. Verificar vistas HTML (incluyendo Neto hielo cuando difiere del Kardex oficial)
+        with database.db_session(seeded_env) as conn:
+            conn.execute("UPDATE hielo_insumos SET stock_actual=85 WHERE codigo='PRECINTO_HIELO'")
+        html_act = client.get("/activos").text
+        assert "Equipos de Frío y Hielo" in html_act
+        html_cot = client.get("/cotizaciones").text
+        assert "modal-convertir-pedido-cot" in html_cot
+        html_inv = client.get("/inventario").text
+        assert "Stock de Insumos, Empaques y Envases" in html_inv
+        assert "Neto hielo: 85" in html_inv
+        html_log = client.get("/logistica").text
+        assert "Desde Hielo" in html_log
 
 
 

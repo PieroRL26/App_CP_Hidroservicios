@@ -250,6 +250,7 @@
         <td class="whitespace-nowrap space-x-1">
           <a href="/comprobantes/cotizacion/{{ q.id }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-sky-300 text-sky-700" title="Ver o imprimir PDF">🖨️ PDF</a>
           {% if q.estado == 'PENDIENTE' %}
+          <button type="button" data-cot-id="{{ q.id }}" data-cot-cod="{{ q.codigo }}" data-cot-total="{{ "%.2f"|format(q.total or 0) }}" class="btn-convertir-pedido-cot btn btn-xs btn-info text-white" title="Crear pedido programado sin descontar stock físico">📦 A Pedido</button>
           <button type="button" data-cot-id="{{ q.id }}" data-cot-cod="{{ q.codigo }}" data-cot-total="{{ "%.2f"|format(q.total or 0) }}" data-cot-doctipo="{{ q.doc_tipo }}" class="btn-convertir-cot btn btn-xs btn-success text-white">✅ A Venta</button>
           <form method="post" action="/cotizaciones/{{ q.id }}/anular" class="inline">
             <button type="submit" class="btn btn-xs btn-ghost text-amber-700" title="Anular cotización">Anular</button>
@@ -297,6 +298,42 @@
     </form>
   </div>
 </dialog>
+<!-- Modal Convertir Cotización a Pedido Programado -->
+<dialog id="modal-convertir-pedido-cot" class="modal">
+  <div class="modal-box max-w-sm bg-white">
+    <h3 class="font-bold text-sm text-slate-900 mb-1">Programar <span id="convp-cod" class="font-mono text-sky-700"></span> como Pedido</h3>
+    <p class="text-xs text-slate-500 mb-3">Total cotizado: <strong id="convp-total" class="text-sky-700"></strong>. Creará el pedido como <strong>PROGRAMADO</strong> (sin descontar stock físico hasta presionar Entregar).</p>
+    <form id="convp-form" method="post" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-[11px] text-slate-500">Fecha de entrega</label>
+          <input type="date" name="fecha_entrega" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" />
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-500">Hora (opcional)</label>
+          <input type="text" name="hora_entrega" placeholder="Ej. 10:00 am" class="input input-bordered input-sm w-full bg-white" />
+        </div>
+      </div>
+      <div>
+        <label class="text-[11px] text-slate-500">Medio de Pago (si adelanta)</label>
+        <select name="medio_pago" class="select select-bordered select-sm w-full bg-white">
+          {% for m in MEDIOS_PAGO_VENTA %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="text-[11px] text-slate-500">Adelanto cobrado S/ (0 = contra entrega)</label>
+        <input type="number" step="0.01" min="0" name="monto_pagado" value="0" class="input input-bordered input-sm w-full bg-white" />
+      </div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-convertir-pedido-cot')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-info btn-sm text-white">📦 Crear Pedido Programado</button>
+      </div>
+    </form>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+
 {% endblock %}
 
 {% block scripts %}
@@ -396,6 +433,14 @@ document.addEventListener('click', (e) => {
     const row = qk.closest('.cot-row');
     row.querySelector('.cot-qty').value = qk.dataset.q;
     recalcularCot();
+    return;
+  }
+  const convp = e.target.closest('.btn-convertir-pedido-cot');
+  if (convp) {
+    document.getElementById('convp-cod').textContent = convp.dataset.cotCod;
+    document.getElementById('convp-total').textContent = 'S/ ' + convp.dataset.cotTotal;
+    document.getElementById('convp-form').action = `/cotizaciones/${convp.dataset.cotId}/convertir-pedido`;
+    openModal('modal-convertir-pedido-cot');
     return;
   }
   const conv = e.target.closest('.btn-convertir-cot');

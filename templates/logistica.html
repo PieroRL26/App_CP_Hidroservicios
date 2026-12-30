@@ -9,6 +9,13 @@
     {% if can('productos') %}<a href="/productos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🏷️ Catálogo y Web</a>{% endif %}
   </div>
   <div class="flex items-center gap-1.5 shrink-0">
+    {% if programados_hielo_count %}
+    <form method="post" action="/logistica/hoja-ruta/desde-hielo" class="inline">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="fecha" value="{{ hoy }}" />
+      <button type="submit" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🧊 Desde Hielo ({{ programados_hielo_count }})</button>
+    </form>
+    {% endif %}
     <a href="/radar-reposicion" class="hidden sm:inline-flex btn btn-xs btn-outline border-sky-300 text-sky-700">📡 Desde Radar</a>
     <button type="button" onclick="openModal('modal-nueva-hoja-manual')" class="btn btn-xs btn-primary text-white">+ Nueva Hoja</button>
   </div>
@@ -29,7 +36,14 @@
         <td><div>{{ h.chofer }}</div><div class="text-[10px] text-slate-400">{{ h.vehiculo }}</div></td>
         <td>{{ h.zonas }}</td>
         <td class="font-bold">{{ h.paradas }}</td>
-        <td>{{ h.total_bid20 }} bid. 20L · {{ h.total_a10 }} bot. 10L</td>
+        <td>
+          {% if (h.total_ice15 or 0) > 0 or (h.total_ice30 or 0) > 0 %}
+            <span class="text-cyan-700 font-semibold">{{ h.total_ice15 or 0 }} bol. 1.5kg · {{ h.total_ice30 or 0 }} bol. 3kg</span>
+            {% if (h.total_bid20 or 0) > 0 or (h.total_a10 or 0) > 0 %}<br/><span class="text-[10px] text-slate-500">{{ h.total_bid20 }} bid. 20L · {{ h.total_a10 }} bot. 10L</span>{% endif %}
+          {% else %}
+            {{ h.total_bid20 }} bid. 20L · {{ h.total_a10 }} bot. 10L
+          {% endif %}
+        </td>
         <td class="tabular-nums font-semibold">S/ {{ "%.2f"|format(h.monto_estimado) }}</td>
         <td><span class="pill {{ 'pill-green' if h.estado=='COMPLETADA' else ('pill-amber' if h.estado=='EN_RUTA' else 'pill-sky') }}">{{ h.estado }}</span></td>
         <td><a href="/logistica/hoja-ruta/{{ h.id }}" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver / Imprimir</a></td>
@@ -56,13 +70,20 @@
         <input type="text" name="vehiculo" value="Furgoneta Reparto" placeholder="Vehículo / Placa" required class="input input-bordered input-xs w-full bg-white" />
       </div>
       <div class="max-h-64 overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1.5">
+        <div class="flex items-center justify-end gap-1.5 text-[10px] font-bold text-slate-400 px-1">
+          <span class="w-12 text-center">20L</span>
+          <span class="w-12 text-center">1.5kg</span>
+          <span class="w-12 text-center">3kg</span>
+        </div>
         {% for c in clientes %}
         <div class="flex items-center justify-between gap-1 border-b border-slate-100 pb-1 last:border-b-0">
           <label class="flex items-center gap-1.5 truncate flex-1">
             <input type="checkbox" name="cliente_ids" value="{{ c.id }}" class="checkbox checkbox-xs" />
             <span class="truncate">{{ c.nombre }} <span class="text-slate-400">[{{ c.zona }}]</span></span>
           </label>
-          <input type="number" min="0" name="bid20r_{{ c.id }}" value="2" class="input input-bordered input-xs w-14 bg-white" title="Bidones 20L Recarga" />
+          <input type="number" min="0" name="bid20r_{{ c.id }}" value="0" class="input input-bordered input-xs w-12 bg-white" title="Bidones 20L Recarga" />
+          <input type="number" min="0" name="ice15_{{ c.id }}" value="0" class="input input-bordered input-xs w-12 bg-white" title="Hielo 1.5 kg" />
+          <input type="number" min="0" name="ice30_{{ c.id }}" value="0" class="input input-bordered input-xs w-12 bg-white" title="Hielo 3 kg" />
         </div>
         {% else %}
         <div class="text-center text-slate-400 py-4">Sin clientes registrados aún.</div>
@@ -99,7 +120,10 @@ function abrirDetalleHojaRuta(id) {
       ['Vehículo', h.vehiculo || '—'],
       ['Zonas', h.zonas || '—'],
       ['Paradas', String(h.paradas || 0)],
-      ['Carga total', `${h.total_bid20 || 0} bid. 20L · ${h.total_a10 || 0} bot. 10L`],
+      ['Carga total', [
+        (h.total_ice15 || 0) || (h.total_ice30 || 0) ? `${h.total_ice15 || 0} bol. 1.5kg · ${h.total_ice30 || 0} bol. 3kg` : '',
+        (h.total_bid20 || 0) || (h.total_a10 || 0) ? `${h.total_bid20 || 0} bid. 20L · ${h.total_a10 || 0} bot. 10L` : '',
+      ].filter(Boolean).join(' | ') || '—'],
       ['Monto estimado', `S/ ${Number(h.monto_estimado || 0).toFixed(2)}`],
       ['Observaciones', h.observaciones || ''],
     ],

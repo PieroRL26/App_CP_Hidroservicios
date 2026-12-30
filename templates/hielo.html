@@ -605,9 +605,19 @@
         {% if res.programados_resumen.hoy %}<span class="pill pill-amber">🟠 {{ res.programados_resumen.hoy }} para HOY</span>{% endif %}
         <span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200">Reserv.: {{ res.programados_resumen.bolsas_15 }} (1.5kg) · {{ res.programados_resumen.bolsas_30 }} (3kg)</span>
       </div>
-      <div class="text-[11px] text-slate-600 tabular-nums">
-        Adelantos: <strong class="text-emerald-700">S/ {{ '%.2f'|format(res.programados_resumen.adelantos_cobrados) }}</strong> ·
-        Saldo al entregar: <strong class="text-amber-700">S/ {{ '%.2f'|format(res.programados_resumen.por_cobrar) }}</strong>
+      <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 tabular-nums">
+        <span>
+          Adelantos: <strong class="text-emerald-700">S/ {{ '%.2f'|format(res.programados_resumen.adelantos_cobrados) }}</strong> ·
+          Saldo al entregar: <strong class="text-amber-700">S/ {{ '%.2f'|format(res.programados_resumen.por_cobrar) }}</strong>
+        </span>
+        {% if can('logistica') %}
+        <form method="post" action="/logistica/hoja-ruta/desde-hielo" class="inline no-print">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+          <input type="hidden" name="fecha" value="{{ hoy }}" />
+          <input type="hidden" name="next_url" value="/hielo" />
+          <button type="submit" class="btn btn-xs bg-indigo-600 hover:bg-indigo-700 border-indigo-600 text-white">🚚 Hoja de Ruta</button>
+        </form>
+        {% endif %}
       </div>
     </div>
     <!-- Vista móvil en tarjetas táctiles para Pedidos Programados -->

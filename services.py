@@ -2198,11 +2198,34 @@ def clientes_listado(conn) -> List[Dict]:
     saldos = saldo_envases(conn)
     sedes_map = listar_todas_sedes_por_cliente(conn)
     data = rows(conn.execute(
-        "SELECT c.*, (SELECT COALESCE(SUM(total - pagado),0) FROM ventas v WHERE v.cliente_id=c.id) AS cxc, "
-        "(SELECT MAX(fecha) FROM ventas v WHERE v.cliente_id=c.id) AS ultima_compra, "
-        "(SELECT COALESCE(SUM(total),0) FROM ventas v WHERE v.cliente_id=c.id) AS total_compras "
+        "SELECT c.*, "
+        "(SELECT COALESCE(SUM(total - pagado),0) FROM ventas v WHERE v.cliente_id=c.id) AS cxc_oficial, "
+        "(SELECT MAX(fecha) FROM ventas v WHERE v.cliente_id=c.id) AS ultima_oficial, "
+        "(SELECT COALESCE(SUM(total),0) FROM ventas v WHERE v.cliente_id=c.id) AS compras_oficial, "
+        "(SELECT COALESCE(SUM(CASE WHEN total > pagado THEN total - pagado ELSE 0 END),0) "
+        "   FROM hielo_ventas hv WHERE hv.cliente_id=c.id AND COALESCE(hv.anulada,0)=0 "
+        "   AND hv.venta_oficial_id IS NULL AND COALESCE(hv.estado_entrega,'ENTREGADO')='ENTREGADO') AS cxc_hielo, "
+        "(SELECT COALESCE(SUM(total),0) "
+        "   FROM hielo_ventas hv WHERE hv.cliente_id=c.id AND COALESCE(hv.anulada,0)=0 "
+        "   AND hv.venta_oficial_id IS NULL AND COALESCE(hv.estado_entrega,'ENTREGADO')='ENTREGADO') AS compras_hielo, "
+        "(SELECT MAX(fecha) "
+        "   FROM hielo_ventas hv WHERE hv.cliente_id=c.id AND COALESCE(hv.anulada,0)=0 "
+        "   AND hv.venta_oficial_id IS NULL) AS ultima_hielo "
         "FROM clientes c WHERE c.activo=1 ORDER BY c.nombre"))
     for c in data:
+        co = float(c.get("compras_oficial") or 0)
+        ch = float(c.get("compras_hielo") or 0)
+        xo = float(c.get("cxc_oficial") or 0)
+        xh = float(c.get("cxc_hielo") or 0)
+        c["compras_oficial"] = r2(co)
+        c["compras_hielo"] = r2(ch)
+        c["cxc_oficial"] = r2(xo)
+        c["cxc_hielo"] = r2(xh)
+        c["total_compras"] = r2(co + ch)
+        c["cxc"] = r2(xo + xh)
+        u1 = (c.get("ultima_oficial") or "").strip()
+        u2 = (c.get("ultima_hielo") or "").strip()
+        c["ultima_compra"] = max(u1, u2) if (u1 or u2) else None
         c["bidones_prestados"] = saldos[c["id"]]["BIDON20"]
         c["dispensadores_prestados"] = saldos[c["id"]]["DISPENSADOR"]
         s_list = sedes_map.get(int(c["id"]), [])
@@ -3435,6 +3458,44 @@ def alertas_sistema(conn, radar_data: Optional[Dict[str, Any]] = None) -> List[D
                 "texto": f"Insumo de hielo bajo mínimo: {hi['nombre']} ({float(hi['stock_actual']):g}/{float(hi['stock_minimo']):g} {hi['unidad']})",
                 "url": "/inventario#empaque", "accion": "Comprar Insumo",
             })
+        # v6.6.0: Alerta de déficit de empaque vs pedidos programados de hielo
+        if conn.execute("SELECT COUNT(*) FROM hielo_insumos_mov").fetchone()[0] > 0:
+            cap_list = listar_insumos_hielo(conn, limit_movs=1).get("capacidad_empaque", [])
+            cap_emp = {c["producto_codigo"]: c for c in cap_list}
+            for cod_h, lbl_h in (("ICE15KG", "1.5 kg"), ("ICE3KG", "3 kg")):
+                reserv_h = int(st_h.get(cod_h, {}).get("stock_reservado") or 0)
+                cap_h = cap_emp.get(cod_h)
+                if reserv_h > 0 and cap_h is not None:
+                    pos_h = int(cap_h.get("unidades_posibles") or 0)
+                    if pos_h < reserv_h:
+                        al.append({
+                            "nivel": "rojo", "modulo": "Empaque Hielo", "icono": "🧴",
+                            "texto": (
+                                f"Empaque insuficiente para {reserv_h} ped. prog. de hielo {lbl_h}: "
+                                f"alcanza para {pos_h} ({cap_h.get('insumo_limitante', 'insumo')})."
+                            ),
+                            "url": "/compras", "accion": "Comprar Empaque",
+                        })
+        # v6.6.0: Alertas de cuotas de préstamos vencidas o próximas (<= 5 días)
+        limite_cuota = (date.today() + timedelta(days=5)).isoformat()
+        for cu in conn.execute(
+            "SELECT pc.nro_cuota, pc.fecha_vencimiento, pc.cuota_total, p.nombre "
+            "FROM prestamo_cuotas pc JOIN prestamos p ON p.id=pc.prestamo_id "
+            "WHERE p.estado='ACTIVO' AND pc.estado='PENDIENTE' AND pc.fecha_vencimiento <= ? "
+            "ORDER BY pc.fecha_vencimiento ASC LIMIT 5",
+            (limite_cuota,),
+        ):
+            vencida = (cu["fecha_vencimiento"] or "") < hoy_iso
+            al.append({
+                "nivel": "rojo" if vencida else "ambar",
+                "modulo": "Préstamos", "icono": "🏦",
+                "texto": (
+                    f"Cuota #{cu['nro_cuota']} de {cu['nombre']} "
+                    f"{'VENCIDA el' if vencida else 'vence el'} {cu['fecha_vencimiento']} "
+                    f"(S/ {float(cu['cuota_total'] or 0):,.2f})."
+                ),
+                "url": "/finanzas", "accion": "Pagar Cuota",
+            })
     except Exception:
         pass
     try:
@@ -3506,7 +3567,10 @@ def crear_hoja_ruta(
     parse_date(fecha)
     validos = [
         it for it in items_input
-        if (int(it.get("bid20r") or 0) + int(it.get("bid20c") or 0) + int(it.get("agua10") or 0) + int(it.get("acc") or 0)) > 0
+        if (
+            int(it.get("bid20r") or 0) + int(it.get("bid20c") or 0) + int(it.get("agua10") or 0)
+            + int(it.get("acc") or 0) + int(it.get("ice15") or 0) + int(it.get("ice30") or 0)
+        ) > 0
     ]
     if not validos:
         raise BusinessError("Seleccione al menos un cliente con cantidades mayores a cero para la Hoja de Ruta.")
@@ -3524,18 +3588,31 @@ def crear_hoja_ruta(
         cli = conn.execute("SELECT id, zona FROM clientes WHERE id=?", (cid,)).fetchone()
         if not cli:
             continue
-        if cli["zona"] and cli["zona"] not in zonas_set:
-            zonas_set.append(cli["zona"])
+        zona_it = (it.get("zona") or cli["zona"] or "").strip()
+        if zona_it and zona_it not in zonas_set:
+            zonas_set.append(zona_it)
         b20r = int(it.get("bid20r") or 0)
         b20c = int(it.get("bid20c") or 0)
         a10 = int(it.get("agua10") or 0)
         acc = int(it.get("acc") or 0)
-        monto = 0.0
-        for prod, q in (("BID20R", b20r), ("BID20C", b20c), ("AGUA10", a10), ("ACC", acc)):
-            if q > 0:
-                p_u, _ = precio_referencia_producto(conn, prod, q)
-                monto += p_u * q
-        enriched.append((cid, b20r, b20c, a10, acc, r2(monto), idx))
+        ice15 = int(it.get("ice15") or 0)
+        ice30 = int(it.get("ice30") or 0)
+        sede_nom = (it.get("sede_nombre") or "").strip()[:120]
+        maps_u = _sanitizar_maps_hielo(it.get("maps_url") or "")
+        hv_id = int(it["hielo_venta_id"]) if it.get("hielo_venta_id") else None
+        if it.get("monto_estimado") is not None:
+            monto = r2(max(float(it.get("monto_estimado") or 0), 0.0))
+        else:
+            monto = 0.0
+            for prod, q in (
+                ("BID20R", b20r), ("BID20C", b20c), ("AGUA10", a10),
+                ("ACC", acc), ("ICE15KG", ice15), ("ICE3KG", ice30),
+            ):
+                if q > 0:
+                    p_u, _ = precio_referencia_producto(conn, prod, q)
+                    monto += p_u * q
+            monto = r2(monto)
+        enriched.append((cid, b20r, b20c, a10, acc, ice15, ice30, sede_nom, maps_u, hv_id, monto, idx))
 
     if not enriched:
         raise BusinessError("No hay clientes válidos para la Hoja de Ruta.")
@@ -3545,13 +3622,101 @@ def crear_hoja_ruta(
         "VALUES (?,?,?,?,?,'PLANIFICADA',?)",
         (codigo, fecha, chofer or "Por asignar", vehiculo or "Furgoneta Reparto", ", ".join(zonas_set) or "General", observaciones),
     ).lastrowid
-    for cid, b20r, b20c, a10, acc, monto, idx in enriched:
+    for cid, b20r, b20c, a10, acc, ice15, ice30, sede_nom, maps_u, hv_id, monto, idx in enriched:
         conn.execute(
-            "INSERT INTO hoja_ruta_items(hoja_id, cliente_id, bid20r, bid20c, agua10, acc, monto_estimado, orden) "
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (hoja_id, cid, b20r, b20c, a10, acc, monto, idx),
+            "INSERT INTO hoja_ruta_items("
+            "hoja_id, cliente_id, bid20r, bid20c, agua10, acc, ice15, ice30, "
+            "sede_nombre, maps_url, hielo_venta_id, monto_estimado, orden"
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (hoja_id, cid, b20r, b20c, a10, acc, ice15, ice30, sede_nom, maps_u, hv_id, monto, idx),
         )
     return hoja_id
+
+
+def crear_hoja_ruta_desde_programados_hielo(
+    conn,
+    fecha: str,
+    chofer: str = "Reparto Hielo",
+    vehiculo: str = "Movilidad Reparto",
+    incluir_todos: bool = True,
+) -> Dict[str, Any]:
+    """Genera una Hoja de Ruta a partir de los pedidos PROGRAMADOS de Hielo."""
+    parse_date(fecha)
+    progs = rows(conn.execute(
+        "SELECT * FROM hielo_ventas "
+        "WHERE COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='PROGRAMADO' "
+        "AND COALESCE(NULLIF(fecha_entrega_programada,''), fecha) <= ? "
+        "ORDER BY COALESCE(NULLIF(fecha_entrega_programada,''), fecha) ASC, "
+        "COALESCE(hora_entrega_programada,'') ASC, id ASC",
+        (fecha,),
+    ))
+    alcance_lbl = f"hasta {fecha}"
+    if not progs and incluir_todos:
+        progs = rows(conn.execute(
+            "SELECT * FROM hielo_ventas "
+            "WHERE COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='PROGRAMADO' "
+            "ORDER BY COALESCE(NULLIF(fecha_entrega_programada,''), fecha) ASC, "
+            "COALESCE(hora_entrega_programada,'') ASC, id ASC"
+        ))
+        alcance_lbl = "todos los pendientes"
+    if not progs:
+        raise BusinessError("No hay pedidos programados de hielo pendientes para generar Hoja de Ruta.")
+
+    items_input: List[Dict[str, Any]] = []
+    for p in progs:
+        cid = p.get("cliente_id")
+        if cid:
+            exists = conn.execute("SELECT id FROM clientes WHERE id=?", (int(cid),)).fetchone()
+            if not exists:
+                cid = None
+        if not cid:
+            nom = (p.get("cliente_nombre") or "").strip() or "Clientes varios"
+            if nom.lower() in NOMBRES_CLIENTES_VARIOS:
+                cid = obtener_o_crear_clientes_varios(conn)
+            else:
+                cid = asegurar_cliente_desde_venta(
+                    conn, nombre=nom, doc_num=(p.get("dni") or "").strip(),
+                    telefono=(p.get("telefono") or "").strip(),
+                    zona=(p.get("distrito") or "Ancón").strip(),
+                    maps_url=(p.get("ubicacion_maps") or "").strip(),
+                )
+            conn.execute("UPDATE hielo_ventas SET cliente_id=? WHERE id=?", (int(cid), int(p["id"])))
+
+        prod = (p.get("producto") or "").upper()
+        total_u = int(p.get("cantidad") or 0) + int(p.get("bonificacion") or 0)
+        ice15 = total_u if prod == "ICE15KG" else 0
+        ice30 = total_u if prod == "ICE3KG" else 0
+        b20r = total_u if prod == "BID20R" else 0
+        b20c = total_u if prod == "BID20C" else 0
+        a10 = total_u if prod == "AGUA10" else 0
+        acc = total_u if (ice15 == 0 and ice30 == 0 and b20r == 0 and b20c == 0 and a10 == 0) else 0
+
+        maps_u = (p.get("ubicacion_maps") or "").strip()
+        if not maps_u and p.get("sede_id"):
+            s_row = conn.execute("SELECT maps_url FROM cliente_sedes WHERE id=?", (int(p["sede_id"]),)).fetchone()
+            if s_row and s_row["maps_url"]:
+                maps_u = s_row["maps_url"]
+
+        saldo = r2(max(float(p.get("total") or 0) - float(p.get("pagado") or 0), 0.0))
+        items_input.append({
+            "cliente_id": int(cid),
+            "zona": (p.get("distrito") or "").strip(),
+            "bid20r": b20r,
+            "bid20c": b20c,
+            "agua10": a10,
+            "acc": acc,
+            "ice15": ice15,
+            "ice30": ice30,
+            "sede_nombre": (p.get("sede_nombre") or "").strip(),
+            "maps_url": maps_u,
+            "hielo_venta_id": int(p["id"]),
+            "monto_estimado": saldo,
+        })
+
+    obs = f"Generada automáticamente desde {len(items_input)} pedido(s) programado(s) de hielo ({alcance_lbl})."
+    hid = crear_hoja_ruta(conn, fecha, chofer, vehiculo, items_input, obs)
+    cod = conn.execute("SELECT codigo FROM hojas_ruta WHERE id=?", (hid,)).fetchone()[0]
+    return {"hoja_id": hid, "codigo": cod, "paradas": len(items_input)}
 
 
 def hoja_ruta_detalle(conn, hoja_id: int) -> Dict[str, Any]:
@@ -3559,14 +3724,25 @@ def hoja_ruta_detalle(conn, hoja_id: int) -> Dict[str, Any]:
     if not h:
         raise BusinessError("Hoja de Ruta no encontrada.")
     items = rows(conn.execute(
-        "SELECT hi.*, c.nombre AS cliente, c.telefono, c.direccion, c.zona "
+        "SELECT hi.*, c.nombre AS cliente, c.telefono, c.direccion, c.zona, c.maps_url AS cli_maps_url "
         "FROM hoja_ruta_items hi JOIN clientes c ON c.id=hi.cliente_id "
         "WHERE hi.hoja_id=? ORDER BY c.zona, hi.orden, hi.id", (hoja_id,)
     ))
+    for it in items:
+        it["ice15"] = int(it.get("ice15") or 0)
+        it["ice30"] = int(it.get("ice30") or 0)
+        it["maps_link"] = build_google_maps_link(
+            it.get("maps_url") or it.get("cli_maps_url") or "",
+            it.get("direccion") or "",
+            it.get("zona") or "",
+            it.get("cliente") or "",
+        )
     tot_b20r = sum(x["bid20r"] for x in items)
     tot_b20c = sum(x["bid20c"] for x in items)
     tot_a10 = sum(x["agua10"] for x in items)
     tot_acc = sum(x["acc"] for x in items)
+    tot_ice15 = sum(x["ice15"] for x in items)
+    tot_ice30 = sum(x["ice30"] for x in items)
     tot_litros = (tot_b20r + tot_b20c) * 20 + tot_a10 * 10
     totales = {
         "paradas": len(items),
@@ -3576,8 +3752,10 @@ def hoja_ruta_detalle(conn, hoja_id: int) -> Dict[str, Any]:
         "total_bidones_20l": tot_b20r + tot_b20c,
         "agua10": tot_a10,
         "acc": tot_acc,
+        "ice15": tot_ice15,
+        "ice30": tot_ice30,
         "litros": tot_litros,
-        "peso_kg": round(tot_litros * 1.05, 1),
+        "peso_kg": round(tot_litros * 1.05 + tot_ice15 * 1.5 + tot_ice30 * 3.0, 1),
         "monto_estimado": r2(sum(x["monto_estimado"] for x in items)),
     }
     return {"hoja": dict(h), "items": items, "totales": totales}
@@ -3588,13 +3766,17 @@ def listar_hojas_ruta(conn) -> List[Dict[str, Any]]:
     for h in hojas:
         agg = conn.execute(
             "SELECT COUNT(*) n, COALESCE(SUM(bid20r),0) b20r, COALESCE(SUM(bid20c),0) b20c, "
-            "COALESCE(SUM(agua10),0) a10, COALESCE(SUM(acc),0) acc, COALESCE(SUM(monto_estimado),0) monto "
+            "COALESCE(SUM(agua10),0) a10, COALESCE(SUM(acc),0) acc, "
+            "COALESCE(SUM(ice15),0) ice15, COALESCE(SUM(ice30),0) ice30, "
+            "COALESCE(SUM(monto_estimado),0) monto "
             "FROM hoja_ruta_items WHERE hoja_id=?", (h["id"],)
         ).fetchone()
         h["paradas"] = agg["n"]
         h["total_bid20"] = agg["b20r"] + agg["b20c"]
         h["total_a10"] = agg["a10"]
         h["total_acc"] = agg["acc"]
+        h["total_ice15"] = agg["ice15"]
+        h["total_ice30"] = agg["ice30"]
         h["monto_estimado"] = r2(agg["monto"])
     return hojas
 
@@ -3889,6 +4071,109 @@ def convertir_cotizacion_a_venta(
     venta_id = crear_venta(conn, v_in)
     conn.execute("UPDATE cotizaciones SET estado='CONVERTIDA', venta_id=? WHERE id=?", (venta_id, cot_id))
     return venta_id
+
+
+def convertir_cotizacion_a_pedido_hielo(
+    conn,
+    cot_id: int,
+    fecha_entrega: Optional[str] = None,
+    hora_entrega: str = "",
+    medio_pago: str = "EFECTIVO",
+    monto_pagado: Optional[float] = None,
+    creado_por: str = "",
+) -> Dict[str, Any]:
+    """Convierte una cotización pendiente en uno o más pedidos PROGRAMADOS (sin descontar stock físico)."""
+    q = conn.execute("SELECT * FROM cotizaciones WHERE id=?", (cot_id,)).fetchone()
+    if not q:
+        raise BusinessError("Cotización no encontrada.")
+    estado = (q["estado"] or "PENDIENTE").upper()
+    if estado == "CONVERTIDA":
+        raise BusinessError("Esta cotización ya fue convertida.")
+    if estado == "ANULADA":
+        raise BusinessError("No se puede convertir una cotización anulada.")
+
+    items_cot = rows(conn.execute("SELECT * FROM cotizacion_items WHERE cotizacion_id=?", (cot_id,)))
+    if not items_cot:
+        raise BusinessError("La cotización no tiene productos.")
+
+    par_map = productos_paralelos_map(conn)
+    no_par = [str(it["producto"]) for it in items_cot if str(it["producto"]).upper() not in par_map]
+    if no_par:
+        raise BusinessError(
+            f"Los productos {', '.join(sorted(set(no_par)))} no están habilitados en Pedidos/Hielo. "
+            "Usa '✅ A Venta' o habilítalos en Catálogo (/productos)."
+        )
+
+    cliente_id = q["cliente_id"]
+    if not cliente_id:
+        p_doc_num = (q["prospecto_doc_num"] or "").strip()
+        p_doc_tipo = (q["prospecto_doc_tipo"] or "1").strip() or "1"
+        if not p_doc_num and p_doc_tipo == "6":
+            p_doc_tipo = "0"
+        existente = None
+        if p_doc_num:
+            existente = conn.execute(
+                "SELECT id FROM clientes WHERE doc_tipo=? AND doc_num=? AND activo=1 ORDER BY id ASC LIMIT 1",
+                (p_doc_tipo, p_doc_num),
+            ).fetchone()
+        if existente:
+            cliente_id = int(existente["id"])
+        else:
+            cliente_id = guardar_cliente(conn, {
+                "nombre": (q["prospecto_nombre"] or "Cliente Cotización").strip(),
+                "doc_tipo": p_doc_tipo,
+                "doc_num": p_doc_num,
+                "telefono": (q["prospecto_telefono"] or "").strip(),
+                "direccion": (q["prospecto_direccion"] or "").strip(),
+                "zona": (q["distrito"] or "Ancón").strip() or "Ancón",
+            })
+        conn.execute("UPDATE cotizaciones SET cliente_id=? WHERE id=?", (cliente_id, cot_id))
+
+    cli = conn.execute("SELECT * FROM clientes WHERE id=?", (int(cliente_id),)).fetchone()
+    f_ent = (fecha_entrega or date.today().isoformat()).strip()
+    parse_date(f_ent)
+    hoy_iso = date.today().isoformat()
+    restante_pag = max(float(monto_pagado or 0.0), 0.0) if monto_pagado is not None else 0.0
+    cli_nom = (cli["nombre"] if cli else (q["prospecto_nombre"] or "Cliente Cotización")).strip()
+    cli_tel = (cli["telefono"] if cli else (q["prospecto_telefono"] or "")).strip()
+    cli_dni = (cli["doc_num"] if cli else (q["prospecto_doc_num"] or "")).strip()
+    cli_maps = (cli["maps_url"] if cli else "").strip() if cli else ""
+    dist = (q["distrito"] or (cli["zona"] if cli else "Ancón") or "Ancón").strip()
+
+    venta_ids: List[int] = []
+    for it in items_cot:
+        qty = int(it["cantidad"])
+        p_u = float(it["precio_unit"])
+        sub = r2(qty * p_u)
+        pag_linea = r2(min(restante_pag, sub))
+        restante_pag = r2(max(restante_pag - pag_linea, 0.0))
+        vid = crear_venta_hielo(
+            conn,
+            fecha=hoy_iso,
+            cliente_nombre=cli_nom,
+            telefono=cli_tel,
+            distrito=dist,
+            producto=str(it["producto"]).upper(),
+            cantidad=qty,
+            precio_unit=p_u,
+            delivery_cobrado=0.0,
+            medio_pago=(medio_pago or "EFECTIVO").strip().upper(),
+            pagado=pag_linea,
+            bonificacion=int(it["bonificacion_unidades"] or 0),
+            observaciones=f"Desde Cotización {q['codigo']}" + (f" · {q['observaciones']}" if q["observaciones"] else ""),
+            creado_por=creado_por,
+            dni=cli_dni,
+            ubicacion_maps=cli_maps,
+            cliente_id=int(cliente_id),
+            modo_cliente="registrado",
+            estado_entrega="PROGRAMADO",
+            fecha_entrega_programada=f_ent,
+            hora_entrega_programada=(hora_entrega or "").strip()[:20],
+        )
+        venta_ids.append(vid)
+
+    conn.execute("UPDATE cotizaciones SET estado='CONVERTIDA', cliente_id=? WHERE id=?", (int(cliente_id), cot_id))
+    return {"venta_ids": venta_ids, "codigo": q["codigo"], "count": len(venta_ids)}
 
 
 def anular_cotizacion(conn, cot_id: int) -> None:
@@ -4487,6 +4772,44 @@ def _calcular_rentabilidad_rango(conn, d1: str, d2: str) -> Dict[str, Any]:
             (d1, d2),
         )
     }
+    # v6.6.0: incluir producción y ventas reales de Hielo (entregadas y no convertidas a oficial)
+    for r in conn.execute(
+        "SELECT producto, COALESCE(SUM(cantidad),0) AS unidades_prod "
+        "FROM hielo_stock_mov WHERE tipo='PRODUCCION' AND fecha BETWEEN ? AND ? GROUP BY producto",
+        (d1, d2),
+    ):
+        cod_h = r["producto"]
+        if cod_h in prod_real:
+            prod_real[cod_h]["unidades_prod"] = float(prod_real[cod_h].get("unidades_prod") or 0) + float(r["unidades_prod"] or 0)
+        else:
+            prod_real[cod_h] = {
+                "producto": cod_h,
+                "unidades_prod": float(r["unidades_prod"] or 0),
+                "merma_prod": 0.0,
+                "costo_lote_total": 0.0,
+            }
+    for r in conn.execute(
+        "SELECT producto, COALESCE(SUM(cantidad),0) AS unidades_vendidas, "
+        "COALESCE(SUM(bonificacion),0) AS bono_unidades, "
+        "COALESCE(SUM(total),0) AS ingresos_brutos "
+        "FROM hielo_ventas "
+        "WHERE COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='ENTREGADO' "
+        "AND venta_oficial_id IS NULL AND fecha BETWEEN ? AND ? GROUP BY producto",
+        (d1, d2),
+    ):
+        cod_h = r["producto"]
+        if cod_h in vent_real:
+            vent_real[cod_h]["unidades_vendidas"] = float(vent_real[cod_h].get("unidades_vendidas") or 0) + float(r["unidades_vendidas"] or 0)
+            vent_real[cod_h]["bono_unidades"] = float(vent_real[cod_h].get("bono_unidades") or 0) + float(r["bono_unidades"] or 0)
+            vent_real[cod_h]["ingresos_brutos"] = float(vent_real[cod_h].get("ingresos_brutos") or 0) + float(r["ingresos_brutos"] or 0)
+        else:
+            vent_real[cod_h] = {
+                "producto": cod_h,
+                "unidades_vendidas": float(r["unidades_vendidas"] or 0),
+                "bono_unidades": float(r["bono_unidades"] or 0),
+                "ingresos_brutos": float(r["ingresos_brutos"] or 0),
+                "costo_venta_kardex": 0.0,
+            }
 
     g = gastos_por_periodo(conn, d1, d2)
     depr = depreciacion_rango(conn, d1, d2)
@@ -6372,7 +6695,11 @@ def actualizar_gasto_hielo(
     medio_pago: str = "EFECTIVO",
     observaciones: str = "",
 ) -> None:
-    if not conn.execute("SELECT id FROM hielo_gastos WHERE id=?", (gasto_id,)).fetchone():
+    prev = conn.execute(
+        "SELECT id, item_id, item_codigo, item_cantidad FROM hielo_gastos WHERE id=?",
+        (int(gasto_id),),
+    ).fetchone()
+    if not prev:
         raise BusinessError("Gasto de hielo no encontrado.")
     parse_date(fecha)
     desc = (descripcion or "").strip()
@@ -6389,9 +6716,43 @@ def actualizar_gasto_hielo(
         "WHERE id=?",
         (
             fecha[:10], cat, desc[:200], (proveedor or "").strip()[:120],
-            r2(m), medio, (observaciones or "").strip()[:300], gasto_id,
+            r2(m), medio, (observaciones or "").strip()[:300], int(gasto_id),
         ),
     )
+    # v6.6.0: mantener sincronizado el costo/fecha del movimiento de almacén vinculado
+    if prev["item_id"]:
+        like_ref = f"Gasto #{int(gasto_id)}%"
+        qty_it = float(prev["item_cantidad"] or 0.0)
+        nuevo_cu = round(r2(m) / qty_it, 4) if qty_it > 0 else 0.0
+        if nuevo_cu > 0:
+            conn.execute(
+                "UPDATE movimientos_inv SET fecha=?, costo_unit=? WHERE item_id=? AND referencia LIKE ?",
+                (fecha[:10], nuevo_cu, int(prev["item_id"]), like_ref),
+            )
+            conn.execute(
+                "UPDATE items SET costo_promedio=? WHERE id=?",
+                (nuevo_cu, int(prev["item_id"])),
+            )
+        else:
+            conn.execute(
+                "UPDATE movimientos_inv SET fecha=? WHERE item_id=? AND referencia LIKE ?",
+                (fecha[:10], int(prev["item_id"]), like_ref),
+            )
+        if prev["item_codigo"]:
+            conn.execute(
+                "UPDATE hielo_insumos_mov SET fecha=?, costo_total=? WHERE insumo_codigo=? AND notas LIKE ?",
+                (fecha[:10], r2(m), str(prev["item_codigo"]), like_ref),
+            )
+            if nuevo_cu > 0:
+                conn.execute(
+                    "UPDATE hielo_insumos SET costo_unit=? WHERE codigo=?",
+                    (nuevo_cu, str(prev["item_codigo"])),
+                )
+
+
+def listar_maquinas_hielo(conn) -> List[Dict[str, Any]]:
+    """Lista las máquinas/equipos de frío registrados en Operación Hielo."""
+    return rows(conn.execute("SELECT * FROM hielo_maquinas ORDER BY id ASC"))
 
 
 def eliminar_gasto_hielo(conn, gasto_id: int) -> None:

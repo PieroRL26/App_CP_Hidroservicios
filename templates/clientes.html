@@ -264,7 +264,13 @@ function abrirDetalleCliente(id) {
       ['Frecuencia', c.frecuencia_estimada_dias ? `${c.frecuencia_estimada_dias} días` : 'Auto'],
       ['Bidones prestados', String(c.bidones_prestados || 0)],
       ['Total compras', `S/ ${Number(c.total_compras || 0).toFixed(2)}`],
+      ...(Number(c.compras_hielo || 0) > 0 || Number(c.compras_oficial || 0) > 0 ? [
+        ['↳ Hielo / Oficial', `S/ ${Number(c.compras_hielo || 0).toFixed(2)} · S/ ${Number(c.compras_oficial || 0).toFixed(2)}`],
+      ] : []),
       ['Saldo CxC', `S/ ${Number(c.cxc || 0).toFixed(2)}`],
+      ...(Number(c.cxc_hielo || 0) > 0.01 || Number(c.cxc_oficial || 0) > 0.01 ? [
+        ['↳ CxC Hielo / Oficial', `S/ ${Number(c.cxc_hielo || 0).toFixed(2)} · S/ ${Number(c.cxc_oficial || 0).toFixed(2)}`],
+      ] : []),
       ['Comentario', c.comentario || ''],
     ],
     actions: acts,

@@ -5,6 +5,7 @@
   <a href="/logistica" class="btn btn-ghost btn-sm text-sky-700">← Volver a Logística</a>
   <div class="flex flex-wrap gap-2">
     <form method="post" action="/logistica/hoja-ruta/{{ hoja.id }}/estado" class="flex gap-1">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <select name="estado" class="select select-bordered select-sm bg-white">
         <option value="PLANIFICADA" {{ 'selected' if hoja.estado=='PLANIFICADA' }}>PLANIFICADA</option>
         <option value="EN_RUTA" {{ 'selected' if hoja.estado=='EN_RUTA' }}>EN_RUTA</option>
@@ -35,13 +36,15 @@
   <!-- Manifiesto Total de Carga del Camión -->
   <div class="bg-sky-50 border border-sky-200 rounded-xl p-4">
     <div class="text-xs font-bold text-sky-900 uppercase mb-2">📦 Manifiesto de Carga Total para el Camión</div>
-    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 text-center">
-      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Bidones 20L Recarga</div><div class="text-2xl font-black text-sky-700">{{ totales.bid20r }}</div></div>
-      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Bidones 20L Completos</div><div class="text-2xl font-black text-emerald-700">{{ totales.bid20c }}</div></div>
-      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Botellas 10L</div><div class="text-2xl font-black text-amber-600">{{ totales.agua10 }}</div></div>
-      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Accesorios</div><div class="text-2xl font-black text-purple-700">{{ totales.acc }}</div></div>
-      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Volumen / Peso Est.</div><div class="text-lg font-bold text-slate-900">{{ totales.litros }} L</div><div class="text-[10px] text-slate-400">~{{ totales.peso_kg }} kg</div></div>
-      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[11px] text-slate-500">Cobranza Est.</div><div class="text-lg font-bold text-emerald-700">S/ {{ "{:,.2f}".format(totales.monto_estimado) }}</div></div>
+    <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2.5 text-center">
+      <div class="bg-white rounded-lg p-2.5 border border-cyan-200"><div class="text-[10.5px] text-cyan-800">❄️ Hielo 1.5 kg</div><div class="text-2xl font-black text-cyan-700">{{ totales.ice15 }}</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-indigo-200"><div class="text-[10.5px] text-indigo-800">🧊 Hielo 3 kg</div><div class="text-2xl font-black text-indigo-700">{{ totales.ice30 }}</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[10.5px] text-slate-500">Bidones 20L Rec.</div><div class="text-2xl font-black text-sky-700">{{ totales.bid20r }}</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[10.5px] text-slate-500">Bidones 20L Comp.</div><div class="text-2xl font-black text-emerald-700">{{ totales.bid20c }}</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[10.5px] text-slate-500">Botellas 10L</div><div class="text-2xl font-black text-amber-600">{{ totales.agua10 }}</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[10.5px] text-slate-500">Accesorios</div><div class="text-2xl font-black text-purple-700">{{ totales.acc }}</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[10.5px] text-slate-500">Vol. / Peso Est.</div><div class="text-base font-bold text-slate-900">{{ totales.litros }} L</div><div class="text-[10px] text-slate-400">~{{ totales.peso_kg }} kg</div></div>
+      <div class="bg-white rounded-lg p-2.5 border border-sky-100"><div class="text-[10.5px] text-slate-500">Cobranza Est.</div><div class="text-base font-bold text-emerald-700">S/ {{ "{:,.2f}".format(totales.monto_estimado) }}</div></div>
     </div>
   </div>
 
@@ -51,8 +54,9 @@
       <thead>
         <tr class="text-slate-500">
           <th>#</th><th>Zona</th><th>Cliente / Dirección / Teléfono</th>
+          <th class="text-center">1.5kg</th><th class="text-center">3kg</th>
           <th class="text-center">20L Rec.</th><th class="text-center">20L Comp.</th><th class="text-center">10L</th><th class="text-center">Acc.</th>
-          <th class="text-right">Monto Est.</th><th class="no-print text-center">Entrega</th>
+          <th class="text-right">Cobrar</th><th class="no-print text-center">Entrega</th>
         </tr>
       </thead>
       <tbody>
@@ -61,9 +65,19 @@
           <td class="font-bold">{{ loop.index }}</td>
           <td><span class="pill pill-slate">{{ it.zona }}</span></td>
           <td>
-            <div class="font-bold text-slate-900">{{ it.cliente }}</div>
-            <div class="text-[11px] text-slate-500">📍 {{ it.direccion or 'Sin dirección' }} · 📱 {{ it.telefono or '-' }}</div>
+            <div class="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+              <span>{{ it.cliente }}</span>
+              {% if it.sede_nombre %}<span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200 text-[10px] py-0">📍 {{ it.sede_nombre }}</span>{% endif %}
+            </div>
+            <div class="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
+              <span>📍 {{ it.direccion or 'Sin dirección' }} · 📱 {{ it.telefono or '-' }}</span>
+              {% if it.maps_link %}
+              <a href="{{ it.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs h-5 min-h-0 px-1.5 btn-outline border-emerald-400 text-emerald-700 bg-white no-print" title="Abrir ubicación en Google Maps">🗺️ Maps</a>
+              {% endif %}
+            </div>
           </td>
+          <td class="text-center font-bold text-cyan-700">{{ it.ice15 or 0 }}</td>
+          <td class="text-center font-bold text-indigo-700">{{ it.ice30 or 0 }}</td>
           <td class="text-center font-bold text-sky-700">{{ it.bid20r }}</td>
           <td class="text-center font-bold text-emerald-700">{{ it.bid20c }}</td>
           <td class="text-center font-bold text-amber-700">{{ it.agua10 }}</td>
@@ -71,6 +85,7 @@
           <td class="text-right tabular-nums font-semibold">S/ {{ "%.2f"|format(it.monto_estimado) }}</td>
           <td class="no-print text-center">
             <form method="post" action="/logistica/hoja-ruta/item/{{ it.id }}/toggle">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
               <button type="submit" class="btn btn-xs {{ 'btn-success text-white' if it.entregado else 'btn-outline' }}">
                 {{ '✅ Entregado' if it.entregado else 'Marcar' }}
               </button>

@@ -15,6 +15,7 @@ from services import (
     BusinessError,
     anular_cotizacion,
     clientes_listado,
+    convertir_cotizacion_a_pedido_hielo,
     convertir_cotizacion_a_venta,
     cotizaciones_listado,
     eliminar_cotizacion,
@@ -88,6 +89,39 @@ def post_convertir_cotizacion_venta(
                 f"Convirtió cotización #{cot_id} en venta {comp} (S/ {v['total']:.2f})",
             )
         return redir("/cotizaciones", msg=f"Cotización convertida en venta {comp} (S/ {v['total']:.2f}). Ya aparece en el módulo de Ventas.")
+    except BusinessError as e:
+        return redir("/cotizaciones", err=str(e))
+
+
+@router.post("/cotizaciones/{cot_id}/convertir-pedido")
+def post_convertir_cotizacion_pedido(
+    request: Request,
+    cot_id: int,
+    fecha_entrega: Optional[str] = Form(None),
+    hora_entrega: str = Form(""),
+    medio_pago: str = Form("EFECTIVO"),
+    monto_pagado: Optional[str] = Form(None),
+):
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "cotizaciones")
+            res = convertir_cotizacion_a_pedido_hielo(
+                conn,
+                cot_id=cot_id,
+                fecha_entrega=fecha_entrega,
+                hora_entrega=hora_entrega,
+                medio_pago=medio_pago,
+                monto_pagado=to_float(monto_pagado) if (monto_pagado not in (None, "")) else 0.0,
+                creado_por=user.get("usuario", ""),
+            )
+            security.log_audit(
+                conn, user, "cotizaciones", "CONVERTIR_PEDIDO", "cotizacion", cot_id,
+                f"Convirtió cotización {res['codigo']} en {res['count']} pedido(s) programado(s) de hielo",
+            )
+        return redir(
+            "/pedidos",
+            msg=f"Cotización {res['codigo']} convertida en {res['count']} pedido(s) programado(s) (sin descontar stock físico hasta entregar).",
+        )
     except BusinessError as e:
         return redir("/cotizaciones", err=str(e))
 

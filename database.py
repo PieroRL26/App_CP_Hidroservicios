@@ -976,6 +976,12 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     add_col("hielo_ventas", "fecha_entrega_real", "TEXT DEFAULT ''")
     add_col("hielo_ventas", "sede_id", "INTEGER DEFAULT NULL")
     add_col("hielo_ventas", "sede_nombre", "TEXT DEFAULT ''")
+    # v6.6.0: conexiones Hielo <-> Logística / Hoja de Ruta
+    add_col("hoja_ruta_items", "ice15", "INTEGER DEFAULT 0")
+    add_col("hoja_ruta_items", "ice30", "INTEGER DEFAULT 0")
+    add_col("hoja_ruta_items", "sede_nombre", "TEXT DEFAULT ''")
+    add_col("hoja_ruta_items", "maps_url", "TEXT DEFAULT ''")
+    add_col("hoja_ruta_items", "hielo_venta_id", "INTEGER DEFAULT NULL")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS cliente_sedes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1164,6 +1170,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_v53_metodos_pago(conn)
         _migrar_v60_erp_unificado(conn, db_path)
         _migrar_v61_insumos_y_bom_unificado(conn)
+        _migrar_v66_conexiones(conn, db_path)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1838,6 +1845,53 @@ def _migrar_v61_insumos_y_bom_unificado(conn: sqlite3.Connection) -> None:
             "INSERT OR IGNORE INTO producto_bom(producto_codigo, item_codigo, cantidad) VALUES (?,?,?)",
             (prod_cod, item_cod, qty),
         )
+
+
+def _migrar_v66_conexiones(conn: sqlite3.Connection, db_path: Path | None = None) -> None:
+    """Migración idempotente v6.6.0: backup automático + vinculación histórica de clientes en Hielo."""
+    flag = conn.execute("SELECT valor FROM config WHERE clave='migracion_v66_conexiones'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+
+    target = Path(db_path or DB_PATH)
+    tiene_datos = False
+    try:
+        for tbl in ("hielo_ventas", "ventas", "compras", "hielo_gastos"):
+            if conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0] > 0:
+                tiene_datos = True
+                break
+    except sqlite3.OperationalError:
+        tiene_datos = False
+
+    backup_name = ""
+    if tiene_datos and target.exists() and target.stat().st_size > 4096:
+        try:
+            bk_path = crear_backup("pre_v66_conexiones", target)
+            backup_name = bk_path.name
+        except Exception:
+            backup_name = ""
+
+    # Vincular ventas históricas de hielo con clientes activos existentes cuando coincida el nombre
+    sin_cli = conn.execute(
+        "SELECT id, cliente_nombre FROM hielo_ventas "
+        "WHERE cliente_id IS NULL AND TRIM(COALESCE(cliente_nombre,'')) != '' "
+        "AND LOWER(TRIM(cliente_nombre)) NOT IN ('clientes varios','cliente varios','varios','publico general','público general')"
+    ).fetchall()
+    for hv in sin_cli:
+        match = conn.execute(
+            "SELECT id FROM clientes WHERE activo=1 AND LOWER(TRIM(nombre))=LOWER(TRIM(?)) "
+            "ORDER BY id ASC LIMIT 1",
+            (hv["cliente_nombre"],),
+        ).fetchone()
+        if match:
+            conn.execute("UPDATE hielo_ventas SET cliente_id=? WHERE id=?", (int(match["id"]), int(hv["id"])))
+
+    if backup_name:
+        conn.execute(
+            "INSERT OR REPLACE INTO config(clave, valor) VALUES ('punto_restauracion_v66', ?)",
+            (backup_name,),
+        )
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v66_conexiones', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

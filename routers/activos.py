@@ -18,6 +18,7 @@ from services import (
     eliminar_activo,
     estado_planes,
     flota_disponible,
+    listar_maquinas_hielo,
     r2,
     registrar_mantenimiento,
 )
@@ -44,6 +45,7 @@ def activos_page(request: Request):
             "total_depr_mes": r2(sum(a["depr_mensual"] for a in activos)),
             "flota_bidon": flota_disponible(conn, "BIDON20"),
             "flota_disp": flota_disponible(conn, "DISPENSADOR"),
+            "maquinas_hielo": listar_maquinas_hielo(conn),
             "CATEGORIAS_ACTIVO": CATEGORIAS_ACTIVO,
         })
         return templates.TemplateResponse(request, "activos.html", ctx)

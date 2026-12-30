@@ -96,7 +96,15 @@
             <td class="font-mono text-sky-700 font-semibold whitespace-nowrap">{{ it.codigo }}</td>
             <td class="font-medium">{{ it.nombre }}</td>
             <td><span class="pill {{ 'pill-sky' if it.tipo == 'EMPAQUE_HIELO' else 'pill-slate' }}">{{ it.tipo }}</span></td>
-            <td class="text-right font-bold tabular-nums whitespace-nowrap {{ 'text-red-600' if bajo else 'text-emerald-600' }}">{{ "{:,.1f}".format(it.stock) }} {{ it.unidad }}</td>
+            <td class="text-right font-bold tabular-nums whitespace-nowrap {{ 'text-red-600' if bajo else 'text-emerald-600' }}">
+              <div>{{ "{:,.1f}".format(it.stock) }} {{ it.unidad }}</div>
+              {% if it.codigo in hielo_stock_map %}
+              {% set hs_val = hielo_stock_map[it.codigo] %}
+              {% if (hs_val - (it.stock or 0))|abs > 0.01 %}
+              <div class="text-[10px] font-semibold text-cyan-700" title="Stock neto disponible después de entregas de hielo">Neto hielo: {{ "%g"|format(hs_val) }} {{ it.unidad }}</div>
+              {% endif %}
+              {% endif %}
+            </td>
             <td class="text-right tabular-nums text-slate-500 whitespace-nowrap">{{ "{:,.0f}".format(it.stock_minimo) }} {{ it.unidad }}</td>
             <td class="text-right tabular-nums whitespace-nowrap">S/ {{ "%.4f"|format(it.costo_promedio) }}</td>
             <td>

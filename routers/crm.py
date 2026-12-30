@@ -17,6 +17,7 @@ from services import (
     BusinessError,
     clientes_listado,
     crear_hoja_ruta,
+    crear_hoja_ruta_desde_programados_hielo,
     eliminar_cliente,
     eliminar_sede_cliente,
     ficha_cliente,
@@ -315,11 +316,45 @@ def logistica_page(request: Request):
     with db_session() as conn:
         user = require_module(request, conn, "logistica")
         ctx = base_ctx(request, "logistica", "Logística y Hojas de Ruta", conn, user)
+        prog_cnt = conn.execute(
+            "SELECT COUNT(*) FROM hielo_ventas "
+            "WHERE COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='PROGRAMADO'"
+        ).fetchone()[0]
         ctx.update({
             "hojas": listar_hojas_ruta(conn),
             "clientes": clientes_listado(conn),
+            "programados_hielo_count": int(prog_cnt or 0),
         })
         return templates.TemplateResponse(request, "logistica.html", ctx)
+
+
+@router.post("/logistica/hoja-ruta/desde-hielo")
+def post_crear_hoja_ruta_desde_hielo(
+    request: Request,
+    fecha: str = Form(""),
+    chofer: str = Form("Reparto Hielo"),
+    vehiculo: str = Form("Movilidad Reparto"),
+    next_url: str = Form(""),
+):
+    fallback = safe_next_url(next_url, "/logistica")
+    f_val = (fecha or date.today().isoformat()).strip()
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "logistica")
+            res = crear_hoja_ruta_desde_programados_hielo(
+                conn, fecha=f_val, chofer=chofer.strip() or "Reparto Hielo",
+                vehiculo=vehiculo.strip() or "Movilidad Reparto", incluir_todos=True,
+            )
+            security.log_audit(
+                conn, user, "logistica", "CREAR", "hoja_ruta", res["hoja_id"],
+                f"Generó Hoja de Ruta {res['codigo']} desde {res['paradas']} pedido(s) programado(s) de hielo",
+            )
+        return redir(
+            f"/logistica/hoja-ruta/{res['hoja_id']}",
+            msg=f"Hoja de Ruta {res['codigo']} generada con {res['paradas']} parada(s) de hielo.",
+        )
+    except BusinessError as e:
+        return redir(fallback, err=str(e))
 
 
 @router.post("/logistica/hoja-ruta")
@@ -338,6 +373,8 @@ async def post_crear_hoja_ruta(request: Request):
             "bid20c": int(form.get(f"bid20c_{cid}") or 0),
             "agua10": int(form.get(f"agua10_{cid}") or 0),
             "acc": int(form.get(f"acc_{cid}") or 0),
+            "ice15": int(form.get(f"ice15_{cid}") or 0),
+            "ice30": int(form.get(f"ice30_{cid}") or 0),
         })
     try:
         with db_session() as conn:

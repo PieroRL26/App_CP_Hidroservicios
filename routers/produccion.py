@@ -255,7 +255,8 @@ def inventario_page(request: Request, item_id: Optional[str] = None):
             "filtro_item_id": filtro_id,
             "bom_lista": bom_listado(conn),
             "capacidad_bom": capacidad_bom_productos(conn),
-            "hielo_insumos_data": listar_insumos_hielo(conn, limit_movs=40),
+            "hielo_insumos_data": (hielo_ins_data := listar_insumos_hielo(conn, limit_movs=40)),
+            "hielo_stock_map": {x["codigo"]: float(x["stock_actual"] or 0) for x in hielo_ins_data.get("items", [])},
             "todos_productos": rows(conn.execute("SELECT codigo, nombre, sku, categoria FROM productos WHERE activo=1 ORDER BY orden, codigo")),
             "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
             "activos_aux": rows(conn.execute(
