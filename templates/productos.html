@@ -85,9 +85,9 @@
 <!-- 1. GESTOR COMPACTO DE PRODUCTOS, FOTOS, TARIFAS Y WEB -->
 <section class="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-sm space-y-3">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <div>
-      <h2 class="text-sm font-bold text-slate-900">1. Gestor Compacto de Productos (Fotos, Tarifas y Publicación Web)</h2>
-      <p class="text-[11px] text-slate-500">Cambia la foto desde tu laptop o celular (📷), edita sus tarifas por fila (💰) y controla en un clic si aparece en la web y con stock.</p>
+    <div class="flex items-center gap-2 min-w-0">
+      <h2 class="text-sm font-bold text-slate-900">1. Gestor Compacto de Productos</h2>
+      <button type="button" class="erp-info-btn" aria-label="Información del gestor de productos" title="Ver detalles" onclick="abrirInfoAyuda('Fotos, Tarifas y Publicación Web', 'Cambia la foto desde tu laptop o celular (📷), edita sus tarifas por fila (💰) y controla en un clic si el producto aparece en la web y con stock disponible.')">i</button>
     </div>
     {% if can('productos_admin') %}
     <button type="button" onclick="abrirNuevoProducto()" class="btn btn-primary btn-sm text-white">+ Agregar producto</button>

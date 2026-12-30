@@ -13,12 +13,14 @@
 
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
   <!-- 1. BACKUP MANUAL Y DESCARGA -->
-  <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
-    <div class="flex justify-between items-center">
-      <h2 class="text-sm font-bold text-slate-900">1. Respaldo Manual y Descarga</h2>
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5">
+    <div class="flex justify-between items-center gap-2">
+      <div class="flex items-center gap-1.5">
+        <h2 class="text-sm font-bold text-slate-900">1. Respaldo Manual y Descarga</h2>
+        <button type="button" class="erp-info-btn" aria-label="Información de respaldo manual" title="Ver detalles" onclick="abrirInfoAyuda('Respaldo Manual', 'Descarga una copia íntegra de la base de datos SQLite (.db) o guarda un punto de restauración local antes de cambios importantes.')">i</button>
+      </div>
       <span class="pill pill-sky">{{ db_name }} · {{ db_size_kb }} KB</span>
     </div>
-    <p class="text-xs text-slate-500">Descarga una copia íntegra de la base de datos SQLite o guarda un punto de restauración local.</p>
     <a href="/backups/descargar-actual" class="btn btn-success btn-sm w-full text-white">📥 Descargar Base de Datos Actual (.db)</a>
     <form method="post" action="/backups/crear" class="flex gap-2 pt-2 border-t border-slate-100">
       <input type="text" name="etiqueta" value="manual" placeholder="Etiqueta (ej. cierre_mes)" required class="input input-bordered input-sm flex-1 bg-white" />
@@ -27,9 +29,11 @@
   </section>
 
   <!-- 2. AUTO-BACKUP PROGRAMADO Y RETENCIÓN POR ANTIGÜEDAD -->
-  <section class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
-    <h2 class="text-sm font-bold text-slate-900">2. Programación y Eliminación por Antigüedad</h2>
-    <p class="text-xs text-slate-500">Crea respaldos automáticos cada X horas y elimina solos los más antiguos (siempre conserva mínimo 3 copias recientes).</p>
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5">
+    <div class="flex items-center gap-1.5">
+      <h2 class="text-sm font-bold text-slate-900">2. Programación y Retención</h2>
+      <button type="button" class="erp-info-btn" aria-label="Información de auto-backup" title="Ver detalles" onclick="abrirInfoAyuda('Programación y Eliminación por Antigüedad', 'Crea respaldos automáticos cada X horas y elimina solos los más antiguos según días o máximo de copias (siempre conserva mínimo 3 copias recientes).')">i</button>
+    </div>
     <form method="post" action="/backups/config-auto" class="space-y-2.5 text-xs">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <div class="flex flex-wrap gap-4">

@@ -12,31 +12,25 @@
   'AJUSTE_SALIDA': 'Ajuste salida (-)'
 } %}
 
-<!-- Aviso de Fase Contable (Preoperativo vs Operativo RUC) -->
-<div class="rounded-2xl border {{ 'border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50' if modo_operacion == 'OPERATIVO' else 'border-amber-200 bg-gradient-to-r from-amber-50 via-cyan-50 to-white' }} px-4 py-3 shadow-2xs space-y-2.5">
-  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-    <div class="flex items-start gap-3">
-      <div class="w-9 h-9 rounded-xl bg-cyan-600/10 border border-cyan-200 flex items-center justify-center text-lg shrink-0">🧊</div>
-      <div>
-        <div class="flex items-center gap-2 flex-wrap">
-          <span class="font-bold text-sm text-slate-900">Operación Hielo, Congeladora 339L y Caja</span>
-          {% if modo_operacion == 'OPERATIVO' %}
-          <span class="pill pill-green">🟢 OPERATIVO · RUC Activo</span>
-          {% else %}
-          <span class="pill pill-amber">🟡 PREOPERATIVO · Fuera de Contabilidad Oficial</span>
-          {% endif %}
-        </div>
-        <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">
-          {% if modo_operacion == 'OPERATIVO' %}
-          Tus nuevas ventas se etiquetan como <strong>OPERATIVO</strong> y puedes pasarlas a Comprobante Oficial (Portal SUNAT SOL) con un clic. El historial <strong>PREOPERATIVO</strong> queda intacto.
-          {% else %}
-          Tus ventas y gastos previos al inicio en enero se conservan como <strong>PREOPERATIVO</strong> (aislados de {{ cfg.razon_social }} y SUNAT) con todos sus KPIs. Cambia a Operativo en <a href="/configuracion#lineas" class="underline font-semibold text-sky-700">Configuración</a> cuando actives tu RUC.
-          {% endif %}
-        </p>
-      </div>
+<!-- Cabecera Compacta Operación Hielo (texto explicativo en botón ⓘ) -->
+<div class="rounded-2xl border {{ 'border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50' if modo_operacion == 'OPERATIVO' else 'border-amber-200 bg-gradient-to-r from-amber-50 via-cyan-50 to-white' }} px-3.5 py-2.5 shadow-2xs space-y-2">
+  <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+    <div class="flex items-center gap-2 min-w-0 flex-wrap">
+      <div class="w-7 h-7 rounded-lg bg-cyan-600/10 border border-cyan-200 flex items-center justify-center text-base shrink-0">🧊</div>
+      <span class="font-bold text-sm text-slate-900">Operación Hielo, Congeladora 339L y Caja</span>
+      {% if modo_operacion == 'OPERATIVO' %}
+      <span class="pill pill-green">🟢 OPERATIVO</span>
+      {% else %}
+      <span class="pill pill-amber">🟡 PREOPERATIVO</span>
+      {% endif %}
+      {% if modo_operacion == 'OPERATIVO' %}
+      <button type="button" class="erp-info-btn" aria-label="Información sobre fase Operativa" title="Ver detalles" onclick="abrirInfoAyuda('Fase Operativa (RUC Activo)', 'Tus nuevas ventas se etiquetan como OPERATIVO y puedes pasarlas a Comprobante Oficial (Portal SUNAT SOL) con un clic. El historial PREOPERATIVO queda intacto.', '/configuracion#lineas', 'Ir a Configuración →')">i</button>
+      {% else %}
+      <button type="button" class="erp-info-btn" aria-label="Información sobre fase Preoperativa" title="Ver detalles" onclick="abrirInfoAyuda('Fase Preoperativa · Fuera de Contabilidad Oficial', 'Tus ventas y gastos previos al inicio en enero se conservan como PREOPERATIVO (aislados de {{ cfg.razon_social }} y SUNAT) con todos sus KPIs. Cambia a Operativo en Configuración cuando actives tu RUC.', '/configuracion#lineas', 'Ir a Configuración →')">i</button>
+      {% endif %}
     </div>
 
-    <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0 no-print">
+    <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto shrink-0 no-print">
       <form method="get" action="/hielo" class="flex items-center gap-1.5">
         <input type="hidden" name="fase" value="{{ fase }}" />
         <input
@@ -48,7 +42,7 @@
         />
         <a href="/hielo?periodo=TODOS&fase={{ fase }}" class="btn btn-xs {{ 'btn-primary text-white' if periodo == 'TODOS' else 'btn-outline border-slate-300 text-slate-700' }}">Todo</a>
         {% if periodo == 'TODOS' %}
-        <a href="/hielo?periodo={{ periodo_actual }}&fase={{ fase }}" class="btn btn-xs btn-outline border-slate-300 text-slate-700">Mes actual</a>
+        <a href="/hielo?periodo={{ periodo_actual }}&fase={{ fase }}" class="btn btn-xs btn-outline border-slate-300 text-slate-700">Mes</a>
         {% endif %}
       </form>
       <button type="button" onclick="abrirNuevaVentaHielo('ENTREGADO')" class="btn btn-xs btn-primary text-white">+ Venta</button>
@@ -70,19 +64,17 @@
     </div>
   </div>
 
-  <!-- Filtro por Fase Contable + Resumen Histórico Preoperativo vs Operativo -->
-  <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 text-[11px] no-print">
-    <div class="flex flex-wrap items-center gap-1.5">
-      <span class="font-semibold text-slate-600">Ver fase:</span>
-      <a href="/hielo?periodo={{ periodo }}&fase=TODOS" class="btn btn-xs {{ 'btn-neutral text-white' if fase == 'TODOS' else 'btn-ghost border border-slate-200 bg-white' }}">Todas</a>
-      <a href="/hielo?periodo={{ periodo }}&fase=PREOPERATIVO" class="btn btn-xs {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost border border-slate-200 bg-white' }}">🟡 Preoperativo ({{ res.resumen_fases.PREOPERATIVO.pedidos }})</a>
-      <a href="/hielo?periodo={{ periodo }}&fase=OPERATIVO" class="btn btn-xs {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost border border-slate-200 bg-white' }}">🟢 Operativo ({{ res.resumen_fases.OPERATIVO.pedidos }})</a>
+  <!-- Filtro por Fase Contable compacto -->
+  <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 text-[11px] no-print">
+    <div class="flex flex-wrap items-center gap-1">
+      <span class="font-semibold text-slate-500 mr-0.5">Fase:</span>
+      <a href="/hielo?periodo={{ periodo }}&fase=TODOS" class="btn btn-xs h-6 min-h-0 {{ 'btn-neutral text-white' if fase == 'TODOS' else 'btn-ghost border border-slate-200 bg-white' }}">Todas</a>
+      <a href="/hielo?periodo={{ periodo }}&fase=PREOPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost border border-slate-200 bg-white' }}">🟡 Preop. ({{ res.resumen_fases.PREOPERATIVO.pedidos }})</a>
+      <a href="/hielo?periodo={{ periodo }}&fase=OPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost border border-slate-200 bg-white' }}">🟢 Oper. ({{ res.resumen_fases.OPERATIVO.pedidos }})</a>
     </div>
-    <div class="flex flex-wrap items-center gap-3 text-slate-600 tabular-nums">
-      <span>Preop. neto: <strong class="text-amber-800">S/ {{ '%.2f'|format(res.resumen_fases.PREOPERATIVO.flujo_neto) }}</strong></span>
-      <span>· Oper. neto: <strong class="text-emerald-700">S/ {{ '%.2f'|format(res.resumen_fases.OPERATIVO.flujo_neto) }}</strong></span>
-      <button type="button" onclick="activarTabHielo('equipos')" class="text-sky-700 font-semibold hover:underline">⚙️ Máquinas</button>
-      <button type="button" onclick="activarTabHielo('simulador')" class="text-cyan-700 font-semibold hover:underline">📈 Simulador</button>
+    <div class="flex flex-wrap items-center gap-2 text-slate-600 tabular-nums">
+      <span>Preop.: <strong class="text-amber-800">S/ {{ '%.2f'|format(res.resumen_fases.PREOPERATIVO.flujo_neto) }}</strong></span>
+      <span>· Oper.: <strong class="text-emerald-700">S/ {{ '%.2f'|format(res.resumen_fases.OPERATIVO.flujo_neto) }}</strong></span>
     </div>
   </div>
 </div>
@@ -248,24 +240,31 @@
 <!-- Kardex / Almacenamiento Simple Independiente -->
 <div class="card bg-white border border-cyan-200/80 shadow-2xs">
   <div class="card-body p-5 space-y-4">
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
-      <div>
-        <h2 class="font-bold text-sm text-slate-900">📦 Kardex de Hielo Listo para Vender (Congeladora 339L)</h2>
-        <p class="text-[11px] text-slate-500">Solo las ventas <strong>ENTREGADAS</strong> descuentan stock físico. Los pedidos <strong>PROGRAMADOS</strong> reservan sin descontar hasta presionar ✅ Entregar.</p>
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+      <div class="flex items-center gap-2 min-w-0">
+        <h2 class="font-bold text-sm text-slate-900">📦 Kardex de Hielo (Congeladora 339L)</h2>
+        <button type="button" class="erp-info-btn" aria-label="Cómo funciona el Kardex" title="Ver detalles" onclick="abrirInfoAyuda('Kardex de Hielo Listo para Vender', 'Solo las ventas ENTREGADAS descuentan stock físico. Los pedidos PROGRAMADOS reservan stock sin descontar hasta presionar ✅ Entregar. Usa Herramientas para reconciliar o extraer horarios desde notas.')">i</button>
       </div>
-      <div class="flex flex-wrap items-center gap-2 no-print">
-        <span class="pill {{ 'pill-green' if s15.stock_actual >= 10 else ('pill-amber' if s15.stock_actual > 0 else 'pill-red') }}">1.5 kg: {{ s15.stock_actual }}</span>
-        <span class="pill {{ 'pill-green' if s30.stock_actual >= 10 else ('pill-amber' if s30.stock_actual > 0 else 'pill-red') }}">3 kg: {{ s30.stock_actual }}</span>
-        <form method="post" action="/hielo/stock/reconciliar" class="inline" onsubmit="return confirm('¿Verificar y corregir salidas de Kardex para que ningún pedido PROGRAMADO descuente stock?')">
-          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-          <input type="hidden" name="periodo" value="{{ periodo }}" />
-          <button type="submit" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 hover:bg-emerald-50" title="Elimina cualquier descuento indebido de pedidos sin entregar">🔄 Reconciliar Kardex</button>
-        </form>
-        <form method="post" action="/hielo/stock/analizar-notas" class="inline">
-          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-          <input type="hidden" name="periodo" value="{{ periodo }}" />
-          <button type="submit" class="btn btn-xs btn-outline border-indigo-300 text-indigo-700 hover:bg-indigo-50" title="Extrae fechas y horas desde Notas/Lote ya registradas sin modificarlas">🔍 Analizar notas</button>
-        </form>
+      <div class="flex flex-wrap items-center gap-1.5 no-print">
+        <div class="dropdown dropdown-end">
+          <label tabindex="0" class="btn btn-xs btn-ghost border border-slate-200 bg-white">⚙️ Herramientas</label>
+          <ul tabindex="0" class="dropdown-content menu p-1.5 shadow-xl bg-white border border-slate-200 rounded-xl w-52 text-xs z-40 mt-1 space-y-1">
+            <li>
+              <form method="post" action="/hielo/stock/reconciliar" class="p-0" onsubmit="return confirm('¿Verificar y corregir salidas de Kardex para que ningún pedido PROGRAMADO descuente stock?')">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                <input type="hidden" name="periodo" value="{{ periodo }}" />
+                <button type="submit" class="w-full text-left px-2.5 py-1.5 text-emerald-700 font-medium">🔄 Reconciliar Kardex</button>
+              </form>
+            </li>
+            <li>
+              <form method="post" action="/hielo/stock/analizar-notas" class="p-0">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                <input type="hidden" name="periodo" value="{{ periodo }}" />
+                <button type="submit" class="w-full text-left px-2.5 py-1.5 text-indigo-700 font-medium">🔍 Analizar notas</button>
+              </form>
+            </li>
+          </ul>
+        </div>
         <button type="button" onclick="abrirNuevoStockHielo()" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Movimiento</button>
       </div>
     </div>

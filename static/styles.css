@@ -15,8 +15,8 @@ body {
   background-color: var(--brand-surface);
 }
 
-/* Badges de categoría multi-línea */
-.cat-chip {
+/* Badges de categoría multi-línea (0 especificidad para respetar hidden sm:inline-flex) */
+:where(.cat-chip) {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
@@ -278,7 +278,7 @@ table.table tbody tr:hover {
   color: #ffffff !important;
 }
 
-.pill {
+:where(.pill) {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
@@ -290,6 +290,61 @@ table.table tbody tr:hover {
   line-height: 1.1;
   border-width: 1px;
   border-style: solid;
+}
+
+/* Botón minúsculo de información (ⓘ) para ocultar textos explicativos extensos */
+.erp-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  border: 1px solid #cbd5e1;
+  background-color: rgba(255, 255, 255, 0.92);
+  color: #64748b;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+.erp-info-btn:hover {
+  color: #0369a1;
+  border-color: #38bdf8;
+  background-color: #f0f9ff;
+}
+.erp-info-btn-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #bae6fd;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+.erp-info-btn-dark:hover {
+  background-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+body.erp-dark .erp-info-btn {
+  background-color: #1e293b;
+  border-color: #334155;
+  color: #94a3b8;
+}
+body.erp-dark .erp-info-btn:hover {
+  background-color: #0f172a;
+  border-color: #38bdf8;
+  color: #bae6fd;
 }
 .pill-red    { background-color: #fef2f2; border-color: #fecaca; color: #b91c1c; }
 .pill-green  { background-color: #ecfdf5; border-color: #a7f3d0; color: #047857; }
@@ -348,12 +403,20 @@ html, body, #main-wrap {
 
 /* Reglas mobile-first: evitar solapamientos y recortes en celular */
 @media (max-width: 640px) {
-  .pill, .cat-chip {
+  :where(.pill), :where(.cat-chip) {
     white-space: normal;
     line-height: 1.25;
     max-width: 100%;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     text-align: left;
+  }
+  table.table td :where(.pill),
+  table.table th :where(.pill),
+  table.table td :where(.cat-chip),
+  header :where(.pill) {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    flex-shrink: 0;
   }
   .erp-tabs {
     flex-wrap: nowrap;

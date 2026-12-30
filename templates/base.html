@@ -273,6 +273,21 @@
     </main>
   </div>
 
+  <!-- Modal Global: Información / Ayuda compacta (botón ⓘ) -->
+  <dialog id="modal-info-ayuda" class="modal">
+    <div class="modal-box bg-white max-w-sm border border-slate-200 shadow-2xl space-y-2.5">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+        <h3 id="info-ayuda-title" class="font-bold text-sm text-slate-900">Información</h3>
+        <button type="button" onclick="closeModal('modal-info-ayuda')" class="btn btn-ghost btn-xs">✕</button>
+      </div>
+      <p id="info-ayuda-body" class="text-xs text-slate-600 leading-relaxed whitespace-pre-line"></p>
+      <div class="modal-action pt-1">
+        <a id="info-ayuda-cta" href="#" class="hidden btn btn-primary btn-xs text-white">Ir →</a>
+        <button type="button" onclick="closeModal('modal-info-ayuda')" class="btn btn-ghost btn-xs border border-slate-200">Entendido</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Modal Global: Agregar nuevo valor a menú desplegable -->
   <dialog id="modal-catalogo-nuevo" class="modal">
     <div class="modal-box bg-white max-w-sm border border-slate-200 shadow-2xl">

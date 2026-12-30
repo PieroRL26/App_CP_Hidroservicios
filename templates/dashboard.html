@@ -2,31 +2,27 @@
 {% block head_extra %}<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>{% endblock %}
 {% block content %}
 
-<!-- Banner Estado Operativo & Líneas Activas (v4.0 Fase 1) -->
-<div class="rounded-2xl border {{ 'border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50' if modo_operacion == 'OPERATIVO' else 'border-amber-200 bg-gradient-to-r from-amber-50 via-white to-cyan-50' }} px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
-  <div class="space-y-0.5 text-xs">
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="font-extrabold text-sm text-slate-900">
-        {{ '🟢 Periodo Operativo (RUC Activo)' if modo_operacion == 'OPERATIVO' else '🟡 Periodo Preoperativo (Inicio oficial en Enero)' }}
-      </span>
-      {% if lineas_activas.hielo %}<span class="pill pill-sky">🧊 Hielo</span>{% endif %}
-      {% if lineas_activas.agua_reventa %}<span class="pill pill-sky">💧 Agua Maquila/Reventa</span>{% endif %}
-      {% if lineas_activas.planta_agua %}<span class="pill pill-amber">🏭 Planta OI 300 LPH</span>{% endif %}
-      {% if lineas_activas.quimicos %}<span class="pill pill-purple">🧪 Químicos</span>{% endif %}
-      {% if lineas_activas.servicios %}<span class="pill pill-green">🛠️ Servicios</span>{% endif %}
-    </div>
-    <p class="text-[11px] text-slate-600">
-      {% if modo_operacion == 'OPERATIVO' %}
-      Operando oficialmente desde <strong>{{ cfg.fecha_inicio_operativo or hoy }}</strong>. Emisión manual en Portal SUNAT SOL con seguimiento de correlativo.
-      {% else %}
-      Tus ventas y gastos de hielo se guardan como <strong>Preoperativo</strong> (fuera de contabilidad oficial) con todos sus KPIs intactos hasta que actives el modo Operativo.
-      {% endif %}
-    </p>
+<!-- Banner Compacto Estado Operativo (explicación en botón ⓘ) -->
+<div class="rounded-2xl border {{ 'border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50' if modo_operacion == 'OPERATIVO' else 'border-amber-200 bg-gradient-to-r from-amber-50 via-white to-cyan-50' }} px-3.5 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+    <span class="font-extrabold text-xs sm:text-sm text-slate-900">
+      {{ '🟢 Periodo Operativo' if modo_operacion == 'OPERATIVO' else '🟡 Periodo Preoperativo' }}
+    </span>
+    {% if modo_operacion == 'OPERATIVO' %}
+    <button type="button" class="erp-info-btn" aria-label="Información sobre periodo operativo" title="Ver detalles" onclick="abrirInfoAyuda('Periodo Operativo (RUC Activo)', 'Operando oficialmente desde {{ cfg.fecha_inicio_operativo or hoy }}. Emisión manual en Portal SUNAT SOL con seguimiento de correlativo.', '/configuracion#lineas', 'Configurar líneas →')">i</button>
+    {% else %}
+    <button type="button" class="erp-info-btn" aria-label="Información sobre periodo preoperativo" title="Ver detalles" onclick="abrirInfoAyuda('Periodo Preoperativo (Inicio oficial en Enero)', 'Tus ventas y gastos de hielo se guardan como Preoperativo (fuera de contabilidad oficial) con todos sus KPIs intactos hasta que actives el modo Operativo.', '/configuracion#lineas', 'Cambiar a Operativo →')">i</button>
+    {% endif %}
+    {% if lineas_activas.hielo %}<span class="pill pill-sky">🧊 Hielo</span>{% endif %}
+    {% if lineas_activas.agua_reventa %}<span class="pill pill-sky">💧 Agua Maquila</span>{% endif %}
+    {% if lineas_activas.planta_agua %}<span class="pill pill-amber">🏭 Planta OI</span>{% endif %}
+    {% if lineas_activas.quimicos %}<span class="pill pill-purple">🧪 Químicos</span>{% endif %}
+    {% if lineas_activas.servicios %}<span class="pill pill-green">🛠️ Servicios</span>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-2">
-    <a href="/hielo" class="btn btn-primary btn-xs text-white">🧊 Operación Hielo →</a>
-    <a href="/hielo#simulador" class="btn btn-outline btn-xs border-cyan-400 text-cyan-800">📈 Simulador 300/600 kg</a>
-    <a href="/configuracion#lineas" class="btn btn-ghost btn-xs border border-slate-200 bg-white">⚙️ Líneas / Modo</a>
+  <div class="flex flex-wrap items-center gap-1.5">
+    <a href="/hielo" class="btn btn-primary btn-xs text-white">🧊 Hielo →</a>
+    <a href="/hielo#simulador" class="btn btn-outline btn-xs border-cyan-400 text-cyan-800">📈 Simulador</a>
+    <a href="/configuracion#lineas" class="btn btn-ghost btn-xs border border-slate-200 bg-white">⚙️ Líneas</a>
   </div>
 </div>
 
@@ -37,7 +33,10 @@
 {% set st_cam = stock_ubicaciones.get('CAMARA_FRIO', {'ICE15KG': 0, 'ICE3KG': 0, 'total_bolsas': 0, 'kg_total': 0}) %}
 <section class="space-y-2.5">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2 class="text-xs font-bold text-cyan-800 uppercase tracking-wider">1. Negocio Principal · Hielo y Congeladora 339L ({{ mes_ref_hielo }})</h2>
+    <div class="flex items-center gap-1.5">
+      <h2 class="text-xs font-bold text-cyan-800 uppercase tracking-wider">1. Negocio Principal · Hielo y Congeladora 339L ({{ mes_ref_hielo }})</h2>
+      <button type="button" class="erp-info-btn" aria-label="Ayuda sobre KPIs" title="Haz clic en cualquier KPI para ver su detalle" onclick="abrirInfoAyuda('KPIs interactivos', 'Haz clic en cualquiera de las 6 tarjetas de resumen para abrir el desglose completo (entregas, bonificaciones, márgenes, reservas y accesos directos).')">i</button>
+    </div>
     <a href="/hielo" class="text-[11px] font-semibold text-sky-700 hover:underline">Abrir módulo completo →</a>
   </div>
   <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
@@ -92,7 +91,6 @@
       <div class="text-[10px] sm:text-[11px] text-emerald-700 mt-0.5 leading-tight break-words">Mg min: {{ costo_hielo.bolsa_15kg.margen_minorista.pct }}% · may: {{ costo_hielo.bolsa_15kg.margen_mayorista.pct }}%</div>
     </button>
   </div>
-  <p class="text-[10px] text-slate-400 text-right">💡 Haz clic en cualquier KPI para ver el desglose completo y accesos directos.</p>
   {% if res_hielo.alertas_stock_programado %}
   <div class="space-y-1.5">
     {% for al_s in res_hielo.alertas_stock_programado %}
@@ -149,31 +147,31 @@
   </form>
 </details>
 
-<!-- Widgets rápidos DaisyUI + Accesos SUNAT/Radar -->
-<div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
-  <div class="xl:col-span-2 bg-gradient-to-r from-sky-50 via-white to-teal-50 border border-sky-200 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-    <div class="flex flex-wrap items-center gap-2.5 text-xs">
-      <span class="font-bold text-sky-900 text-sm">📡 Radar de Reposición Hoy:</span>
-      <span class="pill pill-red">🔴 {{ radar_resumen.clientes_rojo }} Críticos</span>
-      <span class="pill pill-amber">🟡 {{ radar_resumen.clientes_ambar }} Próximos</span>
+<!-- Widgets rápidos DaisyUI + Accesos SUNAT/Radar (sin recortes en 1280px) -->
+<div class="grid grid-cols-1 xl:grid-cols-3 gap-3">
+  <div class="xl:col-span-2 bg-gradient-to-r from-sky-50 via-white to-teal-50 border border-sky-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-sm min-w-0">
+    <div class="flex flex-wrap items-center gap-1.5 text-xs min-w-0">
+      <span class="font-bold text-sky-900">📡 Radar Hoy:</span>
+      <span class="pill pill-red">🔴 {{ radar_resumen.clientes_rojo }} Crít.</span>
+      <span class="pill pill-amber">🟡 {{ radar_resumen.clientes_ambar }} Próx.</span>
       <span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200">🧊 {{ radar_resumen.hielo_bolsas_proyectadas_semana or 0 }} bol. hielo</span>
-      <span class="pill pill-amber">🎁 {{ radar_resumen.clientes_con_descuento }} Desc. Mes</span>
-      <span class="text-slate-600">Agua 7d: <strong>{{ radar_resumen.bidones_proyectados_semana }} bid.</strong></span>
+      <span class="pill pill-amber">🎁 {{ radar_resumen.clientes_con_descuento }} Desc.</span>
+      <span class="text-slate-600 text-[11px]">Agua 7d: <strong>{{ radar_resumen.bidones_proyectados_semana }}</strong></span>
     </div>
-    <div class="flex gap-2">
-      <a href="/radar-reposicion" class="btn btn-success btn-sm text-white">Radar Multi-Producto →</a>
-      <a href="/logistica" class="btn btn-outline btn-sm border-sky-300 text-sky-700">🚚 Hojas de Ruta</a>
+    <div class="flex flex-wrap gap-1.5 shrink-0">
+      <a href="/radar-reposicion" class="btn btn-success btn-xs text-white">Radar →</a>
+      <a href="/logistica" class="btn btn-outline btn-xs border-sky-300 text-sky-700 bg-white">🚚 Rutas</a>
     </div>
   </div>
 
-  <div class="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
-    <div class="text-xs">
-      <div class="font-bold text-slate-900">🏛️ Reportes SUNAT RMT</div>
-      <div class="text-slate-500">PLE 14.1, PLE 8.1, Diario 5.3 y Excel</div>
+  <div class="bg-white border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 shadow-sm min-w-0">
+    <div class="flex items-center gap-1.5 text-xs min-w-0">
+      <div class="font-bold text-slate-900">🏛️ SUNAT RMT</div>
+      <button type="button" class="erp-info-btn" aria-label="Información sobre reportes SUNAT" title="Ver detalles" onclick="abrirInfoAyuda('Reportes SUNAT RMT', 'Genera archivos PLE 14.1 (Ventas), PLE 8.1 (Compras), Diario Simplificado 5.3 y el consolidado Excel RMT listos para tu contador.')">i</button>
     </div>
-    <div class="flex gap-1.5">
-      <a href="/tributario" class="btn btn-primary btn-xs text-white">Ver Libros TXT</a>
-      <a href="/export/excel" class="btn btn-outline btn-xs border-emerald-400 text-emerald-700">Excel (.xlsx)</a>
+    <div class="flex gap-1.5 shrink-0">
+      <a href="/tributario" class="btn btn-primary btn-xs text-white">Libros TXT</a>
+      <a href="/export/excel" class="btn btn-outline btn-xs border-emerald-400 text-emerald-700">Excel</a>
     </div>
   </div>
 </div>

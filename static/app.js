@@ -175,6 +175,25 @@ function closeModal(id) {
   if (el && typeof el.close === 'function') el.close();
 }
 
+function abrirInfoAyuda(titulo, mensaje, ctaUrl, ctaLabel) {
+  const tEl = document.getElementById('info-ayuda-title');
+  const bEl = document.getElementById('info-ayuda-body');
+  const ctaEl = document.getElementById('info-ayuda-cta');
+  if (tEl) tEl.textContent = String(titulo || 'Información');
+  if (bEl) bEl.textContent = String(mensaje || '');
+  if (ctaEl) {
+    const safeUrl = String(ctaUrl || '').trim();
+    if (safeUrl && (safeUrl.startsWith('/') || /^https?:\/\//i.test(safeUrl))) {
+      ctaEl.href = safeUrl;
+      ctaEl.textContent = String(ctaLabel || 'Ir →');
+      ctaEl.classList.remove('hidden');
+    } else {
+      ctaEl.classList.add('hidden');
+    }
+  }
+  openModal('modal-info-ayuda');
+}
+
 document.addEventListener('click', (e) => {
   const pop = document.getElementById('alerts-popover');
   const btn = document.getElementById('alerts-btn');
