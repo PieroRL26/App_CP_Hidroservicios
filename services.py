@@ -6821,6 +6821,117 @@ def listar_maquinas_hielo(conn) -> List[Dict[str, Any]]:
     return rows(conn.execute("SELECT * FROM hielo_maquinas ORDER BY id ASC"))
 
 
+def diagnosticar_salud_datos(conn) -> Dict[str, Any]:
+    """Diagnóstico en vivo (solo lectura) de integridad, duplicaciones y enlaces faltantes en la BD."""
+    hoy_iso = date.today().isoformat()
+    try:
+        integrity = str(conn.execute("PRAGMA integrity_check").fetchone()[0] or "ok")
+    except Exception as exc:
+        integrity = f"error: {exc}"
+
+    conteos = {
+        "hielo_ventas_activas": int(conn.execute(
+            "SELECT COUNT(*) FROM hielo_ventas WHERE COALESCE(anulada,0)=0"
+        ).fetchone()[0] or 0),
+        "hielo_programados": int(conn.execute(
+            "SELECT COUNT(*) FROM hielo_ventas WHERE COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='PROGRAMADO'"
+        ).fetchone()[0] or 0),
+        "hielo_gastos": int(conn.execute("SELECT COUNT(*) FROM hielo_gastos").fetchone()[0] or 0),
+        "ventas_oficiales": int(conn.execute("SELECT COUNT(*) FROM ventas").fetchone()[0] or 0),
+        "compras_formales": int(conn.execute("SELECT COUNT(*) FROM compras").fetchone()[0] or 0),
+        "clientes": int(conn.execute("SELECT COUNT(*) FROM clientes WHERE activo=1").fetchone()[0] or 0),
+    }
+
+    gastos_insumos_sin_almacen = rows(conn.execute(
+        "SELECT id, fecha, categoria, descripcion, monto FROM hielo_gastos "
+        "WHERE item_id IS NULL AND ("
+        "  LOWER(COALESCE(categoria,'') || ' ' || COALESCE(descripcion,'')) LIKE '%bolsa%' OR "
+        "  LOWER(COALESCE(categoria,'') || ' ' || COALESCE(descripcion,'')) LIKE '%precinto%' OR "
+        "  LOWER(COALESCE(categoria,'') || ' ' || COALESCE(descripcion,'')) LIKE '%empaque%' OR "
+        "  LOWER(COALESCE(categoria,'') || ' ' || COALESCE(descripcion,'')) LIKE '%insumo%'"
+        ") ORDER BY fecha DESC, id DESC LIMIT 20"
+    ))
+
+    posibles_duplicados = detectar_posibles_duplicados_egresos(conn, fase="TODOS")
+
+    ventas_hielo_sin_cliente = int(conn.execute(
+        "SELECT COUNT(*) FROM hielo_ventas "
+        "WHERE COALESCE(anulada,0)=0 AND cliente_id IS NULL "
+        "AND TRIM(COALESCE(cliente_nombre,'')) != '' "
+        "AND LOWER(TRIM(cliente_nombre)) NOT IN ('clientes varios','cliente varios','varios','publico general','público general')"
+    ).fetchone()[0] or 0)
+
+    programados_atrasados = int(conn.execute(
+        "SELECT COUNT(*) FROM hielo_ventas "
+        "WHERE COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='PROGRAMADO' "
+        "AND COALESCE(NULLIF(fecha_entrega_programada,''), fecha) < ?",
+        (hoy_iso,),
+    ).fetchone()[0] or 0)
+
+    descuadres_empaque: List[Dict[str, Any]] = []
+    for r in conn.execute(
+        "SELECT hi.codigo, hi.nombre, hi.unidad, hi.stock_actual AS stock_hielo, "
+        "COALESCE(it.stock, 0) AS stock_items "
+        "FROM hielo_insumos hi LEFT JOIN items it ON it.codigo = hi.codigo "
+        "WHERE hi.activo=1 ORDER BY hi.codigo"
+    ):
+        dif = r2(float(r["stock_items"] or 0) - float(r["stock_hielo"] or 0))
+        if abs(dif) > 0.01:
+            descuadres_empaque.append({
+                "codigo": r["codigo"],
+                "nombre": r["nombre"],
+                "unidad": r["unidad"],
+                "stock_items": r2(float(r["stock_items"] or 0)),
+                "stock_hielo": r2(float(r["stock_hielo"] or 0)),
+                "diferencia": dif,
+            })
+
+    total_hallazgos = (
+        len(gastos_insumos_sin_almacen)
+        + len(posibles_duplicados)
+        + (1 if ventas_hielo_sin_cliente > 0 else 0)
+        + (1 if programados_atrasados > 0 else 0)
+    )
+
+    return {
+        "integrity": integrity,
+        "conteos": conteos,
+        "gastos_insumos_sin_almacen": gastos_insumos_sin_almacen,
+        "posibles_duplicados": posibles_duplicados,
+        "ventas_hielo_sin_cliente": ventas_hielo_sin_cliente,
+        "programados_atrasados": programados_atrasados,
+        "descuadres_empaque": descuadres_empaque,
+        "total_hallazgos": total_hallazgos,
+    }
+
+
+def reparar_salud_datos_seguro(conn) -> Dict[str, int]:
+    """Reparaciones no destructivas: reconcilia Kardex hielo y vincula cliente_id por coincidencia exacta."""
+    from database import reconciliar_kardex_hielo
+
+    rec = reconciliar_kardex_hielo(conn)
+    kardex_corr = int(rec.get("eliminados_programados", 0)) + int(rec.get("faltantes_creados", 0)) + int(rec.get("corregidos", 0))
+
+    vinculados = 0
+    sin_cli = conn.execute(
+        "SELECT id, cliente_nombre FROM hielo_ventas "
+        "WHERE COALESCE(anulada,0)=0 AND cliente_id IS NULL "
+        "AND TRIM(COALESCE(cliente_nombre,'')) != '' "
+        "AND LOWER(TRIM(cliente_nombre)) NOT IN ('clientes varios','cliente varios','varios','publico general','público general')"
+    ).fetchall()
+    for hv in sin_cli:
+        match = conn.execute(
+            "SELECT id FROM clientes WHERE activo=1 AND LOWER(TRIM(nombre))=LOWER(TRIM(?)) "
+            "ORDER BY id ASC LIMIT 1",
+            (hv["cliente_nombre"],),
+        ).fetchone()
+        if match:
+            conn.execute("UPDATE hielo_ventas SET cliente_id=? WHERE id=?", (int(match["id"]), int(hv["id"])))
+            vinculados += 1
+
+    return {"kardex_corregidos": kardex_corr, "clientes_vinculados": vinculados}
+
+
 def eliminar_gasto_hielo(conn, gasto_id: int) -> None:
     prev = conn.execute(
         "SELECT id, item_id, item_codigo FROM hielo_gastos WHERE id=?", (int(gasto_id),)

@@ -15,9 +15,9 @@
       <a href="/compras?anio={{ anio }}&fase=PREOPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost text-amber-800' }}">🟡 Preop.</a>
       <a href="/compras?anio={{ anio }}&fase=OPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost text-emerald-700' }}">🟢 Oper.</a>
     </div>
-    <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-warning btn-xs text-amber-950">+ Gasto</button>
-    <button type="button" onclick="openModal('modal-nueva-compra')" class="btn btn-primary btn-xs text-white">+ Compra</button>
-    <button type="button" onclick="openModal('modal-nuevo-capital')" class="hidden sm:inline-flex btn btn-success btn-xs text-white">+ Capital</button>
+    <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-warning btn-xs text-amber-950">⚡ Gasto sin Factura</button>
+    <button type="button" onclick="openModal('modal-nueva-compra')" class="btn btn-primary btn-xs text-white">🧾 Compra con Factura</button>
+    <button type="button" onclick="openModal('modal-nuevo-capital')" class="hidden sm:inline-flex btn btn-success btn-xs text-white">💰 + Capital</button>
   </div>
 </nav>
 
@@ -55,9 +55,16 @@
     </div>
     {% endfor %}
   </div>
-  <div class="text-[10.5px] text-amber-800">Tip: Para compras de bolsas o precintos, regístralo <strong>una sola vez</strong> marcando "Ingresar también al Almacén".</div>
+  <div class="text-[10.5px] text-amber-800 flex flex-wrap items-center justify-between gap-2">
+    <span>Tip: Para compras de bolsas o precintos, regístralo <strong>una sola vez</strong> marcando "Ingresar también al Almacén".</span>
+    {% if can('configuracion') %}<a href="/configuracion#salud" class="font-bold underline text-amber-950">🩺 Ver diagnóstico completo →</a>{% endif %}
+  </div>
 </section>
 {% endif %}
+
+<div class="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[11px] text-slate-600">
+  💡 <strong>Regla rápida:</strong> ¿Sin factura/boleta con RUC? Usa <strong>⚡ Gasto sin Factura</strong>. ¿Con factura/boleta SUNAT? Usa <strong>🧾 Compra con Factura</strong>. Si son bolsas o precintos, marca <em>"Ingresar al Almacén"</em> una sola vez.
+</div>
 
 <!-- Pestañas Instantáneas de Compras y Gastos -->
 <nav class="erp-tabs no-print" role="tablist" aria-label="Secciones de Compras y Gastos">

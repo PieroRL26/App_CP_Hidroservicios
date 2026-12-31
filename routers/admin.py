@@ -149,17 +149,45 @@ def configuracion_page(request: Request, modulo_filtro: str = "TODOS"):
         logs = rows(conn.execute(q, params))
         usuarios = rows(conn.execute("SELECT id, usuario, nombre, rol, activo FROM usuarios ORDER BY id"))
         ctx = base_ctx(request, "configuracion", "Configuración, Roles, Auditoría y Backups", conn, user)
+        from services import diagnosticar_salud_datos
         ctx.update({
             "usuarios": usuarios,
             "logs": logs,
             "modulo_filtro": modulo_filtro,
             "backups": listar_backups(),
+            "salud_datos": diagnosticar_salud_datos(conn),
             "ROLES": security.ROLES,
             "PERMISOS": security.PERMISOS_MODULO,
             "github_sync_configurado": bool((os.environ.get("ERP_GITHUB_DISPATCH_TOKEN") or "").strip()),
             "github_web_repo": (os.environ.get("ERP_GITHUB_WEB_REPO") or "PieroRL26/web-planta-de-agua").strip(),
         })
         return templates.TemplateResponse(request, "configuracion.html", ctx)
+
+
+@router.post("/configuracion/salud/reparar")
+def post_reparar_salud_datos(request: Request):
+    from services import reparar_salud_datos_seguro
+
+    bk_name = ""
+    try:
+        bk_path = crear_backup("pre_reparacion_salud")
+        bk_name = bk_path.name
+    except Exception:
+        bk_name = ""
+    with db_session() as conn:
+        user = require_module(request, conn, "configuracion")
+        res = reparar_salud_datos_seguro(conn)
+        security.log_audit(
+            conn, user, "configuracion", "REPARAR_SALUD", "sistema", "salud",
+            f"Kardex corregidos={res['kardex_corregidos']} · Clientes vinculados={res['clientes_vinculados']} · Backup={bk_name or '-'}",
+        )
+    msg = (
+        f"Reparación segura completada: {res['kardex_corregidos']} mov. de Kardex ajustados, "
+        f"{res['clientes_vinculados']} venta(s) vinculadas a clientes."
+    )
+    if bk_name:
+        msg += f" Respaldo previo: {bk_name}."
+    return redir("/configuracion#salud", msg=msg)
 
 
 @router.post("/configuracion/empresa")

@@ -3,11 +3,26 @@
 
 <nav aria-label="Hub Planta Embotelladora OI" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('produccion') %}<a href="/produccion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🏭 Producción</a>{% endif %}
-    {% if can('inventario') %}<a href="/inventario" class="btn btn-xs btn-primary text-white">2. 📦 Insumos y BOM</a>{% endif %}
-    {% if can('calidad') %}<a href="/calidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🧪 Calidad</a>{% endif %}
-    {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. ⚙️ Equipos</a>{% endif %}
-    {% if can('hielo') %}<a href="/hielo#kardex" class="btn btn-xs btn-ghost border border-cyan-200 text-cyan-800 bg-cyan-50">🧊 Kardex Hielo</a>{% endif %}
+    {% if not lineas_activas.planta_agua %}
+      {% if can('inventario') %}<a href="/inventario" class="btn btn-xs btn-primary text-white">1. 📦 Insumos y BOM</a>{% endif %}
+      {% if can('hielo') %}<a href="/hielo#kardex" class="btn btn-xs btn-ghost border border-cyan-200 text-cyan-800 bg-cyan-50">2. 🧊 Kardex Hielo</a>{% endif %}
+      {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. ⚙️ Equipos</a>{% endif %}
+      {% if can('produccion') or can('calidad') %}
+      <div class="dropdown">
+        <button type="button" data-dd-trigger="1" aria-haspopup="true" aria-expanded="false" class="btn btn-xs btn-ghost border border-amber-200 bg-amber-50 text-amber-900">🏭 Planta OI (En pausa) ▾</button>
+        <ul class="dropdown-content menu p-1.5 shadow-xl bg-white border border-slate-200 rounded-xl w-48 text-xs z-50 mt-1">
+          {% if can('produccion') %}<li><a href="/produccion">🏭 Producción OI</a></li>{% endif %}
+          {% if can('calidad') %}<li><a href="/calidad">🧪 Calidad DIGESA</a></li>{% endif %}
+        </ul>
+      </div>
+      {% endif %}
+    {% else %}
+      {% if can('produccion') %}<a href="/produccion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🏭 Producción</a>{% endif %}
+      {% if can('inventario') %}<a href="/inventario" class="btn btn-xs btn-primary text-white">2. 📦 Insumos y BOM</a>{% endif %}
+      {% if can('calidad') %}<a href="/calidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🧪 Calidad</a>{% endif %}
+      {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. ⚙️ Equipos</a>{% endif %}
+      {% if can('hielo') %}<a href="/hielo#kardex" class="btn btn-xs btn-ghost border border-cyan-200 text-cyan-800 bg-cyan-50">🧊 Kardex Hielo</a>{% endif %}
+    {% endif %}
   </div>
   <div class="flex items-center gap-1.5 shrink-0">
     <button type="button" onclick="abrirIngresoRapido()" class="btn btn-success btn-xs text-white">+ Ingreso</button>
@@ -247,7 +262,10 @@
           <h3 class="text-sm font-bold text-cyan-900">🧊 Stock Rápido de Empaque de Hielo (Caja Paralela)</h3>
           <button type="button" class="erp-info-btn" aria-label="Información de empaque hielo" title="Ver detalles" onclick="abrirInfoAyuda('Empaque Hielo Sincronizado', 'Las compras en + Ingreso o Compras (grupo INVENTARIO) se reflejan automáticamente aquí. Cada bolsa de hielo entregada en Pedidos descuenta sus bolsas y precintos.')">i</button>
         </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button type="button" onclick="abrirIngresoRapido()" class="btn btn-xs btn-success text-white">+ Ingresar Bolsas / Precintos</button>
         <a href="/hielo#kardex" class="btn btn-xs btn-outline border-cyan-400 text-cyan-800">Abrir Kardex Hielo →</a>
+      </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         {% for hi in hielo_insumos_data['items'] %}

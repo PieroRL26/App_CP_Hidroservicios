@@ -12,6 +12,10 @@
   <button type="button" role="tab" data-cfg-tab="lineas" onclick="activarTabCfg('lineas')" class="erp-tab-btn active">🧭 Operación y Líneas</button>
   <button type="button" role="tab" data-cfg-tab="empresa" onclick="activarTabCfg('empresa')" class="erp-tab-btn">🏢 Empresa, RUC y Web</button>
   <button type="button" role="tab" data-cfg-tab="usuarios" onclick="activarTabCfg('usuarios')" class="erp-tab-btn">👥 Usuarios y Roles ({{ usuarios|length }})</button>
+  <button type="button" role="tab" data-cfg-tab="salud" onclick="activarTabCfg('salud')" class="erp-tab-btn">
+    🩺 Salud de Datos
+    <span class="pill {{ 'pill-green' if salud_datos.total_hallazgos == 0 else 'pill-amber' }} py-0 text-[10px]">{{ salud_datos.total_hallazgos }}</span>
+  </button>
   <button type="button" role="tab" data-cfg-tab="auditoria" onclick="activarTabCfg('auditoria')" class="erp-tab-btn">🛡️ Auditoría ({{ logs|length }})</button>
 </nav>
 
@@ -300,12 +304,117 @@
   </table>
 </details>
 </div>
+
+<!-- 4. SALUD DE DATOS EN VIVO (v6.8.0) -->
+<div data-cfg-panel="salud" class="hidden space-y-3">
+  <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="text-sm font-bold text-slate-900">🩺 Diagnóstico y Salud de Datos</h2>
+        <p class="text-[11px] text-slate-500">Verifica tu base de datos real en vivo: duplicados, gastos de empaque sin almacén y ventas sin cliente.</p>
+      </div>
+      <form method="post" action="/configuracion/salud/reparar" onsubmit="return confirm('Se creará un respaldo automático previo y se corregirá el Kardex / vinculación de clientes (no borra datos). ¿Continuar?')">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+        <button type="submit" class="btn btn-xs btn-primary text-white">🔧 Reparar Automáticamente (con Backup)</button>
+      </form>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+      <div class="rounded-xl border {{ 'border-emerald-200 bg-emerald-50/60' if salud_datos.integrity == 'ok' else 'border-rose-300 bg-rose-50' }} p-2.5">
+        <div class="text-[10px] text-slate-500 uppercase font-bold">SQLite</div>
+        <div class="text-sm font-extrabold {{ 'text-emerald-700' if salud_datos.integrity == 'ok' else 'text-rose-700' }}">{{ salud_datos.integrity }}</div>
+      </div>
+      <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+        <div class="text-[10px] text-slate-500 uppercase font-bold">Ventas Hielo</div>
+        <div class="text-sm font-extrabold tabular-nums">{{ salud_datos.conteos.hielo_ventas_activas }}</div>
+      </div>
+      <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+        <div class="text-[10px] text-slate-500 uppercase font-bold">Programados</div>
+        <div class="text-sm font-extrabold tabular-nums text-indigo-700">{{ salud_datos.conteos.hielo_programados }}</div>
+      </div>
+      <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+        <div class="text-[10px] text-slate-500 uppercase font-bold">Gastos Ráp.</div>
+        <div class="text-sm font-extrabold tabular-nums text-rose-700">{{ salud_datos.conteos.hielo_gastos }}</div>
+      </div>
+      <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+        <div class="text-[10px] text-slate-500 uppercase font-bold">Compras SUNAT</div>
+        <div class="text-sm font-extrabold tabular-nums">{{ salud_datos.conteos.compras_formales }}</div>
+      </div>
+      <div class="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+        <div class="text-[10px] text-slate-500 uppercase font-bold">Clientes</div>
+        <div class="text-sm font-extrabold tabular-nums">{{ salud_datos.conteos.clientes }}</div>
+      </div>
+    </div>
+
+    {% if salud_datos.total_hallazgos == 0 %}
+    <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 font-semibold">
+      ✅ Todo en orden: no se detectaron duplicados, gastos de empaque sin vincular ni pedidos atrasados.
+    </div>
+    {% else %}
+      {% if salud_datos.gastos_insumos_sin_almacen %}
+      <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-1.5 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <strong class="text-amber-950">📦 Gastos de bolsas/precintos/insumos sin vincular al Almacén ({{ salud_datos.gastos_insumos_sin_almacen|length }})</strong>
+          <a href="/compras" class="btn btn-xs btn-warning text-amber-950">Vincular en Compras →</a>
+        </div>
+        <ul class="divide-y divide-amber-200/60 text-[11px]">
+          {% for g in salud_datos.gastos_insumos_sin_almacen %}
+          <li class="py-1 flex items-center justify-between gap-2">
+            <span>{{ g.fecha }} · <strong>{{ g.descripcion }}</strong> ({{ g.categoria }})</span>
+            <strong class="tabular-nums text-rose-700 shrink-0">S/ {{ '%.2f'|format(g.monto) }}</strong>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if salud_datos.posibles_duplicados %}
+      <div class="rounded-xl border border-rose-200 bg-rose-50/70 p-3 space-y-1.5 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <strong class="text-rose-950">⚠️ Posibles egresos duplicados ({{ salud_datos.posibles_duplicados|length }})</strong>
+          <a href="/compras" class="btn btn-xs btn-outline border-rose-300 text-rose-800 bg-white">Revisar en Compras →</a>
+        </div>
+        <ul class="divide-y divide-rose-200/60 text-[11px]">
+          {% for d in salud_datos.posibles_duplicados %}
+          <li class="py-1">{{ d.fecha }} · <strong>S/ {{ '%.2f'|format(d.monto) }}</strong> — {{ d.detalle_a }} ↔ {{ d.detalle_b }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if salud_datos.ventas_hielo_sin_cliente > 0 or salud_datos.programados_atrasados > 0 %}
+      <div class="flex flex-wrap gap-2 text-xs">
+        {% if salud_datos.ventas_hielo_sin_cliente > 0 %}
+        <span class="pill pill-amber">👥 {{ salud_datos.ventas_hielo_sin_cliente }} venta(s) de hielo sin cliente vinculado (usa "Reparar Automáticamente")</span>
+        {% endif %}
+        {% if salud_datos.programados_atrasados > 0 %}
+        <a href="/pedidos" class="pill pill-red">📅 {{ salud_datos.programados_atrasados }} pedido(s) programado(s) atrasado(s) →</a>
+        {% endif %}
+      </div>
+      {% endif %}
+    {% endif %}
+
+    {% if salud_datos.descuadres_empaque %}
+    <div class="rounded-xl border border-cyan-200 bg-cyan-50/50 p-3 space-y-1 text-xs">
+      <strong class="text-cyan-950">ℹ️ Diferencia informativa entre Kardex Oficial y Neto Hielo (aislamiento preoperativo)</strong>
+      <div class="space-y-0.5 text-[11px] text-slate-700">
+        {% for dm in salud_datos.descuadres_empaque %}
+        <div class="flex justify-between gap-2">
+          <span>{{ dm.codigo }} · {{ dm.nombre }}</span>
+          <span class="tabular-nums">Oficial: <strong>{{ '%g'|format(dm.stock_items) }}</strong> · Neto hielo: <strong>{{ '%g'|format(dm.stock_hielo) }}</strong> {{ dm.unidad }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
 function activarTabCfg(tab) {
-  const validas = ['lineas', 'empresa', 'usuarios', 'auditoria'];
+  const validas = ['lineas', 'empresa', 'usuarios', 'salud', 'auditoria'];
   const t = validas.includes(tab) ? tab : 'lineas';
   document.querySelectorAll('[data-cfg-tab]').forEach((btn) => {
     const active = btn.dataset.cfgTab === t;
@@ -322,7 +431,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const hayFiltroAud = {{ 'true' if modulo_filtro != 'TODOS' else 'false' }};
   if (hayFiltroAud) {
     activarTabCfg('auditoria');
-  } else if (['lineas', 'empresa', 'usuarios', 'auditoria'].includes(h)) {
+  } else if (['lineas', 'empresa', 'usuarios', 'salud', 'auditoria'].includes(h)) {
     activarTabCfg(h);
   } else {
     let saved = 'lineas';

@@ -16,9 +16,9 @@
 <nav aria-label="Flujo comercial" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
     <a href="/pedidos" class="btn btn-xs btn-primary text-white">1. 📦 Pedidos y Entregas</a>
-    {% if can('ventas') %}<a href="/ventas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 🧾 Facturación</a>{% endif %}
+    {% if can('ventas') %}<a href="/ventas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 🧾 Facturación SUNAT</a>{% endif %}
     {% if can('cotizaciones') %}<a href="/cotizaciones" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 📋 Cotizaciones</a>{% endif %}
-    {% if can('comprobantes') %}<a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🖨️ Boletas</a>{% endif %}
+    {% if can('comprobantes') %}<a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🖨️ Boletas / Plantilla</a>{% endif %}
   </div>
   <div class="hidden sm:flex items-center gap-1.5 shrink-0">
     {% if can('finanzas') %}<a href="/flujo-caja?fase={{ fase }}" class="btn btn-xs btn-outline border-emerald-300 text-emerald-800 bg-white">💵 Caja →</a>{% endif %}
@@ -58,11 +58,10 @@
         <a href="/hielo?periodo={{ periodo_actual }}&fase={{ fase }}" class="btn btn-xs btn-outline border-slate-300 text-slate-700">Mes</a>
         {% endif %}
       </form>
-      <button type="button" onclick="abrirNuevaVentaHielo('ENTREGADO')" class="btn btn-xs btn-primary text-white">+ Venta</button>
-      <button type="button" onclick="abrirNuevaVentaHielo('PROGRAMADO')" class="btn btn-xs btn-outline border-indigo-400 text-indigo-800 bg-white">📅 + Prog.</button>
+      <button type="button" onclick="abrirNuevaVentaHielo('ENTREGADO')" class="btn btn-xs btn-primary text-white">⚡ Venta Directa</button>
+      <button type="button" onclick="abrirNuevaVentaHielo('PROGRAMADO')" class="btn btn-xs btn-outline border-indigo-400 text-indigo-800 bg-white">📅 Pedido Prog.</button>
+      <button type="button" onclick="abrirNuevoStockHielo()" class="hidden sm:inline-flex btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🧊 + Producción</button>
       <button type="button" onclick="abrirCierreDiaHielo()" class="btn btn-xs btn-outline border-emerald-400 text-emerald-800 bg-white" title="Arqueo / Cierre de caja diario">🧮 Arqueo</button>
-      <button type="button" onclick="abrirNuevoStockHielo()" class="hidden sm:inline-flex btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Stock</button>
-      <button type="button" onclick="openModal('modal-nuevo-gasto-hielo')" class="hidden sm:inline-flex btn btn-xs bg-rose-600 hover:bg-rose-700 border-rose-600 text-white">+ Gasto</button>
       <div class="dropdown dropdown-end">
         <label tabindex="0" class="btn btn-xs btn-ghost border border-slate-200 bg-white font-semibold">⋯ Más</label>
         <ul tabindex="0" class="dropdown-content menu p-1.5 shadow-xl bg-white border border-slate-200 rounded-xl w-52 text-xs z-40 mt-1">
@@ -176,7 +175,7 @@
 <!-- Navegación por Pestañas Instantáneas (v6.2) -->
 <nav class="erp-tabs no-print" role="tablist" aria-label="Secciones de Hielo">
   <button type="button" role="tab" data-hielo-tab="operacion" onclick="activarTabHielo('operacion')" class="erp-tab-btn active">
-    📋 Ventas y Gastos
+    📋 Ventas y Pedidos
     <span class="pill pill-slate py-0 text-[10px]">{{ res.ventas_activas_count }}</span>
   </button>
   <button type="button" role="tab" data-hielo-tab="kardex" onclick="activarTabHielo('kardex')" class="erp-tab-btn">
@@ -967,62 +966,22 @@
   </div>
 </div>
 
-<!-- Tabla Gastos de Hielo (Plegada por defecto — gestión central en Compras y Gastos) -->
-<details class="erp-collapsible card bg-white border border-slate-200 shadow-2xs p-4 space-y-3">
-  <summary class="flex flex-wrap items-center justify-between gap-2">
-    <h2 class="font-bold text-sm text-slate-900">Historial de Gastos de Hielo ({{ res.gastos|length }}) <span class="text-rose-700 tabular-nums ml-1">· S/ {{ '%.2f'|format(res.gastos_total) }}</span></h2>
-    <div class="flex items-center gap-1.5 no-print">
-      {% if can('compras') %}<a href="/compras?fase={{ fase }}" class="btn btn-xs btn-outline border-rose-300 text-rose-700 bg-white">💳 Ver en Compras y Gastos →</a>{% endif %}
-      <span class="btn btn-xs btn-ghost border border-slate-200">Desplegar <span class="erp-chevron">▾</span></span>
+<!-- Resumen único de Gastos (gestión central en Compras y Gastos para evitar duplicados) -->
+<section class="rounded-2xl border border-rose-200 bg-rose-50/40 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+  <div class="min-w-0">
+    <div class="font-bold text-slate-900">
+      💸 Gastos del periodo: <span class="text-rose-700 tabular-nums">S/ {{ '%.2f'|format(res.gastos_total) }}</span>
+      <span class="text-slate-500 font-normal">({{ res.gastos|length }} reg.)</span>
     </div>
-  </summary>
-  <div class="space-y-2.5 pt-2">
-    <div class="flex justify-end no-print">
-      <input id="buscar-hielo-gastos" type="search" placeholder="Buscar categoría, descripción o proveedor..." oninput="filtrarTabla('buscar-hielo-gastos', 'tbody-hielo-gastos')" class="input input-bordered input-xs w-full sm:w-64 bg-white" />
-    </div>
-    <div class="overflow-x-auto">
-      <div class="text-[10.5px] text-slate-400 mb-1 no-print">💡 Toca un gasto para ver proveedor, medio y observaciones.</div>
-      <table id="tbl-hielo-gastos" class="table table-xs w-full">
-        <thead>
-          <tr>
-            <th>Fecha</th>
-            <th>Categoría / Descripción</th>
-            <th class="hidden sm:table-cell">Medio / Prov.</th>
-            <th class="text-right">Monto</th>
-            <th class="text-right no-print">Acc.</th>
-          </tr>
-        </thead>
-        <tbody id="tbody-hielo-gastos">
-          {% for g in res.gastos %}
-          <tr class="erp-row-clickable" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleGastoHielo({{ g.id }})">
-            <td class="whitespace-nowrap tabular-nums text-slate-600">{{ g.fecha }}</td>
-            <td>
-              <div class="font-medium text-slate-800">{{ g.descripcion }}</div>
-              <div class="flex items-center gap-1 mt-0.5 flex-wrap">
-                <span class="pill pill-slate py-0 text-[9.5px]">{{ g.categoria }}</span>
-                {% if g.item_id %}<span class="pill pill-green py-0 text-[9.5px]">📦 {{ g.item_codigo }}</span>{% endif %}
-                {% if g.observaciones %}<span class="text-[10px] text-slate-400 truncate max-w-[160px]">{{ g.observaciones }}</span>{% endif %}
-              </div>
-            </td>
-            <td class="hidden sm:table-cell text-slate-500 text-[11px]">
-              <div>{{ g.medio_pago }}</div>
-              {% if g.proveedor %}<div class="text-[10px] text-slate-400">{{ g.proveedor }}</div>{% endif %}
-            </td>
-            <td class="text-right tabular-nums font-bold text-rose-700 whitespace-nowrap">S/ {{ '%.2f'|format(g.monto) }}</td>
-            <td class="text-right whitespace-nowrap no-print">
-              <button type="button" onclick="abrirDetalleGastoHielo({{ g.id }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle, editar o eliminar">⋯</button>
-            </td>
-          </tr>
-          {% else %}
-          <tr>
-            <td colspan="5" class="text-center text-slate-400 py-6">No hay gastos de hielo registrados en este periodo.</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    <p class="text-[11px] text-slate-600">Todos los gastos y compras se gestionan en un solo lugar para evitar duplicados.</p>
   </div>
-</details>
+  <div class="flex flex-wrap items-center gap-1.5 no-print">
+    <button type="button" onclick="openModal('modal-nuevo-gasto-hielo')" class="btn btn-xs btn-outline border-rose-300 text-rose-700 bg-white">+ Gasto rápido</button>
+    {% if can('compras') %}
+    <a href="/compras?fase={{ fase }}" class="btn btn-xs btn-primary text-white">💳 Ver en Compras y Gastos →</a>
+    {% endif %}
+  </div>
+</section>
 </div><!-- /hielo-panel-operacion -->
 
 <div id="hielo-panel-equipos-2" data-hielo-panel="equipos" class="hidden">

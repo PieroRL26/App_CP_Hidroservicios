@@ -4,9 +4,9 @@
 <nav aria-label="Flujo comercial" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
     {% if can('hielo') %}<a href="/pedidos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 📦 Pedidos y Entregas</a>{% endif %}
-    {% if can('ventas') %}<a href="/ventas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 🧾 Facturación</a>{% endif %}
+    {% if can('ventas') %}<a href="/ventas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 🧾 Facturación SUNAT</a>{% endif %}
     <a href="/cotizaciones" class="btn btn-xs btn-primary text-white">3. 📋 Cotizaciones</a>
-    <a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🖨️ Boletas</a>
+    <a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🖨️ Boletas / Plantilla</a>
   </div>
   <div class="flex items-center gap-1.5 shrink-0">
     <button type="button" onclick="openModal('modal-cotizacion-form')" class="btn btn-xs btn-success text-white">+ Nueva Cotización</button>
