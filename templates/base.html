@@ -148,14 +148,14 @@
             <h1 class="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight truncate">{{ title }}</h1>
             {% if user.rol != 'REPARTIDOR' %}
             {% if modo_operacion == 'OPERATIVO' %}
-            <a href="/configuracion#lineas" class="hidden sm:inline-flex items-center gap-1 pill pill-green hover:opacity-90" title="RUC activo — facturación oficial habilitada">🟢 Operativo RUC</a>
+            <a href="/configuracion#lineas" class="hidden sm:inline-flex items-center gap-1 pill pill-green whitespace-nowrap shrink-0 hover:opacity-90" title="RUC activo — facturación oficial habilitada">🟢 Operativo RUC</a>
             {% else %}
-            <a href="/configuracion#lineas" class="hidden sm:inline-flex items-center gap-1 pill pill-amber hover:opacity-90" title="Periodo preoperativo — fuera de contabilidad oficial hasta que actives Operativo">🟡 Preoperativo</a>
+            <a href="/configuracion#lineas" class="hidden sm:inline-flex items-center gap-1 pill pill-amber whitespace-nowrap shrink-0 hover:opacity-90" title="Periodo preoperativo — fuera de contabilidad oficial hasta que actives Operativo">🟡 Preoperativo</a>
             {% endif %}
             {% endif %}
-            <span class="hidden lg:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 tabular-nums">{{ hoy }}</span>
+            <span class="hidden lg:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200 tabular-nums whitespace-nowrap">{{ hoy }}</span>
           </div>
-          <p class="text-[11px] text-slate-500 hidden sm:block truncate">{{ cfg.direccion }} · Régimen MYPE Tributario</p>
+          <p class="text-[11px] text-slate-500 hidden sm:block truncate">{{ cfg.direccion }} · {{ 'Régimen MYPE Tributario' if modo_operacion == 'OPERATIVO' else 'Hielo Gourmet & Agua Purificada' }}</p>
         </div>
       </div>
 

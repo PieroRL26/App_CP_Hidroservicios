@@ -520,17 +520,17 @@ dialog.modal .modal-action {
 /* Reglas mobile-first: evitar solapamientos y recortes en celular */
 @media (max-width: 640px) {
   :where(.pill), :where(.cat-chip) {
-    white-space: normal;
+    white-space: nowrap !important;
+    flex-shrink: 0;
     line-height: 1.25;
     max-width: 100%;
-    overflow-wrap: break-word;
     text-align: left;
   }
   table.table td :where(.pill),
   table.table th :where(.pill),
   table.table td :where(.cat-chip),
   header :where(.pill) {
-    white-space: nowrap;
+    white-space: nowrap !important;
     overflow-wrap: normal;
     flex-shrink: 0;
   }

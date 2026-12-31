@@ -12,7 +12,7 @@ import security
 from database import DOCS_DIR, db_session, rows
 from hielo_ops import calcular_costo_real_bolsa
 from models import CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_HIELO, MEDIOS_PAGO_COMPRA, TIPOS_DOC_COMPRA
-from routers.deps import base_ctx, read_upload_limited, redir, require_module, safe_mime_for_filename, sanitize_filename, templates, to_float, validate_file_magic
+from routers.deps import base_ctx, read_upload_limited, redir, require_module, safe_mime_for_filename, safe_next_url, sanitize_filename, templates, to_float, validate_file_magic
 from services import (
     BusinessError,
     actualizar_compra,
@@ -21,6 +21,7 @@ from services import (
     anios_disponibles,
     compras_listado,
     crear_compra,
+    crear_gasto_hielo,
     crear_prestamo,
     detectar_posibles_duplicados_egresos,
     egresos_unificados_listado,
@@ -85,6 +86,62 @@ def compras_page(request: Request, anio: Optional[int] = None, fase: str = "TODO
             "CATEGORIAS_ACTIVO": CATEGORIAS_ACTIVO, "MEDIOS_PAGO_COMPRA": MEDIOS_PAGO_COMPRA,
         })
         return templates.TemplateResponse(request, "compras.html", ctx)
+
+
+@router.post("/caja/gasto")
+def post_caja_gasto_unificado(
+    request: Request,
+    fecha: str = Form(...),
+    categoria: str = Form(...),
+    descripcion: str = Form(...),
+    monto: str = Form(...),
+    proveedor: str = Form(""),
+    medio_pago: str = Form("EFECTIVO"),
+    observaciones: str = Form(""),
+    tiene_comprobante: str = Form("0"),
+    tipo_comprobante: str = Form(""),
+    serie_comprobante: str = Form(""),
+    numero_comprobante: str = Form(""),
+    ruc_proveedor: str = Form(""),
+    item_id: str = Form(""),
+    item_cantidad: str = Form(""),
+    next_url: str = Form("/caja"),
+):
+    dest_ok = safe_next_url(next_url, "/caja")
+    try:
+        with db_session() as conn:
+            user = require_module(request, conn, "compras")
+            it_id_int = int(item_id) if (item_id and str(item_id).strip().isdigit()) else None
+            it_qty = float(to_float(item_cantidad) or 0.0) if it_id_int else 0.0
+            tc_flag = str(tiene_comprobante or "").strip().lower() in ("1", "on", "true", "si")
+            gid = crear_gasto_hielo(
+                conn,
+                fecha=fecha,
+                categoria=categoria,
+                descripcion=descripcion,
+                monto=float(to_float(monto) or 0.0),
+                proveedor=proveedor,
+                medio_pago=medio_pago,
+                observaciones=observaciones,
+                creado_por=user.get("usuario", ""),
+                item_id=it_id_int,
+                item_cantidad=it_qty,
+                tiene_comprobante=tc_flag,
+                tipo_comprobante=tipo_comprobante,
+                serie_comprobante=serie_comprobante,
+                numero_comprobante=numero_comprobante,
+                ruc_proveedor=ruc_proveedor,
+            )
+            extra = f" (+{it_qty:g} al almacén)" if (it_id_int and it_qty > 0) else ""
+            comp_txt = " [con comprobante]" if tc_flag else ""
+            security.log_audit(
+                conn, user, "compras", "CREAR_GASTO_CAJA", "hielo_gasto", gid,
+                f"Gasto caja #{gid}: {categoria} - S/ {float(to_float(monto) or 0.0):.2f}{comp_txt}{extra}",
+            )
+        msg_ok = "Gasto registrado e ingresado al almacén." if (it_id_int and it_qty > 0) else "Gasto registrado en el libro de Caja."
+        return redir(dest_ok, msg=msg_ok)
+    except (BusinessError, ValueError) as exc:
+        return redir(dest_ok, err=str(exc))
 
 
 def _compra_dict(

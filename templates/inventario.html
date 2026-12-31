@@ -115,8 +115,15 @@
       <div class="grid grid-cols-2 gap-2">
         <div><label class="block text-[11px] text-slate-600 mb-0.5">Producto</label>
           <select name="producto" class="select select-bordered select-sm w-full bg-white">
-            <option value="ICE15KG">Hielo 1.5 kg</option>
-            <option value="ICE3KG">Hielo 3 kg</option>
+            <option value="ICE15KG">🧊 Hielo 1.5 kg</option>
+            <option value="ICE3KG">🧊 Hielo 3 kg</option>
+            {% if lineas_activas.agua_reventa %}
+              {% for tp in todos_productos %}
+                {% if tp.codigo not in ('ICE15KG', 'ICE3KG') and tp.categoria == 'AGUA' %}
+                <option value="{{ tp.codigo }}">💧 {{ tp.nombre }}</option>
+                {% endif %}
+              {% endfor %}
+            {% endif %}
           </select>
         </div>
         <div><label class="block text-[11px] text-slate-600 mb-0.5">Cantidad (bolsas) *</label><input type="number" min="1" name="cantidad" required class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
@@ -146,18 +153,23 @@
 
 <!-- Tira KPI Compacta -->
 {% set items_reponer = [] %}
-{% set ns = namespace(valor_total=0.0, n_reponer=0, n_hielo=0) %}
+{% set ns = namespace(valor_total=0.0, n_reponer=0, n_hielo=0, n_activos=0) %}
 {% for it in items %}
+  {% set lin_it = (it.linea_negocio or 'PLANTA_OI') %}
+  {% set es_pausado = (not lineas_activas.planta_agua and (lin_it == 'PLANTA_OI' or (it.codigo == 'DISPV' and (it.stock or 0) == 0)) and (it.stock or 0) == 0) %}
   {% set val_i = (([0.0, (it.stock or 0.0)]|max) * (it.costo_promedio or 0.0)) %}
   {% set ns.valor_total = ns.valor_total + val_i %}
-  {% if (it.stock or 0) < (it.stock_minimo or 0) %}{% set ns.n_reponer = ns.n_reponer + 1 %}{% endif %}
+  {% if not es_pausado %}
+    {% set ns.n_activos = ns.n_activos + 1 %}
+    {% if (it.stock or 0) < (it.stock_minimo or 0) %}{% set ns.n_reponer = ns.n_reponer + 1 %}{% endif %}
+  {% endif %}
   {% if it.tipo == 'EMPAQUE_HIELO' %}{% set ns.n_hielo = ns.n_hielo + 1 %}{% endif %}
 {% endfor %}
 <section class="grid grid-cols-2 lg:grid-cols-4 gap-2">
   <div class="bg-white border border-slate-200 rounded-xl p-2.5 shadow-2xs">
-    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Insumos</div>
-    <div class="text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">{{ items|length }}</div>
-    <div class="text-[10px] text-slate-400">Empaque hielo: {{ ns.n_hielo }}</div>
+    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Insumos Activos</div>
+    <div class="text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">{{ ns.n_activos }}</div>
+    <div class="text-[10px] text-slate-400">Empaque hielo: {{ ns.n_hielo }} · Total: {{ items|length }}</div>
   </div>
   <div class="bg-white border {{ 'border-rose-300 bg-rose-50/40' if ns.n_reponer > 0 else 'border-emerald-200' }} rounded-xl p-2.5 shadow-2xs">
     <div class="text-[10px] font-bold uppercase tracking-wider {{ 'text-rose-700' if ns.n_reponer > 0 else 'text-emerald-700' }}">Por Reponer</div>
@@ -204,10 +216,12 @@
         <button type="button" class="erp-info-btn" aria-label="Cómo funciona el inventario" title="Ver detalles" onclick="abrirInfoAyuda('Control Unificado de Insumos y Empaques', 'Registra aquí bolsas de hielo, precintos, botellas, tapas, etiquetas, químicos y materiales de futuros productos. Al comprar en + Ingreso o en Compras (grupo INVENTARIO) se suma al Kardex, y al producir o vender se descuenta según la receta BOM.')">i</button>
       </div>
       <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-        <div class="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-xl p-0.5 text-[11px]">
-          <button type="button" data-it-flt="TODOS" onclick="filtrarTipoItems('TODOS')" class="btn btn-xs h-6 min-h-0 btn-neutral text-white it-flt-btn">Todos</button>
+        <div class="erp-pill-strip bg-slate-100 border border-slate-200 rounded-xl p-0.5 text-[11px]">
+          <button type="button" data-it-flt="ACTIVOS" onclick="filtrarTipoItems('ACTIVOS')" class="btn btn-xs h-6 min-h-0 {{ 'btn-neutral text-white' if (not lineas_activas.planta_agua and not filtro_item_id) else 'btn-ghost text-slate-700' }} it-flt-btn">Activos ({{ ns.n_activos }})</button>
           <button type="button" data-it-flt="REPONER" onclick="filtrarTipoItems('REPONER')" class="btn btn-xs h-6 min-h-0 btn-ghost text-rose-700 it-flt-btn">⚠️ Reponer ({{ ns.n_reponer }})</button>
           <button type="button" data-it-flt="EMPAQUE_HIELO" onclick="filtrarTipoItems('EMPAQUE_HIELO')" class="btn btn-xs h-6 min-h-0 btn-ghost text-cyan-800 it-flt-btn">🧊 Hielo</button>
+          <button type="button" data-it-flt="PLANTA_OI" onclick="filtrarTipoItems('PLANTA_OI')" class="btn btn-xs h-6 min-h-0 btn-ghost text-slate-600 it-flt-btn">🏭 Planta OI</button>
+          <button type="button" data-it-flt="TODOS" onclick="filtrarTipoItems('TODOS')" class="btn btn-xs h-6 min-h-0 {{ 'btn-neutral text-white' if (lineas_activas.planta_agua or filtro_item_id) else 'btn-ghost text-slate-700' }} it-flt-btn">Todos ({{ items|length }})</button>
         </div>
         <input id="buscar-inventario" type="search" oninput="aplicarFiltroInventario()" placeholder="Buscar código, insumo..." class="input input-bordered input-xs flex-1 sm:w-52 bg-white" />
       </div>
@@ -222,24 +236,20 @@
         </thead>
         <tbody id="tbody-inventario">
           {% for it in items %}
+          {% set lin_it = (it.linea_negocio or 'PLANTA_OI') %}
+          {% set es_pausado = (not lineas_activas.planta_agua and (lin_it == 'PLANTA_OI' or (it.codigo == 'DISPV' and (it.stock or 0) == 0)) and (it.stock or 0) == 0) %}
           {% set bajo = (it.stock or 0) < (it.stock_minimo or 0) %}
-          <tr class="hover inv-row erp-row-clickable" data-tipo="{{ it.tipo }}" data-reponer="{{ '1' if bajo else '0' }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleInsumo({{ it.id }})">
+          <tr class="hover inv-row erp-row-clickable" data-tipo="{{ it.tipo }}" data-linea="{{ lin_it }}" data-pausado="{{ '1' if es_pausado else '0' }}" data-reponer="{{ '1' if (bajo and not es_pausado) else '0' }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleInsumo({{ it.id }})">
             <td class="font-mono text-sky-700 font-semibold whitespace-nowrap">{{ it.codigo }}</td>
             <td class="font-medium">{{ it.nombre }}</td>
             <td><span class="pill {{ 'pill-sky' if it.tipo == 'EMPAQUE_HIELO' else 'pill-slate' }}">{{ it.tipo }}</span></td>
-            <td class="text-right font-bold tabular-nums whitespace-nowrap {{ 'text-red-600' if bajo else 'text-emerald-600' }}">
+            <td class="text-right font-bold tabular-nums whitespace-nowrap {{ 'text-red-600' if (bajo and not es_pausado) else ('text-slate-400' if es_pausado else 'text-emerald-600') }}">
               <div>{{ "{:,.1f}".format(it.stock) }} {{ it.unidad }}</div>
-              {% if it.codigo in hielo_stock_map %}
-              {% set hs_val = hielo_stock_map[it.codigo] %}
-              {% if (hs_val - (it.stock or 0))|abs > 0.01 %}
-              <div class="text-[10px] font-semibold text-cyan-700" title="Stock neto disponible después de entregas de hielo">Neto hielo: {{ "%g"|format(hs_val) }} {{ it.unidad }}</div>
-              {% endif %}
-              {% endif %}
             </td>
             <td class="text-right tabular-nums text-slate-500 whitespace-nowrap">{{ "{:,.0f}".format(it.stock_minimo) }} {{ it.unidad }}</td>
             <td class="text-right tabular-nums whitespace-nowrap">S/ {{ "%.4f"|format(it.costo_promedio) }}</td>
             <td>
-              {% if bajo %}<span class="pill pill-red">REPONER</span>{% else %}<span class="pill pill-green">OK</span>{% endif %}
+              {% if es_pausado %}<span class="pill pill-slate">PAUSADO</span>{% elif bajo %}<span class="pill pill-red">REPONER</span>{% else %}<span class="pill pill-green">OK</span>{% endif %}
             </td>
             <td class="text-right whitespace-nowrap space-x-1">
               <button type="button" onclick='abrirIngresoRapido({{ it.id }})' class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white" title="Registrar compra / ingreso al Kardex">+ Ingreso</button>
@@ -591,12 +601,18 @@ function aplicarFiltroInventario() {
   const q = normalizarTextoFiltro((document.getElementById('buscar-inventario')?.value || '').trim());
   document.querySelectorAll('#tbody-inventario tr.inv-row').forEach((tr) => {
     const okTipo = _invTipoFiltro === 'TODOS'
+      || (_invTipoFiltro === 'ACTIVOS' && tr.dataset.pausado !== '1')
       || (_invTipoFiltro === 'REPONER' && tr.dataset.reponer === '1')
+      || (_invTipoFiltro === 'PLANTA_OI' && tr.dataset.linea === 'PLANTA_OI')
       || (tr.dataset.tipo === _invTipoFiltro);
     const okTxt = !q || normalizarTextoFiltro(tr.textContent).includes(q);
     tr.classList.toggle('hidden', !(okTipo && okTxt));
   });
 }
+document.addEventListener('DOMContentLoaded', () => {
+  const defFlt = {{ "'ACTIVOS'" if (not lineas_activas.planta_agua and not filtro_item_id) else "'TODOS'" }};
+  filtrarTipoItems(defFlt);
+});
 
 function abrirIngresoRapido(itemId) {
   const sel = document.getElementById('ing-item-id');

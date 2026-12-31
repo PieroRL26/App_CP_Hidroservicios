@@ -370,12 +370,23 @@ def productos_map(conn, solo_activos: bool = False) -> Dict[str, Dict]:
 
 
 def productos_paralelos_map(conn) -> Dict[str, Dict]:
-    """Productos activos habilitados en el módulo de Gestión Paralela (sin Finanzas)."""
+    """Productos activos disponibles en Ventas directas según líneas activadas (sin duplicar Finanzas)."""
     prods = productos_map(conn, solo_activos=True)
-    out = {c: p for c, p in prods.items() if p.get("en_modulo_paralelo")}
-    for base_ice in PRODUCTOS_HIELO:
-        if base_ice in prods and base_ice not in out:
-            out[base_ice] = prods[base_ice]
+    cfg = get_config(conn)
+    agua_on = (cfg.get("linea_agua_reventa_activa") or "1") == "1"
+    quim_on = (cfg.get("linea_quimicos_activa") or "0") == "1"
+    serv_on = (cfg.get("linea_servicios_activa") or "0") == "1"
+    out: Dict[str, Dict] = {}
+    for c, p in prods.items():
+        cat = str(p.get("categoria") or "").upper()
+        if (
+            p.get("en_modulo_paralelo")
+            or c in PRODUCTOS_HIELO
+            or (agua_on and cat == "AGUA")
+            or (quim_on and cat in ("INSUMOS_TRATAMIENTO", "FILTROS", "EQUIPOS"))
+            or (serv_on and cat == "SERVICIOS")
+        ):
+            out[c] = p
     return out
 
 
@@ -1311,19 +1322,23 @@ def registrar_ingreso_insumo_directo(
     cu = (ctot / qty) if ctot > 0 else float(it["costo_promedio"] or 0.0)
     ref_clean = (referencia or "Compra / Ingreso directo").strip()[:120]
     inv_ingreso(conn, int(item_id), fecha[:10], qty, cu, ref_clean)
+    mv_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
 
-    # Sincronizar hacia hielo_insumos si existe el mismo código
+    # Sincronizar hacia hielo_insumos si existe el mismo código (libro unificado v8.0)
     sincronizado_hielo = False
     if conn.execute("SELECT 1 FROM hielo_insumos WHERE codigo=?", (it["codigo"],)).fetchone():
-        conn.execute(
+        him_id = int(conn.execute(
             "INSERT INTO hielo_insumos_mov(fecha, insumo_codigo, tipo, cantidad, venta_id, costo_total, notas, creado_por) "
             "VALUES (?,?, 'COMPRA', ?, NULL, ?, ?, ?)",
             (fecha[:10], it["codigo"], qty, ctot, ref_clean, (creado_por or "")[:64]),
-        )
+        ).lastrowid)
+        conn.execute("UPDATE movimientos_inv SET hielo_insumo_mov_id=? WHERE id=?", (him_id, int(mv_id)))
         if ctot > 0:
             conn.execute("UPDATE hielo_insumos SET costo_unit=? WHERE codigo=?", (round(cu, 4), it["codigo"]))
-        _recalcular_stock_insumo_hielo(conn, it["codigo"])
+        _recalcular_stock_item_unificado(conn, it["codigo"])
         sincronizado_hielo = True
+    else:
+        _recalcular_stock_item_unificado(conn, it["codigo"])
 
     if registrar_gasto_rapido and ctot > 0:
         crear_gasto_hielo(
@@ -2888,14 +2903,16 @@ def crear_compra(conn, d: Dict[str, Any]) -> int:
     if c["grupo"] == "INVENTARIO":
         inv_ingreso(conn, item_id, d["fecha"], qty, c["costo_contable"] / qty,
                     f"Compra {d.get('serie') or ''}-{d.get('numero') or ''}", compra_id=cid)
+        mv_id_c = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
         it_row = conn.execute("SELECT codigo FROM items WHERE id=?", (item_id,)).fetchone()
         if it_row and conn.execute("SELECT 1 FROM hielo_insumos WHERE codigo=?", (it_row["codigo"],)).fetchone():
-            conn.execute(
+            him_id_c = int(conn.execute(
                 "INSERT INTO hielo_insumos_mov(fecha, insumo_codigo, tipo, cantidad, venta_id, costo_total, notas, creado_por) "
                 "VALUES (?,?, 'COMPRA', ?, NULL, ?, ?, 'compras')",
                 (d["fecha"][:10], it_row["codigo"], qty, r2(c["costo_contable"]), f"Compra #{cid}"),
-            )
-            _recalcular_stock_insumo_hielo(conn, it_row["codigo"])
+            ).lastrowid)
+            conn.execute("UPDATE movimientos_inv SET hielo_insumo_mov_id=? WHERE id=?", (him_id_c, int(mv_id_c)))
+            _recalcular_stock_item_unificado(conn, it_row["codigo"])
     if c["grupo"] == "ACTIVO":
         cat_act_def = ("VEHICULO" if "Vehículos" in c["categoria"]
                        else ("MOBILIARIO" if "Muebles" in c["categoria"] else "MAQUINARIA"))
@@ -2927,7 +2944,7 @@ def eliminar_compra(conn, compra_id: int, _desde_update: bool = False) -> None:
     if hi_cods:
         conn.execute("DELETE FROM hielo_insumos_mov WHERE notas=?", (f"Compra #{compra_id}",))
         for icod in hi_cods:
-            _recalcular_stock_insumo_hielo(conn, icod)
+            _recalcular_stock_item_unificado(conn, icod)
     if not _desde_update:
         conn.execute("DELETE FROM planilla_pagos WHERE compra_id=?", (compra_id,))
     conn.execute("DELETE FROM activos WHERE compra_id=?", (compra_id,))
@@ -3401,12 +3418,27 @@ def alertas_sistema(conn, radar_data: Optional[Dict[str, Any]] = None) -> List[D
                 "texto": f"Mantenimiento próximo: {p['tarea']} · {p['activo']}",
                 "url": "/activos", "accion": "Programar Mant.",
             })
-    for it in conn.execute("SELECT id, nombre, stock, stock_minimo, unidad FROM items WHERE stock < stock_minimo"):
+    cfg_al_top = get_config(conn)
+    planta_on = (cfg_al_top.get("linea_planta_agua_activa") or "0") == "1"
+    hay_lotes = bool(conn.execute("SELECT 1 FROM lotes LIMIT 1").fetchone())
+    item_codigos_alertados: set[str] = set()
+    for it in conn.execute(
+        "SELECT id, codigo, nombre, stock, stock_minimo, unidad, "
+        "COALESCE(linea_negocio, 'PLANTA_OI') AS linea_negocio, COALESCE(activo, 1) AS activo "
+        "FROM items WHERE COALESCE(activo, 1)=1 AND stock < stock_minimo"
+    ):
+        icod = str(it["codigo"] or "").upper()
+        lin = str(it["linea_negocio"] or "PLANTA_OI").upper()
+        if not planta_on and not hay_lotes and (lin == "PLANTA_OI" or (icod == "DISPV" and float(it["stock"] or 0) == 0)):
+            has_mov = conn.execute("SELECT 1 FROM movimientos_inv WHERE item_id=? LIMIT 1", (int(it["id"]),)).fetchone()
+            if not has_mov:
+                continue
+        item_codigos_alertados.add(icod)
         al.append({
             "nivel": "rojo" if float(it["stock"] or 0) <= 0 else "ambar",
             "modulo": "Inventario / BOM", "icono": "📦",
             "texto": f"Stock bajo: {it['nombre']} ({it['stock']:g}/{it['stock_minimo']:g} {it['unidad']})",
-            "url": f"/inventario?item_id={it['id']}", "accion": "Reponer Stock",
+            "url": f"/almacen?item_id={it['id']}", "accion": "Reponer Stock",
         })
     try:
         hoy_iso = date.today().isoformat()
@@ -3445,18 +3477,20 @@ def alertas_sistema(conn, radar_data: Optional[Dict[str, Any]] = None) -> List[D
                 "texto": f"Último respaldo automático a {prov_lbl} falló: {err_cloud[:90]}",
                 "url": "/backups", "accion": "Revisar Backup",
             })
-        # Alertas de insumos de empaque de hielo bajo mínimo (solo si ya tuvieron movimientos)
+        # Alertas de insumos de empaque de hielo bajo mínimo (evita duplicar con items unificado)
         for hi in conn.execute(
             "SELECT i.codigo, i.nombre, i.stock_actual, i.stock_minimo, i.unidad "
             "FROM hielo_insumos i "
             "WHERE i.activo=1 AND i.stock_minimo > 0 AND i.stock_actual <= i.stock_minimo "
             "AND EXISTS (SELECT 1 FROM hielo_insumos_mov m WHERE m.insumo_codigo=i.codigo)"
         ):
+            if str(hi["codigo"] or "").upper() in item_codigos_alertados:
+                continue
             al.append({
                 "nivel": "rojo" if float(hi["stock_actual"] or 0) <= 0 else "ambar",
                 "modulo": "Empaque Hielo", "icono": "🧴",
                 "texto": f"Insumo de hielo bajo mínimo: {hi['nombre']} ({float(hi['stock_actual']):g}/{float(hi['stock_minimo']):g} {hi['unidad']})",
-                "url": "/inventario#empaque", "accion": "Comprar Insumo",
+                "url": "/almacen", "accion": "Comprar Insumo",
             })
         # v6.6.0: Alerta de déficit de empaque vs pedidos programados de hielo
         if conn.execute("SELECT COUNT(*) FROM hielo_insumos_mov").fetchone()[0] > 0:
@@ -5550,21 +5584,38 @@ def _sync_kardex_venta_hielo(
     )
 
 
-def _recalcular_stock_insumo_hielo(conn, insumo_codigo: str) -> float:
-    """Recalcula el stock físico de un insumo de empaque de hielo a partir de su kardex."""
-    cod = (insumo_codigo or "").strip().upper()
+def _recalcular_stock_item_unificado(conn, codigo: str) -> float:
+    """Fuente única de verdad (v8.0): recalcula stock desde `movimientos_inv` y sincroniza `items` + `hielo_insumos`."""
+    cod = (codigo or "").strip().upper()
     if not cod:
         return 0.0
-    r = conn.execute(
+    it = conn.execute("SELECT id FROM items WHERE codigo=?", (cod,)).fetchone()
+    if it:
+        r = conn.execute(
+            "SELECT COALESCE(SUM(cantidad), 0) AS saldo FROM movimientos_inv WHERE item_id=?",
+            (int(it["id"]),),
+        ).fetchone()
+        saldo = round(float(r["saldo"] or 0.0), 4)
+        conn.execute("UPDATE items SET stock=? WHERE id=?", (saldo, int(it["id"])))
+        if conn.execute("SELECT 1 FROM hielo_insumos WHERE codigo=?", (cod,)).fetchone():
+            conn.execute("UPDATE hielo_insumos SET stock_actual=? WHERE codigo=?", (saldo, cod))
+        return saldo
+    # Respaldo solo si el código no existe aún en items
+    r2_hi = conn.execute(
         "SELECT "
         "COALESCE(SUM(CASE WHEN tipo IN ('COMPRA','AJUSTE_ENTRADA') THEN cantidad ELSE 0 END), 0) - "
         "COALESCE(SUM(CASE WHEN tipo IN ('CONSUMO_VENTA','MERMA','AJUSTE_SALIDA') THEN cantidad ELSE 0 END), 0) "
         "AS saldo FROM hielo_insumos_mov WHERE insumo_codigo=?",
         (cod,),
     ).fetchone()
-    saldo = round(float(r["saldo"] or 0.0), 3)
-    conn.execute("UPDATE hielo_insumos SET stock_actual=? WHERE codigo=?", (saldo, cod))
-    return saldo
+    saldo_hi = round(float(r2_hi["saldo"] or 0.0), 3)
+    conn.execute("UPDATE hielo_insumos SET stock_actual=? WHERE codigo=?", (saldo_hi, cod))
+    return saldo_hi
+
+
+def _recalcular_stock_insumo_hielo(conn, insumo_codigo: str) -> float:
+    """Alias retrocompatible que delega al cálculo unificado v8.0 (`movimientos_inv`)."""
+    return _recalcular_stock_item_unificado(conn, insumo_codigo)
 
 
 def _sync_insumos_venta_hielo(
@@ -5578,7 +5629,7 @@ def _sync_insumos_venta_hielo(
     creado_por: str = "",
     estado_entrega: str = "ENTREGADO",
 ) -> None:
-    """Descuenta insumos de empaque (bolsa, precinto, etc.) solo cuando el pedido está ENTREGADO."""
+    """Descuenta insumos de empaque (bolsa, precinto, etc.) en el libro unificado solo al ENTREGAR."""
     prev_cods = [
         r["insumo_codigo"]
         for r in conn.execute(
@@ -5586,41 +5637,75 @@ def _sync_insumos_venta_hielo(
             (int(venta_id),),
         ).fetchall()
     ]
+    prev_cods_inv = [
+        r["codigo"]
+        for r in conn.execute(
+            "SELECT DISTINCT i.codigo FROM movimientos_inv m JOIN items i ON i.id = m.item_id WHERE m.hielo_venta_id=?",
+            (int(venta_id),),
+        ).fetchall()
+    ]
+    conn.execute("DELETE FROM movimientos_inv WHERE hielo_venta_id=?", (int(venta_id),))
     conn.execute("DELETE FROM hielo_insumos_mov WHERE venta_id=?", (int(venta_id),))
 
-    touched = set(prev_cods)
+    touched = set(prev_cods) | set(prev_cods_inv)
     if (estado_entrega or "ENTREGADO").strip().upper() != "PROGRAMADO":
         prod_cod = (producto or "").strip().upper()
         total_bolsas = max(0, int(cantidad or 0)) + max(0, int(bonificacion or 0))
         if total_bolsas > 0:
             bom_rows = rows(conn.execute(
-                "SELECT b.insumo_codigo, b.cantidad_por_bolsa, COALESCE(i.costo_unit, 0) AS costo_unit "
-                "FROM hielo_insumos_bom b "
-                "LEFT JOIN hielo_insumos i ON i.codigo = b.insumo_codigo "
+                "SELECT b.item_codigo AS insumo_codigo, b.cantidad AS cantidad_por_bolsa, "
+                "i.id AS item_id, "
+                "COALESCE(NULLIF(i.costo_promedio, 0), (SELECT costo_unit FROM hielo_insumos hi WHERE hi.codigo = i.codigo), 0) AS costo_unit "
+                "FROM producto_bom b "
+                "JOIN items i ON i.codigo = b.item_codigo "
                 "WHERE b.producto_codigo=? AND COALESCE(i.activo, 1)=1",
                 (prod_cod,),
             ))
+            if not bom_rows:
+                bom_rows = rows(conn.execute(
+                    "SELECT b.insumo_codigo, b.cantidad_por_bolsa, "
+                    "(SELECT id FROM items it WHERE it.codigo = b.insumo_codigo) AS item_id, "
+                    "COALESCE(i.costo_unit, 0) AS costo_unit "
+                    "FROM hielo_insumos_bom b "
+                    "LEFT JOIN hielo_insumos i ON i.codigo = b.insumo_codigo "
+                    "WHERE b.producto_codigo=? AND COALESCE(i.activo, 1)=1",
+                    (prod_cod,),
+                ))
             nota_bono = f" (+{int(bonificacion)} bono)" if int(bonificacion or 0) > 0 else ""
+            ref_txt = f"Venta #{venta_id} — {cliente_nombre[:70]}{nota_bono}"
             for br in bom_rows:
                 icod = str(br["insumo_codigo"] or "").strip().upper()
                 factor = float(br["cantidad_por_bolsa"] or 0.0)
                 qty_cons = round(total_bolsas * factor, 3)
                 if not icod or qty_cons <= 0:
                     continue
-                costo_tot = r2(qty_cons * float(br["costo_unit"] or 0.0))
-                conn.execute(
-                    "INSERT INTO hielo_insumos_mov("
-                    "fecha, insumo_codigo, tipo, cantidad, venta_id, costo_total, notas, creado_por"
-                    ") VALUES (?,?,?,?,?,?,?,?)",
-                    (
-                        str(fecha)[:10], icod, "CONSUMO_VENTA", qty_cons, int(venta_id),
-                        costo_tot, f"Venta #{venta_id} — {cliente_nombre[:70]}{nota_bono}", (creado_por or "")[:64],
-                    ),
-                )
+                cu = float(br["costo_unit"] or 0.0)
+                costo_tot = r2(qty_cons * cu)
+                him_id = None
+                if conn.execute("SELECT 1 FROM hielo_insumos WHERE codigo=?", (icod,)).fetchone():
+                    him_id = int(conn.execute(
+                        "INSERT INTO hielo_insumos_mov("
+                        "fecha, insumo_codigo, tipo, cantidad, venta_id, costo_total, notas, creado_por"
+                        ") VALUES (?,?,?,?,?,?,?,?)",
+                        (
+                            str(fecha)[:10], icod, "CONSUMO_VENTA", qty_cons, int(venta_id),
+                            costo_tot, ref_txt, (creado_por or "")[:64],
+                        ),
+                    ).lastrowid)
+                if br.get("item_id"):
+                    conn.execute(
+                        "INSERT INTO movimientos_inv("
+                        "fecha, item_id, tipo, cantidad, costo_unit, referencia, hielo_venta_id, hielo_insumo_mov_id"
+                        ") VALUES (?,?,?,?,?,?,?,?)",
+                        (
+                            str(fecha)[:10], int(br["item_id"]), "CONSUMO_VENTA",
+                            -qty_cons, round(cu, 4), ref_txt[:140], int(venta_id), him_id,
+                        ),
+                    )
                 touched.add(icod)
 
     for icod in touched:
-        _recalcular_stock_insumo_hielo(conn, icod)
+        _recalcular_stock_item_unificado(conn, icod)
 
 
 def listar_insumos_hielo(conn, limit_movs: int = 80) -> Dict[str, Any]:
@@ -5742,6 +5827,20 @@ def guardar_insumo_hielo(
             "VALUES (?,?,?,0,?,?,?,?)",
             (cod, nom, uni, smin, cu, act, (notas or "").strip()[:240]),
         )
+    it_ex = conn.execute("SELECT id FROM items WHERE codigo=?", (cod,)).fetchone()
+    if it_ex:
+        conn.execute(
+            "UPDATE items SET nombre=?, unidad=?, stock_minimo=?, "
+            "costo_promedio=CASE WHEN ?>0 THEN ? ELSE costo_promedio END, "
+            "linea_negocio='HIELO', activo=? WHERE id=?",
+            (nom, uni, smin, cu, round(cu, 4), act, int(it_ex["id"])),
+        )
+    else:
+        conn.execute(
+            "INSERT INTO items(codigo, nombre, tipo, unidad, stock, costo_promedio, stock_minimo, cuenta_pcge, linea_negocio, activo) "
+            "VALUES (?,?, 'EMPAQUE_HIELO', ?, 0, ?, ?, '2611', 'HIELO', ?)",
+            (cod, nom, uni, round(cu, 4), smin, act),
+        )
     return cod
 
 
@@ -5806,16 +5905,37 @@ def registrar_mov_insumo_hielo(
     if qty <= 0:
         raise BusinessError("La cantidad debe ser mayor a 0.")
     ctot = r2(max(0.0, float(costo_total or 0.0)))
+    cu_mov = round(ctot / qty, 4) if (tp == "COMPRA" and ctot > 0) else round(float(ins["costo_unit"] or 0.0), 4)
     if tp == "COMPRA" and ctot > 0:
-        nuevo_cu = round(ctot / qty, 4)
-        conn.execute("UPDATE hielo_insumos SET costo_unit=? WHERE codigo=?", (nuevo_cu, icod))
+        conn.execute("UPDATE hielo_insumos SET costo_unit=? WHERE codigo=?", (cu_mov, icod))
     mid = int(conn.execute(
         "INSERT INTO hielo_insumos_mov("
         "fecha, insumo_codigo, tipo, cantidad, venta_id, costo_total, notas, creado_por"
         ") VALUES (?,?,?,?,NULL,?,?,?)",
         (fecha[:10], icod, tp, qty, ctot, (notas or "").strip()[:240], (creado_por or "")[:64]),
     ).lastrowid)
-    _recalcular_stock_insumo_hielo(conn, icod)
+    it_row = conn.execute("SELECT id FROM items WHERE codigo=?", (icod,)).fetchone()
+    if not it_row:
+        it_id_val = int(conn.execute(
+            "INSERT INTO items(codigo, nombre, tipo, unidad, stock, costo_promedio, stock_minimo, cuenta_pcge, linea_negocio, activo) "
+            "VALUES (?,?, 'EMPAQUE_HIELO', ?, 0, ?, ?, '2611', 'HIELO', 1)",
+            (icod, ins["nombre"], ins["unidad"] or "und", cu_mov, float(ins["stock_minimo"] or 0.0)),
+        ).lastrowid)
+    else:
+        it_id_val = int(it_row["id"])
+    signed_qty = qty if tp in ("COMPRA", "AJUSTE_ENTRADA") else -qty
+    conn.execute(
+        "INSERT INTO movimientos_inv("
+        "fecha, item_id, tipo, cantidad, costo_unit, referencia, hielo_insumo_mov_id"
+        ") VALUES (?,?,?,?,?,?,?)",
+        (
+            fecha[:10], it_id_val, "INGRESO" if tp in ("COMPRA", "AJUSTE_ENTRADA") else tp,
+            signed_qty, cu_mov, ((notas or f"{tp} {icod}")[:140]), mid,
+        ),
+    )
+    if tp == "COMPRA" and ctot > 0:
+        conn.execute("UPDATE items SET costo_promedio=? WHERE id=?", (cu_mov, it_id_val))
+    _recalcular_stock_item_unificado(conn, icod)
     if registrar_gasto and tp == "COMPRA" and ctot > 0:
         desc = f"Compra {qty:g} {ins['unidad']} {ins['nombre']}"
         crear_gasto_hielo(
@@ -5828,6 +5948,9 @@ def registrar_mov_insumo_hielo(
             medio_pago=medio_pago or "EFECTIVO",
             observaciones=(notas or f"Desde movimiento insumo #{mid}")[:240],
             creado_por=creado_por,
+            item_id=it_id_val,
+            item_cantidad=qty,
+            registrar_en_almacen=False,
         )
     return mid
 
@@ -5838,18 +5961,21 @@ def eliminar_mov_insumo_hielo(conn, mov_id: int) -> None:
         raise BusinessError("Movimiento de insumo no encontrado.")
     if row["venta_id"] is not None:
         raise BusinessError("Este consumo proviene de una venta entregada; edita o anula la venta para ajustarlo.")
+    conn.execute("DELETE FROM movimientos_inv WHERE hielo_insumo_mov_id=?", (int(mov_id),))
     conn.execute("DELETE FROM hielo_insumos_mov WHERE id=?", (int(mov_id),))
-    _recalcular_stock_insumo_hielo(conn, row["insumo_codigo"])
+    _recalcular_stock_item_unificado(conn, row["insumo_codigo"])
 
 
 def _sync_disponible_web_paralelo(conn, prod_cod: str) -> None:
+    st = stock_hielo_actual(conn).get(prod_cod, {}).get("stock_actual", 0)
+    # v8.0: mantener productos.stock_actual siempre sincronizado con el Kardex de producto terminado
+    conn.execute("UPDATE productos SET stock_actual=? WHERE codigo=?", (float(st), prod_cod))
     row = conn.execute(
         "SELECT publicar_web, control_stock_web, disponible_web FROM productos WHERE codigo=?",
         (prod_cod,),
     ).fetchone()
     if not row or int(row["control_stock_web"] or 0) != 1:
         return
-    st = stock_hielo_actual(conn).get(prod_cod, {}).get("stock_actual", 0)
     esperada = 1 if st > 0 else 0
     if int(row["disponible_web"] if row["disponible_web"] is not None else 1) != esperada:
         conn.execute("UPDATE productos SET disponible_web=? WHERE codigo=?", (esperada, prod_cod))
@@ -6596,17 +6722,23 @@ def _sincronizar_gasto_a_almacen(
     cu = (m / qty) if qty > 0 else 0.0
     ref = f"Gasto #{int(gasto_id)} · {(descripcion or '').strip()[:60]}"
     inv_ingreso(conn, int(item_id), str(fecha)[:10], qty, cu, ref)
+    mv_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    him_id = None
     sinc_hielo = False
     if conn.execute("SELECT 1 FROM hielo_insumos WHERE codigo=?", (it["codigo"],)).fetchone():
-        conn.execute(
+        him_id = int(conn.execute(
             "INSERT INTO hielo_insumos_mov(fecha, insumo_codigo, tipo, cantidad, venta_id, costo_total, notas, creado_por) "
             "VALUES (?,?, 'COMPRA', ?, NULL, ?, ?, ?)",
             (str(fecha)[:10], it["codigo"], qty, m, ref, (creado_por or "")[:64]),
-        )
+        ).lastrowid)
         if m > 0:
             conn.execute("UPDATE hielo_insumos SET costo_unit=? WHERE codigo=?", (round(cu, 4), it["codigo"]))
-        _recalcular_stock_insumo_hielo(conn, it["codigo"])
         sinc_hielo = True
+    conn.execute(
+        "UPDATE movimientos_inv SET hielo_gasto_id=?, hielo_insumo_mov_id=? WHERE id=?",
+        (int(gasto_id), him_id, int(mv_id)),
+    )
+    _recalcular_stock_item_unificado(conn, it["codigo"])
     return {"codigo": it["codigo"], "nombre": it["nombre"], "cantidad": qty, "sincronizado_hielo": sinc_hielo}
 
 
@@ -6623,6 +6755,11 @@ def crear_gasto_hielo(
     item_id: Optional[int] = None,
     item_cantidad: float = 0.0,
     registrar_en_almacen: bool = True,
+    tiene_comprobante: bool = False,
+    tipo_comprobante: str = "",
+    serie_comprobante: str = "",
+    numero_comprobante: str = "",
+    ruc_proveedor: str = "",
 ) -> int:
     parse_date(fecha)
     desc = (descripcion or "").strip()
@@ -6643,11 +6780,13 @@ def crear_gasto_hielo(
         it_row = conn.execute("SELECT id, codigo, nombre FROM items WHERE id=?", (int(item_id),)).fetchone()
         if not it_row:
             raise BusinessError("Insumo seleccionado para almacén no existe.")
+    tc_val = 1 if tiene_comprobante else 0
     gid = int(conn.execute(
         "INSERT INTO hielo_gastos("
         "fecha, categoria, descripcion, proveedor, monto, medio_pago, periodo_contable, observaciones, creado_por, "
-        "item_id, item_cantidad, item_codigo, item_nombre"
-        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "item_id, item_cantidad, item_codigo, item_nombre, "
+        "tiene_comprobante, tipo_comprobante, serie_comprobante, numero_comprobante, ruc_proveedor"
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             fecha[:10], cat, desc[:200], (proveedor or "").strip()[:120],
             r2(m), medio, fase_op, (observaciones or "").strip()[:300], creado_por[:64],
@@ -6655,6 +6794,11 @@ def crear_gasto_hielo(
             qty if it_row else None,
             it_row["codigo"] if it_row else "",
             it_row["nombre"] if it_row else "",
+            tc_val,
+            (tipo_comprobante or "").strip()[:20] if tc_val else "",
+            (serie_comprobante or "").strip()[:20] if tc_val else "",
+            (numero_comprobante or "").strip()[:24] if tc_val else "",
+            (ruc_proveedor or "").strip()[:20] if tc_val else "",
         ),
     ).lastrowid)
     if it_row and registrar_en_almacen:
@@ -6760,9 +6904,18 @@ def actualizar_gasto_hielo(
     proveedor: str = "",
     medio_pago: str = "EFECTIVO",
     observaciones: str = "",
+    tiene_comprobante: Optional[bool] = None,
+    tipo_comprobante: str = "",
+    serie_comprobante: str = "",
+    numero_comprobante: str = "",
+    ruc_proveedor: str = "",
 ) -> None:
     prev = conn.execute(
-        "SELECT id, item_id, item_codigo, item_cantidad FROM hielo_gastos WHERE id=?",
+        "SELECT id, item_id, item_codigo, item_cantidad, "
+        "COALESCE(tiene_comprobante, 0) AS tc, COALESCE(tipo_comprobante, '') AS tdoc, "
+        "COALESCE(serie_comprobante, '') AS sdoc, COALESCE(numero_comprobante, '') AS ndoc, "
+        "COALESCE(ruc_proveedor, '') AS rdoc "
+        "FROM hielo_gastos WHERE id=?",
         (int(gasto_id),),
     ).fetchone()
     if not prev:
@@ -6776,13 +6929,24 @@ def actualizar_gasto_hielo(
         raise BusinessError("El monto del gasto debe ser mayor a 0.")
     cat = (categoria or "Otros").strip()[:80]
     medio = (medio_pago or "EFECTIVO").strip().upper()
+    if tiene_comprobante is None:
+        tc_val = int(prev["tc"] or 0)
+        td_val, sd_val, nd_val, rd_val = prev["tdoc"], prev["sdoc"], prev["ndoc"], prev["rdoc"]
+    else:
+        tc_val = 1 if tiene_comprobante else 0
+        td_val = (tipo_comprobante or "").strip()[:20] if tc_val else ""
+        sd_val = (serie_comprobante or "").strip()[:20] if tc_val else ""
+        nd_val = (numero_comprobante or "").strip()[:24] if tc_val else ""
+        rd_val = (ruc_proveedor or "").strip()[:20] if tc_val else ""
     conn.execute(
         "UPDATE hielo_gastos SET "
-        "fecha=?, categoria=?, descripcion=?, proveedor=?, monto=?, medio_pago=?, observaciones=? "
+        "fecha=?, categoria=?, descripcion=?, proveedor=?, monto=?, medio_pago=?, observaciones=?, "
+        "tiene_comprobante=?, tipo_comprobante=?, serie_comprobante=?, numero_comprobante=?, ruc_proveedor=? "
         "WHERE id=?",
         (
             fecha[:10], cat, desc[:200], (proveedor or "").strip()[:120],
-            r2(m), medio, (observaciones or "").strip()[:300], int(gasto_id),
+            r2(m), medio, (observaciones or "").strip()[:300],
+            tc_val, td_val, sd_val, nd_val, rd_val, int(gasto_id),
         ),
     )
     # v6.6.0: mantener sincronizado el costo/fecha del movimiento de almacén vinculado
@@ -6997,8 +7161,22 @@ def egresos_unificados_listado(
 
     unif: List[Dict[str, Any]] = []
     for idx, g in enumerate(gastos_rapidos):
+        tc_g = int(g.get("tiene_comprobante") or 0)
+        if tc_g == 1:
+            t_lbl = (g.get("tipo_comprobante") or "DOC").strip()
+            s_lbl = (g.get("serie_comprobante") or "").strip()
+            n_lbl = (g.get("numero_comprobante") or "").strip()
+            sn_lbl = f"{s_lbl}-{n_lbl}" if (s_lbl and n_lbl) else (s_lbl or n_lbl)
+            doc_g = f"{t_lbl} · {sn_lbl}".strip(" ·")
+        else:
+            doc_g = "Sin comprobante"
         unif.append({
             "origen": "SIN_FACTURA",
+            "tiene_comprobante": tc_g,
+            "tipo_comprobante": g.get("tipo_comprobante") or "",
+            "serie_comprobante": g.get("serie_comprobante") or "",
+            "numero_comprobante": g.get("numero_comprobante") or "",
+            "ruc_proveedor": g.get("ruc_proveedor") or "",
             "id": int(g["id"]),
             "idx_rapido": idx,
             "fecha": g.get("fecha") or "",
@@ -7008,7 +7186,7 @@ def egresos_unificados_listado(
             "proveedor": g.get("proveedor") or "",
             "medio_pago": g.get("medio_pago") or "EFECTIVO",
             "monto": r2(float(g.get("monto") or 0.0)),
-            "doc_label": "Sin factura",
+            "doc_label": doc_g,
             "item_id": g.get("item_id"),
             "item_codigo": g.get("item_codigo") or "",
             "item_cantidad": g.get("item_cantidad") or 0,
@@ -7020,9 +7198,14 @@ def egresos_unificados_listado(
     for c in compras_filt:
         num = c.get("numero") or c.get("constancia") or ""
         ser = c.get("serie") or ""
-        doc_lbl = f"{c.get('tipo_doc', '')} · {ser}-{num}" if (ser or num) else str(c.get("tipo_doc", "DOC"))
+        doc_lbl = f"{c.get('tipo_doc', '')} · {ser}-{num}" if (ser or num) else str(c.get('tipo_doc', 'DOC'))
         unif.append({
             "origen": "CON_FACTURA",
+            "tiene_comprobante": 1,
+            "tipo_comprobante": c.get("tipo_doc") or "",
+            "serie_comprobante": ser,
+            "numero_comprobante": num,
+            "ruc_proveedor": c.get("prov_doc_num") or "",
             "id": int(c["id"]),
             "idx_rapido": -1,
             "fecha": c.get("fecha") or "",
@@ -7054,25 +7237,20 @@ def eliminar_gasto_hielo(conn, gasto_id: int) -> None:
     conn.execute("DELETE FROM hielo_gastos WHERE id=?", (int(gasto_id),))
     if prev["item_id"]:
         like_ref = f"Gasto #{int(gasto_id)}%"
-        del_mv = conn.execute(
-            "DELETE FROM movimientos_inv WHERE item_id=? AND referencia LIKE ?",
-            (int(prev["item_id"]), like_ref),
+        conn.execute(
+            "DELETE FROM movimientos_inv WHERE hielo_gasto_id=? OR (item_id=? AND referencia LIKE ?)",
+            (int(gasto_id), int(prev["item_id"]), like_ref),
         )
-        if del_mv.rowcount > 0:
-            saldo_it = conn.execute(
-                "SELECT COALESCE(SUM(cantidad), 0) FROM movimientos_inv WHERE item_id=?",
-                (int(prev["item_id"]),),
-            ).fetchone()[0]
-            conn.execute(
-                "UPDATE items SET stock=? WHERE id=?",
-                (round(float(saldo_it or 0.0), 4), int(prev["item_id"])),
-            )
         if prev["item_codigo"]:
             conn.execute(
                 "DELETE FROM hielo_insumos_mov WHERE notas LIKE ?",
                 (like_ref,),
             )
-            _recalcular_stock_insumo_hielo(conn, prev["item_codigo"])
+            _recalcular_stock_item_unificado(conn, prev["item_codigo"])
+        else:
+            r_cod = conn.execute("SELECT codigo FROM items WHERE id=?", (int(prev["item_id"]),)).fetchone()
+            if r_cod:
+                _recalcular_stock_item_unificado(conn, r_cod["codigo"])
 
 
 def crear_mov_stock_hielo(

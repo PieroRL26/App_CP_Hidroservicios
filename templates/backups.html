@@ -20,6 +20,26 @@
   <a href="/backups/descargar-actual" class="btn btn-success btn-sm text-white shrink-0">📥 Descargar .db</a>
 </section>
 
+{% if punto_restauracion_v80 %}
+<section class="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+  <div class="space-y-0.5 text-xs text-emerald-950">
+    <div class="font-extrabold text-sm flex items-center gap-2">
+      <span>🛡️ Punto de Restauración Pre-Unificación Fase B (v8.0)</span>
+      <span class="pill pill-green">Protegido</span>
+    </div>
+    <div>Respaldo automático creado antes de unificar almacén, ventas y gastos en v8.0.0: <code class="font-mono font-bold">{{ punto_restauracion_v80.filename }}</code> ({{ punto_restauracion_v80.size_kb }} KB · {{ punto_restauracion_v80.modified }}).</div>
+  </div>
+  <div class="flex flex-wrap gap-2 shrink-0">
+    <a href="/backups/descargar/{{ punto_restauracion_v80.filename }}" class="btn btn-xs btn-outline border-emerald-600 text-emerald-900 bg-white">⬇️ Descargar .db</a>
+    <form method="post" action="/backups/restaurar" class="inline" onsubmit="return confirm('¿Restaurar tus datos exactamente al punto previo a v8.0.0 (Fase B)?')">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="filename" value="{{ punto_restauracion_v80.filename }}" />
+      <button type="submit" class="btn btn-xs btn-warning">♻️ Restaurar a v7.0.0</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+
 {% if punto_restauracion_v70 %}
 <section class="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
   <div class="space-y-0.5 text-xs text-emerald-950">

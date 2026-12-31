@@ -1192,6 +1192,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_v61_insumos_y_bom_unificado(conn)
         _migrar_v66_conexiones(conn, db_path)
         _migrar_v70_fase_a(conn, db_path)
+        _migrar_v80_fase_b(conn, db_path)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1945,6 +1946,296 @@ def _migrar_v70_fase_a(conn: sqlite3.Connection, db_path: Path | None = None) ->
             (backup_name,),
         )
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v70_fase_a', '1')")
+
+
+def _migrar_v80_fase_b(conn: sqlite3.Connection, db_path: Path | None = None) -> None:
+    """Migración idempotente v8.0.0 (Fase B):
+    - Columnas aditivas para unificación real de almacén, ventas y gastos (sin eliminar tablas/datos).
+    - Vistas canónicas SQLite: v_libro_gastos y v_libro_ventas.
+    - Reconciliación única items.stock == hielo_insumos.stock_actual y productos.stock_actual == hielo_stock_mov.
+    - Clasificación de items.linea_negocio para eliminar falsas alertas de líneas en pausa.
+    - Punto de restauración protegido automático: pre_v80_fase_b.
+    """
+    import re as _re
+
+    def _ensure_cols(table: str, specs: list[tuple[str, str]]) -> None:
+        existentes = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        for col_name, col_def in specs:
+            if col_name not in existentes:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}")
+
+    _ensure_cols("items", [
+        ("linea_negocio", "TEXT DEFAULT 'PLANTA_OI'"),
+        ("activo", "INTEGER DEFAULT 1"),
+    ])
+    _ensure_cols("movimientos_inv", [
+        ("hielo_venta_id", "INTEGER"),
+        ("hielo_insumo_mov_id", "INTEGER"),
+        ("hielo_gasto_id", "INTEGER"),
+    ])
+    _ensure_cols("hielo_gastos", [
+        ("tiene_comprobante", "INTEGER DEFAULT 0"),
+        ("tipo_comprobante", "TEXT DEFAULT ''"),
+        ("serie_comprobante", "TEXT DEFAULT ''"),
+        ("numero_comprobante", "TEXT DEFAULT ''"),
+        ("ruc_proveedor", "TEXT DEFAULT ''"),
+    ])
+
+    # Clasificación idempotente por línea de negocio
+    conn.execute(
+        "UPDATE items SET linea_negocio='HIELO' "
+        "WHERE tipo='EMPAQUE_HIELO' OR codigo IN ('BOLSA_15KG','BOLSA_3KG','PRECINTO_HIELO')"
+    )
+    conn.execute("UPDATE items SET linea_negocio='AGUA' WHERE codigo='DISPV'")
+    conn.execute(
+        "UPDATE items SET linea_negocio='PLANTA_OI' "
+        "WHERE codigo IN ('BOT10','TAPA10','PREC10','ETIQ10','BID20N','TAPA20','PREC20','ETIQ20','CANO20','DET','SAN','AI','CART2')"
+    )
+
+    # Vistas canónicas SQLite (siempre recreadas de forma idempotente)
+    conn.execute("DROP VIEW IF EXISTS v_libro_gastos")
+    conn.execute("""
+        CREATE VIEW v_libro_gastos AS
+        SELECT
+            'G-' || hg.id AS uid,
+            CASE WHEN COALESCE(hg.tiene_comprobante, 0) = 1 THEN 'CON_COMPROBANTE' ELSE 'SIN_FACTURA' END AS origen,
+            hg.id AS id,
+            hg.fecha AS fecha,
+            COALESCE(NULLIF(TRIM(hg.periodo_contable), ''), 'PREOPERATIVO') AS fase,
+            COALESCE(hg.tiene_comprobante, 0) AS tiene_comprobante,
+            CASE
+                WHEN COALESCE(hg.tiene_comprobante, 0) = 1
+                THEN TRIM(
+                    COALESCE(NULLIF(TRIM(hg.tipo_comprobante), ''), 'DOC') || ' ' ||
+                    COALESCE(TRIM(hg.serie_comprobante), '') ||
+                    CASE WHEN TRIM(COALESCE(hg.serie_comprobante, '')) != '' AND TRIM(COALESCE(hg.numero_comprobante, '')) != '' THEN '-' ELSE '' END ||
+                    COALESCE(TRIM(hg.numero_comprobante), '')
+                )
+                ELSE 'Sin comprobante'
+            END AS doc_label,
+            COALESCE(hg.categoria, 'Otros') AS categoria,
+            COALESCE(hg.descripcion, '') AS descripcion,
+            COALESCE(hg.proveedor, '') AS proveedor,
+            COALESCE(hg.ruc_proveedor, '') AS ruc_proveedor,
+            COALESCE(hg.medio_pago, 'EFECTIVO') AS medio_pago,
+            ROUND(COALESCE(hg.monto, 0.0), 2) AS monto,
+            0.0 AS credito_fiscal,
+            hg.item_id AS item_id,
+            COALESCE(hg.item_codigo, '') AS item_codigo,
+            COALESCE(hg.item_cantidad, 0.0) AS item_cantidad
+        FROM hielo_gastos hg
+        WHERE hg.compra_oficial_id IS NULL
+        UNION ALL
+        SELECT
+            'C-' || c.id AS uid,
+            'CON_FACTURA' AS origen,
+            c.id AS id,
+            c.fecha AS fecha,
+            COALESCE(NULLIF(TRIM(c.periodo_contable), ''), 'OPERATIVO') AS fase,
+            1 AS tiene_comprobante,
+            TRIM(
+                COALESCE(NULLIF(TRIM(c.tipo_doc), ''), 'DOC') || ' ' ||
+                COALESCE(TRIM(c.serie), '') ||
+                CASE WHEN TRIM(COALESCE(c.serie, '')) != '' AND TRIM(COALESCE(c.numero, '')) != '' THEN '-' ELSE '' END ||
+                COALESCE(TRIM(c.numero), '')
+            ) AS doc_label,
+            COALESCE(c.categoria, '') AS categoria,
+            COALESCE(c.descripcion, c.categoria, '') AS descripcion,
+            COALESCE(c.prov_nombre, '') AS proveedor,
+            COALESCE(c.prov_doc_num, '') AS ruc_proveedor,
+            COALESCE(c.medio_pago, '') AS medio_pago,
+            ROUND(COALESCE(c.total, 0.0), 2) AS monto,
+            ROUND(COALESCE(c.credito_fiscal, 0.0), 2) AS credito_fiscal,
+            c.item_id AS item_id,
+            '' AS item_codigo,
+            COALESCE(c.item_cantidad, 0.0) AS item_cantidad
+        FROM compras c
+    """)
+
+    conn.execute("DROP VIEW IF EXISTS v_libro_ventas")
+    conn.execute("""
+        CREATE VIEW v_libro_ventas AS
+        SELECT
+            'HV-' || hv.id AS uid,
+            'DIRECTA_PEDIDO' AS origen,
+            hv.id AS id,
+            hv.fecha AS fecha,
+            hv.cliente_id AS cliente_id,
+            COALESCE(hv.cliente_nombre, '') AS cliente_nombre,
+            COALESCE(hv.distrito, '') AS distrito,
+            CAST(COALESCE(hv.cantidad, 0) AS TEXT) || 'x ' || COALESCE(hv.producto, '') AS producto_resumen,
+            ROUND(COALESCE(hv.total, 0.0), 2) AS total,
+            ROUND(COALESCE(hv.pagado, 0.0), 2) AS pagado,
+            COALESCE(hv.estado_pago, 'PENDIENTE') AS estado_pago,
+            COALESCE(hv.estado_entrega, 'ENTREGADO') AS estado_entrega,
+            COALESCE(hv.anulada, 0) AS anulada,
+            CASE
+                WHEN hv.venta_oficial_id IS NOT NULL OR TRIM(COALESCE(hv.tipo_comprobante, '')) != '' THEN 1
+                ELSE 0
+            END AS tiene_comprobante,
+            COALESCE(NULLIF(TRIM(hv.periodo_contable), ''), 'PREOPERATIVO') AS fase,
+            hv.venta_oficial_id AS venta_oficial_id
+        FROM hielo_ventas hv
+        UNION ALL
+        SELECT
+            'VO-' || v.id AS uid,
+            'COMPROBANTE_SUNAT' AS origen,
+            v.id AS id,
+            v.fecha AS fecha,
+            v.cliente_id AS cliente_id,
+            COALESCE(c.nombre, '') AS cliente_nombre,
+            COALESCE(c.zona, '') AS distrito,
+            v.serie || '-' || printf('%08d', v.numero) AS producto_resumen,
+            ROUND(COALESCE(v.total, 0.0), 2) AS total,
+            ROUND(COALESCE(v.pagado, 0.0), 2) AS pagado,
+            COALESCE(v.estado_pago, 'PAGADO') AS estado_pago,
+            'ENTREGADO' AS estado_entrega,
+            0 AS anulada,
+            1 AS tiene_comprobante,
+            COALESCE(NULLIF(TRIM(v.periodo_contable), ''), 'OPERATIVO') AS fase,
+            v.id AS venta_oficial_id
+        FROM ventas v
+        JOIN clientes c ON c.id = v.cliente_id
+        WHERE NOT EXISTS (SELECT 1 FROM hielo_ventas hv WHERE hv.venta_oficial_id = v.id)
+    """)
+
+    flag = conn.execute("SELECT valor FROM config WHERE clave='migracion_v80_fase_b'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+
+    target = Path(db_path or DB_PATH)
+    tiene_datos = False
+    try:
+        for tbl in ("hielo_ventas", "hielo_gastos", "ventas", "compras", "clientes"):
+            if conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0] > 0:
+                tiene_datos = True
+                break
+    except sqlite3.OperationalError:
+        tiene_datos = False
+
+    backup_name = ""
+    if tiene_datos and target.exists() and target.stat().st_size > 4096:
+        try:
+            bk_path = crear_backup("pre_v80_fase_b", target)
+            backup_name = bk_path.name
+        except Exception:
+            backup_name = ""
+
+    # 1. Asegurar que todos los insumos de hielo_insumos existan en items (EMPAQUE_HIELO / HIELO)
+    hielo_ins_rows = conn.execute("SELECT * FROM hielo_insumos ORDER BY id ASC").fetchall()
+    for hi in hielo_ins_rows:
+        cod = str(hi["codigo"] or "").strip().upper()
+        if not cod:
+            continue
+        it_ex = conn.execute("SELECT id FROM items WHERE codigo=?", (cod,)).fetchone()
+        if not it_ex:
+            conn.execute(
+                "INSERT INTO items(codigo, nombre, tipo, unidad, stock, costo_promedio, stock_minimo, cuenta_pcge, linea_negocio, activo) "
+                "VALUES (?,?, 'EMPAQUE_HIELO', ?, 0, ?, ?, '2611', 'HIELO', ?)",
+                (
+                    cod, hi["nombre"], hi["unidad"] or "und",
+                    float(hi["costo_unit"] or 0.0), float(hi["stock_minimo"] or 0.0),
+                    int(hi["activo"] if hi["activo"] is not None else 1),
+                ),
+            )
+        else:
+            conn.execute(
+                "UPDATE items SET linea_negocio='HIELO', activo=? WHERE id=?",
+                (int(hi["activo"] if hi["activo"] is not None else 1), int(it_ex["id"])),
+            )
+
+    # 2. Asegurar que todas las recetas hielo_insumos_bom estén en producto_bom
+    for br in conn.execute("SELECT producto_codigo, insumo_codigo, cantidad_por_bolsa FROM hielo_insumos_bom").fetchall():
+        qty_b = float(br["cantidad_por_bolsa"] or 0.0)
+        if qty_b <= 0:
+            continue
+        pcod = str(br["producto_codigo"] or "").strip().upper()
+        icod = str(br["insumo_codigo"] or "").strip().upper()
+        if (
+            conn.execute("SELECT 1 FROM productos WHERE codigo=?", (pcod,)).fetchone()
+            and conn.execute("SELECT 1 FROM items WHERE codigo=?", (icod,)).fetchone()
+        ):
+            conn.execute(
+                "INSERT INTO producto_bom(producto_codigo, item_codigo, cantidad) VALUES (?,?,?) "
+                "ON CONFLICT(producto_codigo, item_codigo) DO NOTHING",
+                (pcod, icod, round(qty_b, 4)),
+            )
+
+    # 3. Reconciliar kardex de empaques (movimientos_inv <-> hielo_insumos_mov)
+    compras_ids = {r[0] for r in conn.execute("SELECT id FROM compras").fetchall()}
+    gastos_ids = {r[0] for r in conn.execute("SELECT id FROM hielo_gastos").fetchall()}
+    for hi in hielo_ins_rows:
+        cod = str(hi["codigo"] or "").strip().upper()
+        it = conn.execute("SELECT id, stock, costo_promedio FROM items WHERE codigo=?", (cod,)).fetchone()
+        if not it:
+            continue
+        hi_movs = conn.execute(
+            "SELECT * FROM hielo_insumos_mov WHERE insumo_codigo=? ORDER BY fecha ASC, id ASC",
+            (cod,),
+        ).fetchall()
+        if hi_movs:
+            conn.execute("DELETE FROM movimientos_inv WHERE item_id=? AND lote_id IS NULL", (int(it["id"]),))
+            for m in hi_movs:
+                es_ent = m["tipo"] in ("COMPRA", "AJUSTE_ENTRADA")
+                qty_raw = float(m["cantidad"] or 0.0)
+                signed_qty = round(qty_raw, 4) if es_ent else -round(qty_raw, 4)
+                ctot = float(m["costo_total"] or 0.0)
+                cu = round(ctot / qty_raw, 4) if (qty_raw > 0 and ctot > 0) else float(hi["costo_unit"] or 0.0)
+                nota = str(m["notas"] or "")
+                cid_match = _re.match(r"^Compra #(\d+)", nota)
+                compra_id_val = int(cid_match.group(1)) if (cid_match and int(cid_match.group(1)) in compras_ids) else None
+                gid_match = _re.match(r"^Gasto #(\d+)", nota)
+                gasto_id_val = int(gid_match.group(1)) if (gid_match and int(gid_match.group(1)) in gastos_ids) else None
+                hv_id_val = int(m["venta_id"]) if m["venta_id"] is not None else None
+                conn.execute(
+                    "INSERT INTO movimientos_inv("
+                    "fecha, item_id, tipo, cantidad, costo_unit, referencia, compra_id, hielo_venta_id, hielo_insumo_mov_id, hielo_gasto_id"
+                    ") VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        str(m["fecha"])[:10], int(it["id"]),
+                        "INGRESO" if es_ent else str(m["tipo"]),
+                        signed_qty, cu, (nota or str(m["tipo"]))[:140],
+                        compra_id_val, hv_id_val, int(m["id"]), gasto_id_val,
+                    ),
+                )
+            saldo = round(float(conn.execute(
+                "SELECT COALESCE(SUM(cantidad), 0) FROM movimientos_inv WHERE item_id=?",
+                (int(it["id"]),),
+            ).fetchone()[0] or 0.0), 4)
+            hi_cu = float(hi["costo_unit"] or 0.0)
+            conn.execute(
+                "UPDATE items SET stock=?, costo_promedio=CASE WHEN ?>0 THEN ? ELSE costo_promedio END WHERE id=?",
+                (saldo, hi_cu, round(hi_cu, 4), int(it["id"])),
+            )
+            conn.execute("UPDATE hielo_insumos SET stock_actual=? WHERE codigo=?", (saldo, cod))
+        else:
+            conn.execute(
+                "UPDATE hielo_insumos SET stock_actual=? WHERE codigo=?",
+                (round(float(it["stock"] or 0.0), 4), cod),
+            )
+
+    # 4. Sincronizar productos.stock_actual desde hielo_stock_mov para todo producto con movimientos
+    ent_tipos = ("PRODUCCION", "COMPRA_STOCK", "AJUSTE_ENTRADA", "DEVOLUCION_VENTA")
+    sal_tipos = ("VENTA", "MERMA", "AJUSTE_SALIDA")
+    stock_prod_map: dict[str, int] = {}
+    for r in conn.execute("SELECT producto, tipo, SUM(cantidad) AS s FROM hielo_stock_mov GROUP BY producto, tipo"):
+        pc = str(r["producto"] or "").strip().upper()
+        if not pc:
+            continue
+        stock_prod_map.setdefault(pc, 0)
+        if r["tipo"] in ent_tipos:
+            stock_prod_map[pc] += int(r["s"] or 0)
+        elif r["tipo"] in sal_tipos:
+            stock_prod_map[pc] -= int(r["s"] or 0)
+    for pc, stk_val in stock_prod_map.items():
+        conn.execute("UPDATE productos SET stock_actual=? WHERE codigo=?", (float(stk_val), pc))
+
+    if backup_name:
+        conn.execute(
+            "INSERT OR REPLACE INTO config(clave, valor) VALUES ('punto_restauracion_v80', ?)",
+            (backup_name,),
+        )
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v80_fase_b', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

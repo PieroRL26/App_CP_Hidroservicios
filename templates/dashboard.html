@@ -50,12 +50,13 @@
   </button>
 
   <button type="button" onclick="abrirDashKpi('stock')" class="kpi-card-clickable bg-white border border-cyan-200 rounded-2xl p-3 sm:p-3.5 shadow-2xs">
+    {% set libre_total = (res_hielo.stock.ICE15KG.stock_disponible or 0) + (res_hielo.stock.ICE3KG.stock_disponible or 0) %}
     <div class="flex items-center justify-between w-full gap-1">
       <span class="text-[10.5px] font-bold uppercase tracking-wider text-cyan-800 truncate">Stock Congeladora 339L</span>
       <span class="kpi-hint text-[10px] font-bold text-sky-600 shrink-0">↗</span>
     </div>
-    <div class="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums mt-1">{{ st_cong.total_bolsas }} bol.</div>
-    <div class="text-[11px] text-slate-500 tabular-nums">1.5kg: {{ st_cong.ICE15KG }} · 3kg: {{ st_cong.ICE3KG }}</div>
+    <div class="text-xl sm:text-2xl font-extrabold {{ 'text-rose-700' if libre_total < 0 else 'text-slate-900' }} tabular-nums mt-1">{{ libre_total }} libre</div>
+    <div class="text-[11px] text-slate-500 tabular-nums">Físico: {{ st_cong.total_bolsas }} bol. (1.5kg: {{ st_cong.ICE15KG }} · 3kg: {{ st_cong.ICE3KG }})</div>
   </button>
 
   <button type="button" onclick="abrirDashKpi('flujo')" class="kpi-card-clickable bg-white border border-slate-200 rounded-2xl p-3 sm:p-3.5 shadow-2xs">
@@ -118,8 +119,9 @@
         </div>
         <div class="text-[11px] text-slate-500">{{ p.distrito }}{% if p.hora_entrega_programada %} · ⏰ {{ p.hora_entrega_programada }}{% endif %}</div>
       </div>
-      <div class="flex items-center gap-2 shrink-0 tabular-nums">
+      <div class="flex items-center gap-1.5 shrink-0 tabular-nums">
         <strong class="text-slate-900">Saldo S/ {{ '%.2f'|format(p.saldo) }}</strong>
+        <a href="/pedidos" class="btn btn-xs btn-success text-white">✅ Atender</a>
         {% if p.maps_link %}<a href="{{ p.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white">🗺️</a>{% endif %}
       </div>
     </div>

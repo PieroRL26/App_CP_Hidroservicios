@@ -58,10 +58,13 @@ def backups_page(request: Request):
         pr_v60_info = next((b for b in backups_list if b["filename"] == pr_v60), None) if pr_v60 else None
         pr_v70 = (ctx["cfg"].get("punto_restauracion_v70") or "").strip()
         pr_v70_info = next((b for b in backups_list if b["filename"] == pr_v70), None) if pr_v70 else None
+        pr_v80 = (ctx["cfg"].get("punto_restauracion_v80") or "").strip()
+        pr_v80_info = next((b for b in backups_list if b["filename"] == pr_v80), None) if pr_v80 else None
         ctx.update({
             "backups": backups_list,
             "punto_restauracion_v60": pr_v60_info,
             "punto_restauracion_v70": pr_v70_info,
+            "punto_restauracion_v80": pr_v80_info,
             "db_size_kb": round(db_file.stat().st_size / 1024, 1) if db_file.exists() else 0.0,
             "db_name": db_file.name,
             "gh_status": gh_status,

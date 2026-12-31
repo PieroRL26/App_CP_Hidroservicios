@@ -1184,6 +1184,11 @@ def post_hielo_gasto(
     next_url: str = Form(""),
     item_id: str = Form(""),
     item_cantidad: str = Form(""),
+    tiene_comprobante: str = Form("0"),
+    tipo_comprobante: str = Form(""),
+    serie_comprobante: str = Form(""),
+    numero_comprobante: str = Form(""),
+    ruc_proveedor: str = Form(""),
 ):
     per = _periodo_valido(periodo or fecha[:7])
     dest_ok = safe_next_url(next_url, f"/hielo?periodo={per}") if (next_url or "").strip() else f"/hielo?periodo={per}"
@@ -1192,6 +1197,7 @@ def post_hielo_gasto(
             user = require_module(request, conn, "hielo")
             it_id_int = int(item_id) if (item_id and str(item_id).strip().isdigit()) else None
             it_qty = float(to_float(item_cantidad) or 0.0) if it_id_int else 0.0
+            tc_flag = str(tiene_comprobante or "").strip().lower() in ("1", "on", "true", "si")
             gid = crear_gasto_hielo(
                 conn,
                 fecha=fecha,
@@ -1204,6 +1210,11 @@ def post_hielo_gasto(
                 creado_por=user.get("usuario", ""),
                 item_id=it_id_int,
                 item_cantidad=it_qty,
+                tiene_comprobante=tc_flag,
+                tipo_comprobante=tipo_comprobante,
+                serie_comprobante=serie_comprobante,
+                numero_comprobante=numero_comprobante,
+                ruc_proveedor=ruc_proveedor,
             )
             extra = f" (+{it_qty:g} al almacén)" if (it_id_int and it_qty > 0) else ""
             security.log_audit(
@@ -1255,6 +1266,11 @@ def post_hielo_gasto_editar(
     observaciones: str = Form(""),
     periodo: str = Form(""),
     next_url: str = Form(""),
+    tiene_comprobante: str = Form("0"),
+    tipo_comprobante: str = Form(""),
+    serie_comprobante: str = Form(""),
+    numero_comprobante: str = Form(""),
+    ruc_proveedor: str = Form(""),
 ):
     per = _periodo_valido(periodo or fecha[:7])
     fallback = f"/hielo?periodo={per}"
@@ -1262,6 +1278,7 @@ def post_hielo_gasto_editar(
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
+            tc_flag = str(tiene_comprobante or "").strip().lower() in ("1", "on", "true", "si")
             actualizar_gasto_hielo(
                 conn,
                 gasto_id=gasto_id,
@@ -1272,6 +1289,11 @@ def post_hielo_gasto_editar(
                 proveedor=proveedor,
                 medio_pago=medio_pago,
                 observaciones=observaciones,
+                tiene_comprobante=tc_flag,
+                tipo_comprobante=tipo_comprobante,
+                serie_comprobante=serie_comprobante,
+                numero_comprobante=numero_comprobante,
+                ruc_proveedor=ruc_proveedor,
             )
             security.log_audit(
                 conn, user, "hielo", "EDITAR_GASTO_HIELO", "hielo_gasto", gasto_id,

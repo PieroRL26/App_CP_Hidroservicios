@@ -2309,10 +2309,10 @@ def test_hielo_kardex_edicion_y_empresa_web_sync(seeded_env, monkeypatch):
             st_end = stock_hielo_actual(conn)
             assert st_end["ICE15KG"]["stock_actual"] == 100
             assert st_end["ICE3KG"]["stock_actual"] == -2
-            # Aislamiento empresa 100% intacto
+            # Aislamiento financiero empresa intacto + movimientos de planta sin tocar (hielo registra consumo empaque unificado v8.0)
             assert conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM ventas").fetchone() == base_v
             assert conn.execute("SELECT COUNT(*), COALESCE(ROUND(SUM(total),2),0) FROM compras").fetchone() == base_c
-            assert conn.execute("SELECT COUNT(*) FROM movimientos_inv").fetchone()[0] == base_m
+            assert conn.execute("SELECT COUNT(*) FROM movimientos_inv WHERE hielo_venta_id IS NULL").fetchone()[0] == base_m
             assert estado_resultados_y_flujo(conn, hoy.year) == base_fin
 
         # 7) Configuración empresa editable + /api/public/catalogo.json + botón publicar web
@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4232,7 +4232,7 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4284,7 +4284,7 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     with database.db_session(seeded_env) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) >= 15000
@@ -4331,7 +4331,7 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
     import routers.deps as deps
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     base_dir = Path(__file__).resolve().parent
     pkg = json.loads((base_dir / "package.json").read_text(encoding="utf-8"))
     assert "tailwindcss" in pkg["devDependencies"] and "daisyui" in pkg["devDependencies"]
@@ -4353,10 +4353,10 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
         # Modo compilado (producción Docker): usa /static/tailwind.min.css sin cdn.tailwindcss.com
         monkeypatch.setitem(deps.templates.env.globals, "has_compiled_css", lambda: True)
         html_prod = client.get("/").text
-        assert "/static/tailwind.min.css?v=7.0.0" in html_prod
+        assert "/static/tailwind.min.css?v=8.0.0" in html_prod
         assert "cdn.tailwindcss.com" not in html_prod
         html_login = client.get("/login").text
-        assert "/static/tailwind.min.css?v=7.0.0" in html_login
+        assert "/static/tailwind.min.css?v=8.0.0" in html_login
         assert "cdn.tailwindcss.com" not in html_login
 
         # Crear pedido PROGRAMADO y venta ENTREGADA para comprobar tarjetas móviles + tablas escritorio
@@ -4399,7 +4399,7 @@ def test_v52_fix_pills_movil_y_botones_info_compactos(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4446,7 +4446,7 @@ def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4555,8 +4555,8 @@ def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
         client.post(f"/hielo/ventas/{vid_prog}/anular", data={"motivo": "Se derritió", "destino_devolucion": "MERMA"}, follow_redirects=False)
         with database.db_session(seeded_env) as conn:
             assert conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='BOLSA_15KG'").fetchone()[0] == 478.0
-            # Inventario oficial completamente intacto
-            assert conn.execute("SELECT COUNT(*) FROM movimientos_inv").fetchone()[0] == mov_inv_antes
+            # Inventario unificado v8.0: hielo_insumos y items coinciden exactamente tras anular MERMA
+            assert conn.execute("SELECT stock FROM items WHERE codigo='BOLSA_15KG'").fetchone()[0] == 478.0
 
         # 7. En modo OPERATIVO emitir Factura sí crea comprobante oficial vinculado y su PDF comercial
         with database.db_session(seeded_env) as conn:
@@ -4693,7 +4693,7 @@ def test_v60_erp_unificado_fases_consolidado_y_punto_restauracion(seeded_env):
     import sunat_exporter
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today().isoformat()
     anio = int(hoy[:4])
     per_iso = hoy[:7]
@@ -4797,7 +4797,7 @@ def test_v61_menu_unico_y_bom_insumos_multiproducto(seeded_env):
     import services
     from models import APP_VERSION, VentaIn, VentaItemIn
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4908,7 +4908,7 @@ def test_v62_modulos_compactos_tarjetas_y_detalle_ampliable(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         from datetime import date as _d
@@ -4998,7 +4998,7 @@ def test_v63_detalle_universal_y_bom_bidireccional(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5071,7 +5071,7 @@ def test_v631_acceso_produccion_y_dropdowns_movil(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
@@ -5129,7 +5129,7 @@ def test_v64_separacion_gastos_y_costos_profesional(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5195,7 +5195,7 @@ def test_v65_gasto_rapido_almacen_duplicados_y_tabs_compras(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5283,7 +5283,7 @@ def test_v66_conexiones_completas_y_backup_migracion(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5419,16 +5419,18 @@ def test_v66_conexiones_completas_y_backup_migracion(seeded_env):
             assert any(a["modulo"] == "Préstamos" for a in alertas)
             assert any(a["modulo"] == "Empaque Hielo" and "insuficiente" in a["texto"].lower() for a in alertas)
 
-        # 6b. Verificar vistas HTML (incluyendo Neto hielo cuando difiere del Kardex oficial)
-        with database.db_session(seeded_env) as conn:
-            conn.execute("UPDATE hielo_insumos SET stock_actual=85 WHERE codigo='PRECINTO_HIELO'")
+        # 6b. Verificar vistas HTML (almacén unificado v8.0: sin divergencia ni 'Neto hielo')
         html_act = client.get("/activos").text
         assert "Equipos de Frío y Hielo" in html_act
         html_cot = client.get("/cotizaciones").text
         assert "modal-convertir-pedido-cot" in html_cot
         html_inv = client.get("/inventario").text
         assert "Stock de Insumos, Empaques y Envases" in html_inv
-        assert "Neto hielo: 85" in html_inv
+        assert "Neto hielo:" not in html_inv
+        with database.db_session(seeded_env) as conn:
+            it_p = conn.execute("SELECT stock FROM items WHERE codigo='PRECINTO_HIELO'").fetchone()[0]
+            hi_p = conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='PRECINTO_HIELO'").fetchone()[0]
+            assert it_p == hi_p
         html_log = client.get("/logistica").text
         assert "Desde Hielo" in html_log
 
@@ -5450,7 +5452,7 @@ def test_v67_prioridades_altas_admin_y_tablas_limpias(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     assert "REPARTIDOR" in security.ROLES
     hoy = date.today().isoformat()
 
@@ -5565,7 +5567,7 @@ def test_v68_simplificacion_y_salud_datos(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5646,7 +5648,7 @@ def test_v70_fase_a_cinco_pantallas_y_backup(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "7.0.0"
+    assert APP_VERSION == "8.0.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5766,6 +5768,142 @@ def test_v70_fase_a_cinco_pantallas_y_backup(seeded_env):
         html_aj = client.get("/ajustes").text
         for link in ("/productos", "/hielo?vista=equipos#equipos", "/backups", "/ajustes#salud", "/tributario"):
             assert f'href="{link}"' in html_aj, f"Falta {link} en /ajustes"
+
+
+def test_v80_fase_b_datos_unificados_y_apariencia(seeded_env):
+    """Valida v8.0.0 (Fase B — unificación real de datos + rediseño visual):
+    1. Migración v8.0.0 crea backup automático pre_v80_fase_b en punto_restauracion_v80 y lo muestra en /backups.
+    2. Libro único de empaques: compra/borrado en insumos y entrega/reversión de ICE15KG mantienen
+       items.stock == hielo_insumos.stock_actual en todo momento, descuadres_empaque == [] y sin 'Neto hielo'.
+    3. Sincronización de producto terminado: crear_mov_stock_hielo y crear_venta_hielo actualizan productos.stock_actual.
+    4. Líneas activas inteligentes: AGUA10 disponible en productos_paralelos_map con agua_reventa=1;
+       0 falsas alertas de Planta OI cuando linea_planta_agua_activa='0' y no hay lotes.
+    5. POST /caja/gasto con tiene_comprobante=1 y 0 consultables en v_libro_gastos, y v_libro_ventas sin doble conteo.
+    6. CSS mobile pill white-space: nowrap !important y barra unificada de búsqueda en /clientes.
+    """
+    from datetime import date
+    import app as erp_app
+    import database
+    import services
+    from models import APP_VERSION
+
+    assert APP_VERSION == "8.0.0"
+    hoy = date.today().isoformat()
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('linea_planta_agua_activa', '0')")
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('linea_agua_reventa_activa', '1')")
+            conn.execute("UPDATE venta_items SET lote_linea_id=NULL")
+            conn.execute("DELETE FROM qc_lecturas")
+            conn.execute("DELETE FROM micro_analisis")
+            conn.execute("DELETE FROM lavados")
+            conn.execute("DELETE FROM descargas")
+            conn.execute("DELETE FROM movimientos_inv")
+            conn.execute("DELETE FROM lote_lineas")
+            conn.execute("DELETE FROM lotes")
+            conn.execute("DELETE FROM hielo_insumos_mov")
+            conn.execute("UPDATE items SET stock=0")
+            conn.execute("UPDATE hielo_insumos SET stock_actual=0")
+
+            # Forzar re-ejecución controlada de migración v8.0.0 con datos
+            cli_id = services.guardar_cliente(conn, {
+                "nombre": "Cliente v80", "doc_tipo": "1", "doc_num": "12345678",
+                "telefono": "900222333", "zona": "Ancón",
+            })
+            vid_lig = conn.execute(
+                "INSERT INTO ventas(fecha, cliente_id, tipo_doc, serie, numero, base, igv, total, pagado, estado_pago, medio_pago, periodo_contable) "
+                "VALUES (?, ?, '03', 'B001', 9801, 12.71, 2.29, 15.0, 15.0, 'PAGADO', 'EFECTIVO', 'PREOPERATIVO')",
+                (hoy, cli_id),
+            ).lastrowid
+            conn.execute(
+                "INSERT INTO hielo_ventas(fecha, cliente_id, cliente_nombre, producto, cantidad, precio_unit, subtotal, total, pagado, estado_pago, estado_entrega, venta_oficial_id, periodo_contable) "
+                "VALUES (?, ?, 'Cliente v80 Lig', 'ICE15KG', 5, 3.0, 15.0, 15.0, 15.0, 'PAGADO', 'ENTREGADO', ?, 'PREOPERATIVO')",
+                (hoy, cli_id, vid_lig),
+            )
+            conn.execute("DELETE FROM config WHERE clave IN ('migracion_v80_fase_b', 'punto_restauracion_v80')")
+            database._migrar_v80_fase_b(conn, seeded_env)
+            pr_v80 = conn.execute("SELECT valor FROM config WHERE clave='punto_restauracion_v80'").fetchone()
+            assert pr_v80 and "pre_v80_fase_b" in pr_v80[0]
+            pr_v80_name = pr_v80[0]
+
+            # Stock unificado en compras, entregas y reversiones
+            mid_b = services.registrar_mov_insumo_hielo(conn, hoy, "BOLSA_15KG", "COMPRA", 100, costo_total=25.0)
+            services.registrar_mov_insumo_hielo(conn, hoy, "PRECINTO_HIELO", "COMPRA", 100, costo_total=3.0)
+            assert conn.execute("SELECT stock FROM items WHERE codigo='BOLSA_15KG'").fetchone()[0] == 100.0
+            assert conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='BOLSA_15KG'").fetchone()[0] == 100.0
+
+            services.crear_mov_stock_hielo(conn, hoy, "ICE15KG", "PRODUCCION", 50, ubicacion="CONGELADORA")
+            assert conn.execute("SELECT stock_actual FROM productos WHERE codigo='ICE15KG'").fetchone()[0] == 50.0
+
+            hv_id = services.crear_venta_hielo(
+                conn, fecha=hoy, cliente_nombre="Cliente v80", telefono="900222333",
+                distrito="Ancón", producto="ICE15KG", cantidad=12, precio_unit=3.0,
+                pagado=36.0, estado_entrega="ENTREGADO",
+            )
+            assert conn.execute("SELECT stock_actual FROM productos WHERE codigo='ICE15KG'").fetchone()[0] == 38.0
+            assert conn.execute("SELECT stock FROM items WHERE codigo='BOLSA_15KG'").fetchone()[0] == 88.0
+            assert conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='BOLSA_15KG'").fetchone()[0] == 88.0
+            assert conn.execute("SELECT stock FROM items WHERE codigo='PRECINTO_HIELO'").fetchone()[0] == 88.0
+
+            # Revertir a PROGRAMADO restaura ambos stocks a 100 y producto a 50
+            services.marcar_venta_hielo_programada(conn, hv_id, fecha_entrega_programada=hoy)
+            assert conn.execute("SELECT stock_actual FROM productos WHERE codigo='ICE15KG'").fetchone()[0] == 50.0
+            assert conn.execute("SELECT stock FROM items WHERE codigo='BOLSA_15KG'").fetchone()[0] == 100.0
+            assert conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='BOLSA_15KG'").fetchone()[0] == 100.0
+            assert services.diagnosticar_salud_datos(conn)["descuadres_empaque"] == []
+
+            # Eliminar compra manual revierte ambos lados
+            services.eliminar_mov_insumo_hielo(conn, mid_b)
+            assert conn.execute("SELECT stock FROM items WHERE codigo='BOLSA_15KG'").fetchone()[0] == 0.0
+            assert conn.execute("SELECT stock_actual FROM hielo_insumos WHERE codigo='BOLSA_15KG'").fetchone()[0] == 0.0
+
+            # Líneas activas inteligentes y 0 falsas alertas Planta OI
+            pmap = services.productos_paralelos_map(conn)
+            assert "AGUA10" in pmap
+            als = services.alertas_sistema(conn)
+            assert not any("Botella PET 10L" in a["texto"] for a in als)
+
+            # Vista canónica v_libro_ventas no duplica la venta ligada
+            cnt_lig = conn.execute("SELECT COUNT(*) FROM v_libro_ventas WHERE venta_oficial_id=?", (vid_lig,)).fetchone()[0]
+            assert cnt_lig == 1
+
+        # POST /caja/gasto con y sin comprobante
+        r1 = client.post("/caja/gasto", data={
+            "fecha": hoy, "categoria": "Otros", "descripcion": "Gasto v80 sin doc",
+            "monto": "10.00", "medio_pago": "EFECTIVO", "tiene_comprobante": "0", "next_url": "/caja",
+        }, follow_redirects=False)
+        assert r1.status_code == 303 and r1.headers["location"].startswith("/caja")
+        r2 = client.post("/caja/gasto", data={
+            "fecha": hoy, "categoria": "Energía / Congeladora", "descripcion": "Gasto v80 con boleta",
+            "monto": "25.00", "medio_pago": "YAPE_PLIN", "tiene_comprobante": "1",
+            "tipo_comprobante": "BOLETA", "serie_comprobante": "B001", "numero_comprobante": "000123",
+            "ruc_proveedor": "20100123456", "next_url": "/caja",
+        }, follow_redirects=False)
+        assert r2.status_code == 303 and r2.headers["location"].startswith("/caja")
+
+        with database.db_session(seeded_env) as conn:
+            vg_rows = conn.execute(
+                "SELECT descripcion, tiene_comprobante, doc_label FROM v_libro_gastos "
+                "WHERE descripcion LIKE 'Gasto v80%' ORDER BY descripcion"
+            ).fetchall()
+            assert len(vg_rows) == 2
+            assert vg_rows[0]["tiene_comprobante"] == 1 and "B001-000123" in vg_rows[0]["doc_label"]
+            assert vg_rows[1]["tiene_comprobante"] == 0 and vg_rows[1]["doc_label"] == "Sin comprobante"
+
+        # Vistas HTML y CSS
+        assert pr_v80_name in client.get("/backups").text
+        assert "Punto de Restauración Pre-Unificación Fase B (v8.0)" in client.get("/backups").text
+        html_alm = client.get("/almacen").text
+        assert "Neto hielo:" not in html_alm
+        assert 'data-it-flt="ACTIVOS"' in html_alm
+        html_cli = client.get("/clientes").text
+        assert html_cli.count('id="buscar-clientes-rapido"') == 1
+        assert "white-space: nowrap !important;" in client.get("/static/styles.css").text
+        html_caja = client.get("/caja").text
+        assert "B001-000123" in html_caja
+        assert "Gasto v80 sin doc" in html_caja
 
 
 
