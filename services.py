@@ -5400,8 +5400,9 @@ def analizar_horario_en_notas_hielo(notas: str, fecha_ref: str) -> Dict[str, str
     # 1) Rango con fecha + hora explícitas (ej: "25/12 22:00 - 26/12 06:00" o "2026-12-25 22:00 a 2026-12-26 06:00")
     t_pat = r"(?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|hrs?|h)?)"
     d_pat = r"(?:(\d{4}-\d{2}-\d{2})|(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?)"
+    sep_pat = r"(?:-|–|—|al|a|hasta|->|→)"
     m_full = re.search(
-        rf"{d_pat}\s+({t_pat})\s*(?:-|–|—|al|a|hasta|->|→)\s*{d_pat}\s+({t_pat})",
+        rf"{d_pat}\s+({t_pat})\s*{sep_pat}\s*{d_pat}\s+({t_pat})",
         txt,
         flags=re.IGNORECASE,
     )
@@ -5413,6 +5414,46 @@ def analizar_horario_en_notas_hielo(notas: str, fecha_ref: str) -> Dict[str, str
         if fi and ff and hi and hf:
             return {"fecha_inicio": fi, "hora_inicio": hi, "fecha_fin": ff, "hora_fin": hf}
 
+    # 1b) Rango con HORA + FECHA explícitas (ej: "12:54pm 25/12 - 5:30pm 25/12", "5:30am 25/12 - 11:00 pm 25/12")
+    m_td = re.search(
+        rf"({t_pat})\s+{d_pat}\s*{sep_pat}\s*({t_pat})\s+{d_pat}",
+        txt,
+        flags=re.IGNORECASE,
+    )
+    if m_td:
+        hi = _parse_hora_token(m_td.group(1))
+        fi = _parse_fecha_corta(m_td.group(2), m_td.group(3), m_td.group(4), m_td.group(5), f_ref_dt.year)
+        hf = _parse_hora_token(m_td.group(6))
+        ff = _parse_fecha_corta(m_td.group(7), m_td.group(8), m_td.group(9), m_td.group(10), f_ref_dt.year)
+        if fi and ff and hi and hf:
+            return {"fecha_inicio": fi, "hora_inicio": hi, "fecha_fin": ff, "hora_fin": hf}
+
+    # 1c) Rango con una sola fecha ("5:30am 25/12 - 11:00pm" o "5:30am - 11:00pm 25/12")
+    m_td1 = re.search(
+        rf"({t_pat})\s+{d_pat}\s*{sep_pat}\s*({t_pat})",
+        txt,
+        flags=re.IGNORECASE,
+    )
+    if m_td1:
+        hi = _parse_hora_token(m_td1.group(1))
+        fi = _parse_fecha_corta(m_td1.group(2), m_td1.group(3), m_td1.group(4), m_td1.group(5), f_ref_dt.year)
+        hf = _parse_hora_token(m_td1.group(6))
+        if fi and hi and hf:
+            ff = (date.fromisoformat(fi) + timedelta(days=1)).isoformat() if hf < hi else fi
+            return {"fecha_inicio": fi, "hora_inicio": hi, "fecha_fin": ff, "hora_fin": hf}
+    m_td2 = re.search(
+        rf"({t_pat})\s*{sep_pat}\s*({t_pat})\s+{d_pat}",
+        txt,
+        flags=re.IGNORECASE,
+    )
+    if m_td2:
+        hi = _parse_hora_token(m_td2.group(1))
+        hf = _parse_hora_token(m_td2.group(2))
+        ff = _parse_fecha_corta(m_td2.group(3), m_td2.group(4), m_td2.group(5), m_td2.group(6), f_ref_dt.year)
+        if ff and hi and hf:
+            fi = (date.fromisoformat(ff) - timedelta(days=1)).isoformat() if hf < hi else ff
+            return {"fecha_inicio": fi, "hora_inicio": hi, "fecha_fin": ff, "hora_fin": hf}
+
     # 2) Rango solo horas (ej: "22:00 - 06:00", "10:30pm a 5:30am", "22h a 6h", "inicio 21:00 fin 04:30")
     m_rng = re.search(
         r"(\d{1,2}(?:[:.]\d{2})\s*(?:am|pm|a\.m\.|p\.m\.)?|\d{1,2}\s*(?:am|pm|a\.m\.|p\.m\.|hrs?|h))\s*"
@@ -5421,6 +5462,13 @@ def analizar_horario_en_notas_hielo(notas: str, fecha_ref: str) -> Dict[str, str
         txt,
         flags=re.IGNORECASE,
     )
+    if not m_rng:
+        # 2b) Rango numérico simple sin sufijo (ej: "22 a 6", "22 - 6", "7 al 14")
+        m_rng = re.search(
+            r"(?<![/\-\d])(\d{1,2})(?![/\-\d:.])\s*(?:al|a|hasta|->|→|\s+[-–—]\s+)\s*(?<![/\-\d])(\d{1,2})(?![/\-\d:.])",
+            txt,
+            flags=re.IGNORECASE,
+        )
     if m_rng:
         tok1, tok2 = m_rng.group(1), m_rng.group(2)
         hi = _parse_hora_token(tok1)
@@ -5459,9 +5507,17 @@ def _validar_hora_hhmm(raw: str, etiqueta: str) -> str:
     s = (raw or "").strip()
     if not s:
         return ""
-    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", s):
-        raise BusinessError(f"Hora de {etiqueta} inválida ('{s}'). Use formato HH:MM.")
-    return s
+    if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", s):
+        return s
+    parsed = _parse_hora_token(s)
+    if parsed:
+        return parsed
+    m_num = re.fullmatch(r"(\d{1,2})(\d{2})", s)
+    if m_num:
+        hh, mm = int(m_num.group(1)), int(m_num.group(2))
+        if 0 <= hh <= 23 and 0 <= mm <= 59:
+            return f"{hh:02d}:{mm:02d}"
+    raise BusinessError(f"Hora de {etiqueta} inválida ('{s}'). Use formato HH:MM (ej. 07:30 o 22:00).")
 
 
 def normalizar_y_validar_horario_hielo(
@@ -5537,6 +5593,32 @@ def calcular_metricas_horario_hielo(m: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def kardex_hielo_enriquecido(conn, limit: int = 60) -> List[Dict[str, Any]]:
+    """Movimientos de hielo terminado (más recientes primero) con saldo, horario, duración y rendimiento b/h.
+
+    Fuente única para Almacén y Ventas: incluye fecha/hora de inicio y fin cuando fueron registradas.
+    """
+    all_movs = rows(conn.execute(
+        "SELECT m.*, COALESCE(NULLIF(TRIM(m.ubicacion),''), 'CONGELADORA') AS ubicacion, "
+        "COALESCE(mq.nombre, '') AS maquina_nombre "
+        "FROM hielo_stock_mov m LEFT JOIN hielo_maquinas mq ON mq.id = m.maquina_id "
+        "ORDER BY m.fecha ASC, m.id ASC"
+    ))
+    saldo: Dict[str, int] = {}
+    out: List[Dict[str, Any]] = []
+    for m in all_movs:
+        prod = m["producto"]
+        cant = int(m["cantidad"] or 0)
+        es_ent = m["tipo"] in HIELO_MOV_ENTRADAS
+        saldo[prod] = saldo.get(prod, 0) + (cant if es_ent else -cant)
+        m["signo"] = 1 if es_ent else -1
+        m["saldo_resultante"] = saldo[prod]
+        m.update(calcular_metricas_horario_hielo(m))
+        out.append(m)
+    out.reverse()
+    return out[: max(1, int(limit))]
+
+
 def analizar_notas_kardex_hielo(conn) -> Dict[str, int]:
     """Analiza notas/lote ya registradas en hielo_stock_mov sin horario y llena campos de fecha/hora."""
     pendientes = rows(conn.execute(
@@ -5556,6 +5638,387 @@ def analizar_notas_kardex_hielo(conn) -> Dict[str, int]:
             )
             actualizados += 1
     return {"revisados": len(pendientes), "actualizados": actualizados}
+
+
+def historial_kpi_negocio(
+    conn,
+    metric: str = "caja",
+    agrupacion: str = "dia",
+    fase: str = "TODOS",
+) -> Dict[str, Any]:
+    """Historial consolidado por DÍA o por MES para los indicadores clave del ERP (v8.1.0)."""
+    m = (metric or "caja").strip().lower()
+    if m not in ("stock", "bolsas", "ingresos", "caja", "empaque"):
+        m = "caja"
+    agr = "mes" if (agrupacion or "").strip().lower() == "mes" else "dia"
+    f_ok = (fase or "TODOS").strip().upper()
+    if f_ok not in ("TODOS", "PREOPERATIVO", "OPERATIVO"):
+        f_ok = "TODOS"
+    k_len = 7 if agr == "mes" else 10
+    max_rows = 12 if agr == "mes" else 31
+
+    def _ok_fase(val: Any, default_fase: str) -> bool:
+        if f_ok == "TODOS":
+            return True
+        return (str(val or "").strip().upper() or default_fase) == f_ok
+
+    def _norm_key(fecha_raw: Any) -> str:
+        s = str(fecha_raw or "").strip()
+        return s[:k_len] if len(s) >= k_len else ""
+
+    if m == "stock":
+        agg: Dict[str, Dict[str, int]] = defaultdict(lambda: {"prod": 0, "sal": 0})
+        for r in conn.execute("SELECT fecha, tipo, cantidad FROM hielo_stock_mov ORDER BY fecha ASC, id ASC"):
+            pk = _norm_key(r["fecha"])
+            if not pk:
+                continue
+            qty = int(r["cantidad"] or 0)
+            if r["tipo"] in HIELO_MOV_ENTRADAS:
+                agg[pk]["prod"] += qty
+            else:
+                agg[pk]["sal"] += qty
+        saldo_run = 0
+        serie_asc = []
+        tot_prod = 0
+        for pk in sorted(agg.keys()):
+            p = agg[pk]["prod"]
+            s = agg[pk]["sal"]
+            neto = p - s
+            saldo_run += neto
+            tot_prod += p
+            serie_asc.append((pk, p, s, neto, saldo_run))
+        serie = list(reversed(serie_asc))[:max_rows]
+        max_bar = max([max(abs(x[1]), abs(x[2]), abs(x[4])) for x in serie] or [1])
+        st_act = stock_hielo_actual(conn)
+        fisico = sum(int(st_act.get(c, {}).get("stock_actual") or 0) for c in ("ICE15KG", "ICE3KG"))
+        reserv = sum(int(st_act.get(c, {}).get("stock_reservado") or 0) for c in ("ICE15KG", "ICE3KG"))
+        libre = fisico - reserv
+        tandas = [x for x in kardex_hielo_enriquecido(conn, limit=60) if not x.get("venta_id")][:20]
+        return {
+            "metric": "stock",
+            "agrupacion": agr,
+            "fase": f_ok,
+            "titulo": "❄️ Historial de Stock y Producción",
+            "subtitulo": "Congeladora 339L · Entradas, salidas y saldo de cierre",
+            "resumen": [
+                {"label": "Físico actual", "valor": f"{fisico} bol.", "tono": "neu"},
+                {"label": "Reservado", "valor": f"{reserv} bol.", "tono": "amb" if reserv > 0 else "neu"},
+                {"label": "Libre p/ vender", "valor": f"{libre} bol.", "tono": "neg" if libre < 0 else "pos"},
+                {"label": "Total producido", "valor": f"{tot_prod} bol.", "tono": "pos"},
+            ],
+            "columnas": ["Periodo", "Prod. (+)", "Salidas (−)", "Neto", "Saldo Cierre"],
+            "filas": [
+                {
+                    "periodo": pk,
+                    "bar_pct": round(min(100.0, (max(p, 0) / max_bar) * 100.0), 1),
+                    "celdas": [f"+{p}", f"-{s}", f"{'+' if neto >= 0 else ''}{neto}", f"{sc} bol."],
+                    "tono": "pos" if neto >= 0 else "neg",
+                }
+                for pk, p, s, neto, sc in serie
+            ],
+            "tandas_horario": [
+                {
+                    "id": int(t["id"]),
+                    "fecha": t["fecha"],
+                    "producto": t["producto"],
+                    "tipo": t["tipo"],
+                    "cantidad": int(t["cantidad"] or 0),
+                    "fecha_inicio": t.get("fecha_inicio") or "",
+                    "hora_inicio": t.get("hora_inicio") or "",
+                    "fecha_fin": t.get("fecha_fin") or "",
+                    "hora_fin": t.get("hora_fin") or "",
+                    "duracion_texto": t.get("duracion_texto") or "",
+                    "bolsas_por_hora": float(t.get("bolsas_por_hora") or 0.0),
+                    "es_madrugada": bool(t.get("es_madrugada")),
+                    "tiene_horario": bool(t.get("tiene_horario")),
+                    "notas": t.get("notas") or "",
+                }
+                for t in tandas
+            ],
+            "cta": {"label": "Ir a Almacén →", "url": "/almacen"},
+        }
+
+    if m == "bolsas":
+        agg_b: Dict[str, Dict[str, Any]] = defaultdict(lambda: {"n": 0, "b15": 0, "b30": 0, "tot": 0, "imp": 0.0})
+        for r in conn.execute(
+            "SELECT COALESCE(NULLIF(fecha_entrega_real,''), fecha) AS fref, producto, cantidad, total, "
+            "COALESCE(NULLIF(TRIM(periodo_contable),''), 'PREOPERATIVO') AS fase "
+            "FROM hielo_ventas WHERE COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='ENTREGADO'"
+        ):
+            if not _ok_fase(r["fase"], "PREOPERATIVO"):
+                continue
+            pk = _norm_key(r["fref"])
+            if not pk:
+                continue
+            q = int(r["cantidad"] or 0)
+            agg_b[pk]["n"] += 1
+            if r["producto"] == "ICE15KG":
+                agg_b[pk]["b15"] += q
+            else:
+                agg_b[pk]["b30"] += q
+            agg_b[pk]["tot"] += q
+            agg_b[pk]["imp"] += float(r["total"] or 0.0)
+        for r in conn.execute(
+            "SELECT v.fecha, v.total, COALESCE(NULLIF(TRIM(v.periodo_contable),''), 'OPERATIVO') AS fase, "
+            "vi.producto, vi.cantidad "
+            "FROM ventas v JOIN venta_items vi ON vi.venta_id = v.id "
+            "WHERE NOT EXISTS (SELECT 1 FROM hielo_ventas hv WHERE hv.venta_oficial_id = v.id)"
+        ):
+            if not _ok_fase(r["fase"], "OPERATIVO"):
+                continue
+            pk = _norm_key(r["fecha"])
+            if not pk:
+                continue
+            q = int(r["cantidad"] or 0)
+            agg_b[pk]["n"] += 1
+            if r["producto"] == "ICE15KG":
+                agg_b[pk]["b15"] += q
+            else:
+                agg_b[pk]["b30"] += q
+            agg_b[pk]["tot"] += q
+            agg_b[pk]["imp"] += float(r["total"] or 0.0)
+        keys = sorted(agg_b.keys(), reverse=True)[:max_rows]
+        max_bar = max([agg_b[k]["tot"] for k in keys] or [1])
+        tot_u = sum(v["tot"] for v in agg_b.values())
+        tot_15 = sum(v["b15"] for v in agg_b.values())
+        tot_30 = sum(v["b30"] for v in agg_b.values())
+        tot_n = sum(v["n"] for v in agg_b.values())
+        return {
+            "metric": "bolsas",
+            "agrupacion": agr,
+            "fase": f_ok,
+            "titulo": "🧊 Historial de Bolsas / Unidades Vendidas",
+            "subtitulo": "Solo ventas entregadas (sin pedidos pendientes ni anuladas)",
+            "resumen": [
+                {"label": "Total unid.", "valor": f"{tot_u}", "tono": "pos"},
+                {"label": "Hielo 1.5 kg", "valor": f"{tot_15} bol.", "tono": "neu"},
+                {"label": "3 kg / Otros", "valor": f"{tot_30} und.", "tono": "neu"},
+                {"label": "Prom./venta", "valor": f"{(tot_u / tot_n) if tot_n else 0:.1f}", "tono": "neu"},
+            ],
+            "columnas": ["Periodo", "Ventas", "1.5 kg", "3 kg / Otros", "Total", "Prom.", "Importe"],
+            "filas": [
+                {
+                    "periodo": k,
+                    "bar_pct": round(min(100.0, (agg_b[k]["tot"] / max_bar) * 100.0), 1),
+                    "celdas": [
+                        str(agg_b[k]["n"]),
+                        str(agg_b[k]["b15"]),
+                        str(agg_b[k]["b30"]),
+                        str(agg_b[k]["tot"]),
+                        f"{(agg_b[k]['tot'] / agg_b[k]['n']) if agg_b[k]['n'] else 0:.1f}",
+                        f"S/ {agg_b[k]['imp']:,.2f}",
+                    ],
+                    "tono": "pos",
+                }
+                for k in keys
+            ],
+            "tandas_horario": [],
+            "cta": {"label": "Ir a Ventas →", "url": "/pedidos"},
+        }
+
+    if m == "ingresos":
+        agg_i: Dict[str, Dict[str, Any]] = defaultdict(lambda: {"n": 0, "vend": 0.0, "cob": 0.0, "pend": 0.0})
+        for r in conn.execute(
+            "SELECT fecha, total, pagado, COALESCE(estado_entrega,'ENTREGADO') AS ent, "
+            "COALESCE(NULLIF(TRIM(periodo_contable),''), 'PREOPERATIVO') AS fase "
+            "FROM hielo_ventas WHERE COALESCE(anulada,0)=0"
+        ):
+            if not _ok_fase(r["fase"], "PREOPERATIVO"):
+                continue
+            pk = _norm_key(r["fecha"])
+            if not pk:
+                continue
+            tot = float(r["total"] or 0.0)
+            pag = float(r["pagado"] or 0.0)
+            agg_i[pk]["n"] += 1
+            if r["ent"] != "PROGRAMADO":
+                agg_i[pk]["vend"] += tot
+            agg_i[pk]["cob"] += pag
+            agg_i[pk]["pend"] += max(0.0, tot - pag)
+        for r in conn.execute(
+            "SELECT v.fecha, v.total, v.pagado, COALESCE(NULLIF(TRIM(v.periodo_contable),''), 'OPERATIVO') AS fase "
+            "FROM ventas v WHERE NOT EXISTS (SELECT 1 FROM hielo_ventas hv WHERE hv.venta_oficial_id = v.id)"
+        ):
+            if not _ok_fase(r["fase"], "OPERATIVO"):
+                continue
+            pk = _norm_key(r["fecha"])
+            if not pk:
+                continue
+            tot = float(r["total"] or 0.0)
+            pag = float(r["pagado"] or 0.0)
+            agg_i[pk]["n"] += 1
+            agg_i[pk]["vend"] += tot
+            agg_i[pk]["cob"] += pag
+            agg_i[pk]["pend"] += max(0.0, tot - pag)
+        keys = sorted(agg_i.keys(), reverse=True)[:max_rows]
+        max_bar = max([max(agg_i[k]["vend"], agg_i[k]["cob"]) for k in keys] or [1.0])
+        t_vend = sum(v["vend"] for v in agg_i.values())
+        t_cob = sum(v["cob"] for v in agg_i.values())
+        t_pend = sum(v["pend"] for v in agg_i.values())
+        t_n = sum(v["n"] for v in agg_i.values())
+        return {
+            "metric": "ingresos",
+            "agrupacion": agr,
+            "fase": f_ok,
+            "titulo": "💰 Historial de Ingresos y Cobros",
+            "subtitulo": "Ventas entregadas vs cobrado en caja y saldo por cobrar",
+            "resumen": [
+                {"label": "Vendido (entreg.)", "valor": f"S/ {t_vend:,.2f}", "tono": "neu"},
+                {"label": "Cobrado en caja", "valor": f"S/ {t_cob:,.2f}", "tono": "pos"},
+                {"label": "Por cobrar", "valor": f"S/ {t_pend:,.2f}", "tono": "amb" if t_pend > 0.01 else "pos"},
+                {"label": "Operaciones", "valor": str(t_n), "tono": "neu"},
+            ],
+            "columnas": ["Periodo", "Op.", "Vendido", "Cobrado", "Por cobrar"],
+            "filas": [
+                {
+                    "periodo": k,
+                    "bar_pct": round(min(100.0, (max(agg_i[k]["cob"], agg_i[k]["vend"]) / max_bar) * 100.0), 1),
+                    "celdas": [
+                        str(agg_i[k]["n"]),
+                        f"S/ {agg_i[k]['vend']:,.2f}",
+                        f"S/ {agg_i[k]['cob']:,.2f}",
+                        f"S/ {agg_i[k]['pend']:,.2f}",
+                    ],
+                    "tono": "pos" if agg_i[k]["pend"] <= 0.01 else "neu",
+                }
+                for k in keys
+            ],
+            "tandas_horario": [],
+            "cta": {"label": "Ir a Ventas →", "url": "/pedidos"},
+        }
+
+    if m == "empaque":
+        agg_e: Dict[str, Dict[str, Any]] = defaultdict(lambda: {"ing": 0.0, "cons": 0.0, "movs": 0, "val": 0.0})
+        for r in conn.execute("SELECT fecha, cantidad, costo_unit FROM movimientos_inv"):
+            pk = _norm_key(r["fecha"])
+            if not pk:
+                continue
+            q = float(r["cantidad"] or 0.0)
+            cu = float(r["costo_unit"] or 0.0)
+            agg_e[pk]["movs"] += 1
+            if q >= 0:
+                agg_e[pk]["ing"] += q
+            else:
+                agg_e[pk]["cons"] += abs(q)
+            agg_e[pk]["val"] += abs(q) * cu
+        keys = sorted(agg_e.keys(), reverse=True)[:max_rows]
+        max_bar = max([max(agg_e[k]["ing"], agg_e[k]["cons"]) for k in keys] or [1.0])
+        st_map = {r["codigo"]: float(r["stock"] or 0.0) for r in conn.execute("SELECT codigo, stock FROM items WHERE codigo IN ('BOLSA_15KG','BOLSA_3KG','PRECINTO_HIELO')")}
+        caps = {c["producto_codigo"]: c["unidades_posibles"] for c in listar_insumos_hielo(conn, limit_movs=1).get("capacidad_empaque", [])}
+        return {
+            "metric": "empaque",
+            "agrupacion": agr,
+            "fase": f_ok,
+            "titulo": "🧴 Historial de Empaques e Insumos",
+            "subtitulo": "Movimientos del Kardex unificado (ingresos y consumos por venta)",
+            "resumen": [
+                {"label": "Bolsa 1.5 kg", "valor": f"{st_map.get('BOLSA_15KG', 0):g} und", "tono": "neu"},
+                {"label": "Bolsa 3 kg", "valor": f"{st_map.get('BOLSA_3KG', 0):g} und", "tono": "neu"},
+                {"label": "Precintos", "valor": f"{st_map.get('PRECINTO_HIELO', 0):g} und", "tono": "neu"},
+                {"label": "Cap. 1.5 / 3kg", "valor": f"{caps.get('ICE15KG', 0)} / {caps.get('ICE3KG', 0)}", "tono": "pos"},
+            ],
+            "columnas": ["Periodo", "Ingresos (+)", "Consumo (−)", "Movs.", "Valor mov."],
+            "filas": [
+                {
+                    "periodo": k,
+                    "bar_pct": round(min(100.0, (max(agg_e[k]["ing"], agg_e[k]["cons"]) / max_bar) * 100.0), 1),
+                    "celdas": [
+                        f"+{agg_e[k]['ing']:g}",
+                        f"-{agg_e[k]['cons']:g}",
+                        str(agg_e[k]["movs"]),
+                        f"S/ {agg_e[k]['val']:,.2f}",
+                    ],
+                    "tono": "pos" if agg_e[k]["ing"] >= agg_e[k]["cons"] else "neg",
+                }
+                for k in keys
+            ],
+            "tandas_horario": [],
+            "cta": {"label": "Ir a Almacén →", "url": "/almacen"},
+        }
+
+    # Default: caja (cobros - gastos sin doc - compras formales)
+    agg_c: Dict[str, Dict[str, float]] = defaultdict(lambda: {"cob": 0.0, "gs": 0.0, "cf": 0.0})
+    for r in conn.execute(
+        "SELECT fecha, pagado, COALESCE(NULLIF(TRIM(periodo_contable),''), 'PREOPERATIVO') AS fase "
+        "FROM hielo_ventas WHERE COALESCE(anulada,0)=0"
+    ):
+        if not _ok_fase(r["fase"], "PREOPERATIVO"):
+            continue
+        pk = _norm_key(r["fecha"])
+        if pk:
+            agg_c[pk]["cob"] += float(r["pagado"] or 0.0)
+    for r in conn.execute(
+        "SELECT v.fecha, v.pagado, COALESCE(NULLIF(TRIM(v.periodo_contable),''), 'OPERATIVO') AS fase "
+        "FROM ventas v WHERE NOT EXISTS (SELECT 1 FROM hielo_ventas hv WHERE hv.venta_oficial_id = v.id)"
+    ):
+        if not _ok_fase(r["fase"], "OPERATIVO"):
+            continue
+        pk = _norm_key(r["fecha"])
+        if pk:
+            agg_c[pk]["cob"] += float(r["pagado"] or 0.0)
+    for r in conn.execute(
+        "SELECT fecha, monto, COALESCE(NULLIF(TRIM(periodo_contable),''), 'PREOPERATIVO') AS fase "
+        "FROM hielo_gastos WHERE compra_oficial_id IS NULL"
+    ):
+        if not _ok_fase(r["fase"], "PREOPERATIVO"):
+            continue
+        pk = _norm_key(r["fecha"])
+        if pk:
+            agg_c[pk]["gs"] += float(r["monto"] or 0.0)
+    for r in conn.execute(
+        "SELECT fecha, total, COALESCE(NULLIF(TRIM(periodo_contable),''), 'OPERATIVO') AS fase FROM compras"
+    ):
+        if not _ok_fase(r["fase"], "OPERATIVO"):
+            continue
+        pk = _norm_key(r["fecha"])
+        if pk:
+            agg_c[pk]["cf"] += float(r["total"] or 0.0)
+
+    acum = 0.0
+    serie_c = []
+    for pk in sorted(agg_c.keys()):
+        cob = r2(agg_c[pk]["cob"])
+        gs = r2(agg_c[pk]["gs"])
+        cf = r2(agg_c[pk]["cf"])
+        neto = r2(cob - gs - cf)
+        acum = r2(acum + neto)
+        serie_c.append((pk, cob, gs, cf, neto, acum))
+    serie_c_desc = list(reversed(serie_c))[:max_rows]
+    max_bar = max([max(abs(x[1]), abs(x[2] + x[3]), abs(x[4])) for x in serie_c_desc] or [1.0])
+    t_cob = r2(sum(x[1] for x in serie_c))
+    t_gas = r2(sum(x[2] + x[3] for x in serie_c))
+    t_neto = r2(t_cob - t_gas)
+    return {
+        "metric": "caja",
+        "agrupacion": agr,
+        "fase": f_ok,
+        "titulo": "💵 Historial de Caja y Flujo Neto",
+        "subtitulo": "Cobros reales menos gastos y compras (sin doble conteo)",
+        "resumen": [
+            {"label": "Cobrado total", "valor": f"S/ {t_cob:,.2f}", "tono": "pos"},
+            {"label": "Gastos / Compras", "valor": f"S/ {t_gas:,.2f}", "tono": "neg"},
+            {"label": "Flujo neto", "valor": f"S/ {t_neto:,.2f}", "tono": "pos" if t_neto >= 0 else "neg"},
+            {"label": "Periodos", "valor": str(len(serie_c)), "tono": "neu"},
+        ],
+        "columnas": ["Periodo", "Cobrado (+)", "Gastos (−)", "Compras (−)", "Neto", "Acumulado"],
+        "filas": [
+            {
+                "periodo": pk,
+                "bar_pct": round(min(100.0, (max(cob, gs + cf) / max_bar) * 100.0), 1),
+                "celdas": [
+                    f"S/ {cob:,.2f}",
+                    f"S/ {gs:,.2f}",
+                    f"S/ {cf:,.2f}",
+                    f"{'+' if neto >= 0 else ''}S/ {neto:,.2f}",
+                    f"S/ {ac:,.2f}",
+                ],
+                "tono": "pos" if neto >= 0 else "neg",
+            }
+            for pk, cob, gs, cf, neto, ac in serie_c_desc
+        ],
+        "tandas_horario": [],
+        "cta": {"label": "Ir a Caja →", "url": "/caja"},
+    }
 
 
 def _sync_kardex_venta_hielo(

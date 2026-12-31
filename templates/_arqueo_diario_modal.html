@@ -1,0 +1,212 @@
+{# Modal ÚNICO de Arqueo / Cierre de Caja Diario.
+   Incluido una sola vez desde base.html. Invocable desde Ventas y Caja. #}
+<dialog id="modal-cierre-hielo" class="modal">
+  <div class="modal-box bg-white max-w-lg space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <h3 class="font-bold text-sm text-slate-900">🧮 Arqueo / Cierre de Caja Diario</h3>
+      <button type="button" onclick="closeModal('modal-cierre-hielo')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <div class="flex items-center gap-2 text-xs">
+      <label class="font-semibold text-slate-600">Fecha:</label>
+      <input type="date" id="cd-fecha" value="{{ hoy }}" onchange="cargarCierreDiaHielo()" class="input input-bordered input-xs bg-white" />
+      <button type="button" onclick="cargarCierreDiaHielo()" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Actualizar</button>
+    </div>
+    <div id="cd-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+      <div class="rounded-xl bg-sky-50 border border-sky-200 p-2.5"><div class="text-[10px] text-sky-700">Cobrado</div><div id="cd-cobrado" class="font-extrabold text-sm tabular-nums">S/ 0.00</div></div>
+      <div class="rounded-xl bg-rose-50 border border-rose-200 p-2.5"><div class="text-[10px] text-rose-700">Gastos</div><div id="cd-gastos" class="font-extrabold text-sm tabular-nums">S/ 0.00</div></div>
+      <div class="rounded-xl bg-amber-50 border border-amber-200 p-2.5"><div class="text-[10px] text-amber-800">Reembolsos</div><div id="cd-reemb" class="font-extrabold text-sm tabular-nums">S/ 0.00</div></div>
+      <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5"><div class="text-[10px] text-emerald-700">Caja Neta</div><div id="cd-neta" class="font-extrabold text-sm tabular-nums">S/ 0.00</div></div>
+    </div>
+    <div class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 flex items-center justify-between text-xs">
+      <span class="font-semibold text-slate-700">💵 Efectivo esperado en mano (cobr. − gast. − reemb.)</span>
+      <strong id="cd-efectivo" class="text-sm text-slate-900 tabular-nums">S/ 0.00</strong>
+    </div>
+    <div class="rounded-xl border border-sky-200 bg-sky-50/50 p-3 space-y-2 text-xs">
+      <div class="flex items-center justify-between gap-2">
+        <strong class="text-sky-950">🧮 Arqueo Real vs Sistema</strong>
+        <span id="cd-arq-estado" class="pill pill-slate py-0 text-[10px]">Sin arqueo</span>
+      </div>
+      <div class="grid grid-cols-3 gap-2 text-[11px]">
+        <div>
+          <label class="block text-slate-600 mb-0.5">Efectivo real <span id="cd-esp-ef" class="text-[10px] text-slate-400"></span></label>
+          <input type="number" step="0.01" id="cd-cont-ef" oninput="recalcularArqueoLive()" placeholder="0.00" class="input input-bordered input-xs w-full bg-white tabular-nums" />
+          <div id="cd-dif-ef" class="text-[10px] tabular-nums mt-0.5 text-slate-500">Dif: —</div>
+        </div>
+        <div>
+          <label class="block text-slate-600 mb-0.5">Yape / Plin <span id="cd-esp-yp" class="text-[10px] text-slate-400"></span></label>
+          <input type="number" step="0.01" id="cd-cont-yp" oninput="recalcularArqueoLive()" placeholder="0.00" class="input input-bordered input-xs w-full bg-white tabular-nums" />
+          <div id="cd-dif-yp" class="text-[10px] tabular-nums mt-0.5 text-slate-500">Dif: —</div>
+        </div>
+        <div>
+          <label class="block text-slate-600 mb-0.5">Transferencia <span id="cd-esp-tr" class="text-[10px] text-slate-400"></span></label>
+          <input type="number" step="0.01" id="cd-cont-tr" oninput="recalcularArqueoLive()" placeholder="0.00" class="input input-bordered input-xs w-full bg-white tabular-nums" />
+          <div id="cd-dif-tr" class="text-[10px] tabular-nums mt-0.5 text-slate-500">Dif: —</div>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <input type="text" id="cd-obs" maxlength="250" placeholder="Observación de arqueo (ej. billete roto, vuelto...)" class="input input-bordered input-xs flex-1 bg-white" />
+        <button type="button" id="cd-save-arq-btn" onclick="guardarArqueoDiaHielo()" class="btn btn-xs btn-primary text-white">💾 Guardar Arqueo</button>
+      </div>
+      <div id="cd-arq-msg" class="hidden text-[11px] font-semibold"></div>
+      <details class="pt-1 border-t border-sky-200/70">
+        <summary class="cursor-pointer text-[11px] font-semibold text-sky-900">Ver últimos arqueos guardados</summary>
+        <div id="cd-hist-list" class="mt-1.5 space-y-1 text-[10.5px] text-slate-700"></div>
+      </details>
+    </div>
+    <div class="space-y-1 text-xs">
+      <label class="font-semibold text-slate-600">Resumen listo para WhatsApp:</label>
+      <textarea id="cd-wa-text" readonly rows="5" class="textarea textarea-bordered textarea-xs w-full bg-white font-mono text-[11px]"></textarea>
+    </div>
+    <div class="flex items-center justify-between gap-2">
+      <button type="button" id="cd-copy-btn" onclick="copiarCierreWhatsApp()" class="btn btn-success btn-sm text-white">📋 Copiar para WhatsApp</button>
+      <button type="button" onclick="closeModal('modal-cierre-hielo')" class="btn btn-ghost btn-sm">Cerrar</button>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+<script>
+(function () {
+  let _ultimoCierreData = null;
+  window.abrirCierreDiaHielo = async function () {
+    openModal('modal-cierre-hielo');
+    await cargarCierreDiaHielo();
+  };
+  window.abrirArqueoCaja = window.abrirCierreDiaHielo;
+  window.cargarCierreDiaHielo = async function () {
+    const f = document.getElementById('cd-fecha')?.value || '';
+    try {
+      const r = await fetch(`/api/hielo/cierre-dia?fecha=${encodeURIComponent(f)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      _ultimoCierreData = d;
+      document.getElementById('cd-cobrado').textContent = `S/ ${Number(d.cobrado_total || 0).toFixed(2)}`;
+      document.getElementById('cd-gastos').textContent = `S/ ${Number(d.gastos_total || 0).toFixed(2)}`;
+      document.getElementById('cd-reemb').textContent = `S/ ${Number(d.reembolsos_total || 0).toFixed(2)}`;
+      document.getElementById('cd-neta').textContent = `S/ ${Number(d.caja_neta_dia || 0).toFixed(2)}`;
+      document.getElementById('cd-efectivo').textContent = `S/ ${Number(d.efectivo_en_mano || 0).toFixed(2)}`;
+      document.getElementById('cd-wa-text').value = d.texto_whatsapp || '';
+
+      const espEf = Number(d.esperado_efectivo || 0);
+      const espYp = Number(d.esperado_yape_plin || 0);
+      const espTr = Number(d.esperado_transferencia || 0);
+      document.getElementById('cd-esp-ef').textContent = `(esp. ${espEf.toFixed(2)})`;
+      document.getElementById('cd-esp-yp').textContent = `(esp. ${espYp.toFixed(2)})`;
+      document.getElementById('cd-esp-tr').textContent = `(esp. ${espTr.toFixed(2)})`;
+
+      const arq = d.arqueo_guardado;
+      document.getElementById('cd-cont-ef').value = arq ? Number(arq.contado_efectivo || 0).toFixed(2) : espEf.toFixed(2);
+      document.getElementById('cd-cont-yp').value = arq ? Number(arq.contado_yape_plin || 0).toFixed(2) : espYp.toFixed(2);
+      document.getElementById('cd-cont-tr').value = arq ? Number(arq.contado_transferencia || 0).toFixed(2) : espTr.toFixed(2);
+      document.getElementById('cd-obs').value = arq ? (arq.observaciones || '') : '';
+      const msgEl = document.getElementById('cd-arq-msg');
+      if (msgEl) msgEl.classList.add('hidden');
+      recalcularArqueoLive();
+      renderHistorialArqueos(d.historial_cierres || []);
+    } catch (_e) {}
+  };
+  window.recalcularArqueoLive = function () {
+    if (!_ultimoCierreData) return;
+    const espEf = Number(_ultimoCierreData.esperado_efectivo || 0);
+    const espYp = Number(_ultimoCierreData.esperado_yape_plin || 0);
+    const espTr = Number(_ultimoCierreData.esperado_transferencia || 0);
+    const cEf = parseFloat(document.getElementById('cd-cont-ef')?.value || '0') || 0;
+    const cYp = parseFloat(document.getElementById('cd-cont-yp')?.value || '0') || 0;
+    const cTr = parseFloat(document.getElementById('cd-cont-tr')?.value || '0') || 0;
+    const dEf = +(cEf - espEf).toFixed(2);
+    const dYp = +(cYp - espYp).toFixed(2);
+    const dTr = +(cTr - espTr).toFixed(2);
+    const dTot = +(dEf + dYp + dTr).toFixed(2);
+    const setDif = (id, val) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = `Dif: ${val >= 0 ? '+' : ''}S/ ${val.toFixed(2)}`;
+      el.className = 'text-[10px] tabular-nums mt-0.5 font-semibold ' + (Math.abs(val) <= 0.01 ? 'text-emerald-700' : (val > 0 ? 'text-sky-700' : 'text-rose-700'));
+    };
+    setDif('cd-dif-ef', dEf);
+    setDif('cd-dif-yp', dYp);
+    setDif('cd-dif-tr', dTr);
+    const estEl = document.getElementById('cd-arq-estado');
+    if (estEl) {
+      if (Math.abs(dTot) <= 0.01) {
+        estEl.textContent = '✅ CUADRADO';
+        estEl.className = 'pill pill-green py-0 text-[10px]';
+      } else if (dTot > 0.01) {
+        estEl.textContent = `SOBRANTE +S/ ${dTot.toFixed(2)}`;
+        estEl.className = 'pill pill-sky py-0 text-[10px]';
+      } else {
+        estEl.textContent = `FALTANTE S/ ${dTot.toFixed(2)}`;
+        estEl.className = 'pill pill-red py-0 text-[10px]';
+      }
+    }
+  };
+  function renderHistorialArqueos(list) {
+    const wrap = document.getElementById('cd-hist-list');
+    if (!wrap) return;
+    wrap.textContent = '';
+    if (!list.length) {
+      const em = document.createElement('div');
+      em.className = 'text-slate-400 italic';
+      em.textContent = 'Aún no hay arqueos guardados.';
+      wrap.appendChild(em);
+      return;
+    }
+    list.forEach((h) => {
+      const row = document.createElement('div');
+      row.className = 'flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-2 py-1';
+      const left = document.createElement('span');
+      left.textContent = `${h.fecha} · ${h.estado} (${h.usuario || '-'})`;
+      const right = document.createElement('strong');
+      right.className = 'tabular-nums ' + (h.estado === 'CUADRADO' ? 'text-emerald-700' : (h.estado === 'SOBRANTE' ? 'text-sky-700' : 'text-rose-700'));
+      const dt = Number(h.diferencia_total || 0);
+      right.textContent = `${dt >= 0 ? '+' : ''}S/ ${dt.toFixed(2)}`;
+      row.appendChild(left);
+      row.appendChild(right);
+      wrap.appendChild(row);
+    });
+  }
+  window.guardarArqueoDiaHielo = async function () {
+    const f = document.getElementById('cd-fecha')?.value || '';
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const msgEl = document.getElementById('cd-arq-msg');
+    const payload = {
+      fecha: f,
+      contado_efectivo: parseFloat(document.getElementById('cd-cont-ef')?.value || '0') || 0,
+      contado_yape_plin: parseFloat(document.getElementById('cd-cont-yp')?.value || '0') || 0,
+      contado_transferencia: parseFloat(document.getElementById('cd-cont-tr')?.value || '0') || 0,
+      observaciones: (document.getElementById('cd-obs')?.value || '').trim(),
+    };
+    try {
+      const r = await fetch('/api/hielo/cierre-dia/arqueo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        if (msgEl) {
+          msgEl.textContent = '⚠️ ' + (d.detail || 'No se pudo guardar el arqueo.');
+          msgEl.className = 'text-[11px] font-semibold text-rose-700';
+        }
+        return;
+      }
+      _ultimoCierreData = d;
+      recalcularArqueoLive();
+      renderHistorialArqueos(d.historial_cierres || []);
+      if (msgEl) {
+        const st = (d.arqueo_guardado && d.arqueo_guardado.estado) || 'GUARDADO';
+        msgEl.textContent = `✅ Arqueo guardado (${st}).`;
+        msgEl.className = 'text-[11px] font-semibold text-emerald-700';
+      }
+    } catch (_e) {}
+  };
+  window.copiarCierreWhatsApp = function () {
+    const txt = document.getElementById('cd-wa-text')?.value || '';
+    navigator.clipboard.writeText(txt).then(() => {
+      const b = document.getElementById('cd-copy-btn');
+      if (!b) return;
+      b.textContent = '✅ Copiado';
+      setTimeout(() => { b.textContent = '📋 Copiar para WhatsApp'; }, 2000);
+    });
+  };
+})();
+</script>

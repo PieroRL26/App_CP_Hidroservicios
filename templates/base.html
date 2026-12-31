@@ -366,6 +366,12 @@
     ];
   </script>
   <script src="/static/app.js?v={{ APP_VERSION }}"></script>
+  {% if user.rol != 'REPARTIDOR' and can('hielo') %}{% include "_hielo_stock_modal.html" %}{% endif %}
+  {% if user.rol != 'REPARTIDOR' and (can('hielo') or can('compras')) %}
+    {% include "_gasto_unificado_modal.html" %}
+    {% include "_arqueo_diario_modal.html" %}
+  {% endif %}
+  {% if user.rol != 'REPARTIDOR' %}{% include "_kpi_historial_modal.html" %}{% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

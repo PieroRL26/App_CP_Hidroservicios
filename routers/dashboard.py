@@ -12,7 +12,7 @@ from database import DB_PATH, db_session, rows
 from hielo_ops import calcular_costo_real_bolsa, listar_maquinas_hielo, stock_hielo_por_ubicacion
 from models import APP_VERSION, CATEGORIAS_GASTO_HIELO, UBICACIONES_HIELO
 from routers.deps import base_ctx, get_current_user, require_module, templates
-from services import compute_kpis, periodos_activos, rango_periodo, resumen_consolidado_negocio, resumen_hielo
+from services import compute_kpis, historial_kpi_negocio, periodos_activos, rango_periodo, resumen_consolidado_negocio, resumen_hielo
 
 router = APIRouter()
 
@@ -94,3 +94,15 @@ def api_kpis(request: Request, d1: Optional[str] = None, d2: Optional[str] = Non
     with db_session() as conn:
         require_module(request, conn, "dashboard")
         return compute_kpis(conn, f1, f2)
+
+
+@router.get("/api/kpis/historial")
+def api_kpis_historial(
+    request: Request,
+    metric: str = "caja",
+    agrupacion: str = "dia",
+    fase: str = "TODOS",
+):
+    with db_session() as conn:
+        require_module(request, conn, "dashboard")
+        return historial_kpi_negocio(conn, metric=metric, agrupacion=agrupacion, fase=fase)

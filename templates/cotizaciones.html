@@ -217,7 +217,7 @@
   <table class="table table-xs w-full">
     <thead>
       <tr class="text-slate-500">
-        <th>Código</th><th>Fecha / Vigencia</th><th>Cliente / Zona</th><th>Estado</th><th>Total</th><th>Acciones</th>
+        <th>Código</th><th>Fecha / Vigencia</th><th>Cliente / Zona</th><th>Estado</th><th>Total</th><th class="w-6 no-print"></th>
       </tr>
     </thead>
     <tbody id="tbody-cotizaciones">
@@ -245,12 +245,7 @@
           {% endif %}
         </td>
         <td class="font-bold tabular-nums whitespace-nowrap">S/ {{ "%.2f"|format(q.total or 0) }}</td>
-        <td class="whitespace-nowrap text-right space-x-1">
-          {% if q.estado == 'PENDIENTE' %}
-          <button type="button" data-cot-id="{{ q.id }}" data-cot-cod="{{ q.codigo }}" data-cot-total="{{ "%.2f"|format(q.total or 0) }}" class="btn-convertir-pedido-cot btn btn-xs btn-info text-white" title="Crear pedido programado sin descontar stock físico">📦 A Pedido</button>
-          {% endif %}
-          <button type="button" onclick="abrirDetalleCotizacion({{ q.id }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle, PDF, convertir, anular o eliminar">⋯</button>
-        </td>
+        <td class="text-right text-slate-300 no-print">›</td>
       </tr>
       {% else %}
       <tr><td colspan="6" class="text-center text-slate-400 py-5">Sin cotizaciones en este filtro.</td></tr>

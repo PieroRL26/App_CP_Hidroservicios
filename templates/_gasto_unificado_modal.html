@@ -1,0 +1,114 @@
+{# Modal ÚNICO de Gasto (sin doc / boleta o recibo / factura SUNAT 8.1) + ingreso opcional a Almacén.
+   Incluido una sola vez desde base.html. Invocable desde Hoy, Ventas y Caja con abrirGastoUnificado(). #}
+<dialog id="modal-gasto-unificado" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-2.5">
+      <h3 class="font-bold text-sm text-slate-900">💸 Registrar Gasto</h3>
+      <button type="button" onclick="closeModal('modal-gasto-unificado')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <div class="grid grid-cols-3 gap-1 mb-3 text-[11px] bg-slate-100 p-1 rounded-xl" id="gu-comp-switch">
+      <button type="button" data-gc="0" onclick="guSetComprobante('0')" class="btn btn-xs btn-warning text-amber-950 gu-btn px-1">⚡ Sin doc.</button>
+      <button type="button" data-gc="1" onclick="guSetComprobante('1')" class="btn btn-xs btn-ghost text-slate-700 gu-btn px-1">🧾 Boleta/Rec.</button>
+      <button type="button" onclick="guIrSunat()" class="btn btn-xs btn-ghost text-sky-800 px-1">🏛️ SUNAT 8.1</button>
+    </div>
+    <form method="post" action="{{ '/hielo/gastos' if can('hielo') else '/caja/gasto' }}" class="space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="tiene_comprobante" id="gu-tiene-comp" value="0" />
+      <input type="hidden" name="next_url" id="gu-next" value="/caja" />
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Fecha</label><input type="date" name="fecha" id="gu-fecha" value="{{ hoy }}" required class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Monto (S/) *</label><input type="number" step="0.01" min="0.01" name="monto" id="gu-monto" required placeholder="0.00" class="input input-bordered input-xs w-full bg-white tabular-nums" /></div>
+      </div>
+      <div id="gu-comp-fields" class="hidden rounded-xl border border-sky-200 bg-sky-50/60 p-2.5 space-y-2">
+        <div class="grid grid-cols-3 gap-1.5">
+          <div><label class="block text-[10px] text-sky-800 mb-0.5">Tipo</label><select name="tipo_comprobante" class="select select-bordered select-xs w-full bg-white"><option value="BOLETA">Boleta</option><option value="RECIBO">Recibo</option><option value="NOTA_VENTA">Nota Venta</option><option value="FACTURA">Factura</option></select></div>
+          <div><label class="block text-[10px] text-sky-800 mb-0.5">Serie</label><input type="text" name="serie_comprobante" placeholder="B001" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] text-sky-800 mb-0.5">Número</label><input type="text" name="numero_comprobante" placeholder="000123" class="input input-bordered input-xs w-full bg-white" /></div>
+        </div>
+        <div><label class="block text-[10px] text-sky-800 mb-0.5">RUC / DNI Proveedor (opc.)</label><input type="text" name="ruc_proveedor" placeholder="20xxxxxxxxx" class="input input-bordered input-xs w-full bg-white" /></div>
+      </div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Categoría</label><select name="categoria" id="gu-cat" onchange="guAutoAlmacen()" class="select select-bordered select-xs w-full bg-white">{% for cat in GU_CATEGORIAS %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select></div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Descripción *</label><input type="text" name="descripcion" required placeholder="Ej. Compra 1000 precintos, luz, movilidad..." class="input input-bordered input-xs w-full bg-white" /></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Proveedor (opc.)</label><input type="text" name="proveedor" class="input input-bordered input-xs w-full bg-white" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Medio de Pago</label><select name="medio_pago" class="select select-bordered select-xs w-full bg-white">{% for m in GU_MEDIOS %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select></div>
+      </div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Observaciones (opc.)</label><input type="text" name="observaciones" class="input input-bordered input-xs w-full bg-white" /></div>
+      <div class="rounded-xl border border-cyan-200 bg-cyan-50/50 p-2.5 space-y-2">
+        <label class="flex items-center gap-2 cursor-pointer font-semibold text-cyan-950">
+          <input type="checkbox" id="hg-alm-chk" onchange="guToggleAlmacen()" class="checkbox checkbox-xs checkbox-info" />
+          <span>📦 Ingresar también al Almacén (bolsas, precintos, insumos)</span>
+        </label>
+        <div id="gu-alm-wrap" class="hidden grid grid-cols-3 gap-2">
+          <select name="item_id" id="gu-item-id" class="col-span-2 select select-bordered select-xs bg-white">
+            <option value="">-- Elegir insumo --</option>
+            {% for it in GU_ITEMS %}<option value="{{ it.id }}">{{ it.codigo }} · {{ it.nombre }}</option>{% endfor %}
+          </select>
+          <input type="number" step="0.1" min="0" name="item_cantidad" id="gu-item-qty" placeholder="Cantidad" class="input input-bordered input-xs bg-white" />
+        </div>
+      </div>
+      <p class="text-[10.5px] text-slate-500">Se etiqueta automáticamente según tu fase actual (<strong>{{ modo_operacion }}</strong>).</p>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-gasto-unificado')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Gasto</button>
+      </div>
+    </form>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+<script>
+(function () {
+  window.guSetComprobante = function (val) {
+    const on = String(val) === '1';
+    const hid = document.getElementById('gu-tiene-comp');
+    if (hid) hid.value = on ? '1' : '0';
+    document.getElementById('gu-comp-fields')?.classList.toggle('hidden', !on);
+    document.querySelectorAll('#gu-comp-switch .gu-btn').forEach((b) => {
+      const act = b.dataset.gc === (on ? '1' : '0');
+      b.classList.toggle('btn-warning', act && !on);
+      b.classList.toggle('text-amber-950', act && !on);
+      b.classList.toggle('btn-primary', act && on);
+      b.classList.toggle('text-white', act && on);
+      b.classList.toggle('btn-ghost', !act);
+    });
+  };
+  window.guIrSunat = function () {
+    closeModal('modal-gasto-unificado');
+    const sunatModal = document.getElementById('modal-nueva-compra');
+    if (sunatModal) {
+      openModal('modal-nueva-compra');
+    } else {
+      window.location.href = '/caja?nueva_sunat=1';
+    }
+  };
+  window.guToggleAlmacen = function () {
+    const chk = document.getElementById('hg-alm-chk');
+    const wrap = document.getElementById('gu-alm-wrap');
+    const on = Boolean(chk && chk.checked);
+    if (wrap) wrap.classList.toggle('hidden', !on);
+    if (!on) {
+      const sel = document.getElementById('gu-item-id');
+      const qty = document.getElementById('gu-item-qty');
+      if (sel) sel.value = '';
+      if (qty) qty.value = '';
+    }
+  };
+  window.guAutoAlmacen = function () {
+    const cat = document.getElementById('gu-cat')?.value || '';
+    const chk = document.getElementById('hg-alm-chk');
+    if (chk && /bolsa|precinto|insumo|empaque/i.test(cat)) {
+      chk.checked = true;
+      guToggleAlmacen();
+    }
+  };
+  window.abrirGastoUnificado = function () {
+    const u = new URL(window.location.href);
+    u.searchParams.delete('msg');
+    u.searchParams.delete('err');
+    const nxt = document.getElementById('gu-next');
+    if (nxt) nxt.value = u.pathname + (u.search || '');
+    guSetComprobante('0');
+    openModal('modal-gasto-unificado');
+  };
+})();
+</script>

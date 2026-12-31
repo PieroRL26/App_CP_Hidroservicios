@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4232,7 +4232,7 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4284,7 +4284,7 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     with database.db_session(seeded_env) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) >= 15000
@@ -4331,7 +4331,7 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
     import routers.deps as deps
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     base_dir = Path(__file__).resolve().parent
     pkg = json.loads((base_dir / "package.json").read_text(encoding="utf-8"))
     assert "tailwindcss" in pkg["devDependencies"] and "daisyui" in pkg["devDependencies"]
@@ -4353,10 +4353,10 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
         # Modo compilado (producción Docker): usa /static/tailwind.min.css sin cdn.tailwindcss.com
         monkeypatch.setitem(deps.templates.env.globals, "has_compiled_css", lambda: True)
         html_prod = client.get("/").text
-        assert "/static/tailwind.min.css?v=8.0.0" in html_prod
+        assert "/static/tailwind.min.css?v=8.1.0" in html_prod
         assert "cdn.tailwindcss.com" not in html_prod
         html_login = client.get("/login").text
-        assert "/static/tailwind.min.css?v=8.0.0" in html_login
+        assert "/static/tailwind.min.css?v=8.1.0" in html_login
         assert "cdn.tailwindcss.com" not in html_login
 
         # Crear pedido PROGRAMADO y venta ENTREGADA para comprobar tarjetas móviles + tablas escritorio
@@ -4399,7 +4399,7 @@ def test_v52_fix_pills_movil_y_botones_info_compactos(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4446,7 +4446,7 @@ def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4693,7 +4693,7 @@ def test_v60_erp_unificado_fases_consolidado_y_punto_restauracion(seeded_env):
     import sunat_exporter
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
     anio = int(hoy[:4])
     per_iso = hoy[:7]
@@ -4797,7 +4797,7 @@ def test_v61_menu_unico_y_bom_insumos_multiproducto(seeded_env):
     import services
     from models import APP_VERSION, VentaIn, VentaItemIn
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4908,7 +4908,7 @@ def test_v62_modulos_compactos_tarjetas_y_detalle_ampliable(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         from datetime import date as _d
@@ -4998,7 +4998,7 @@ def test_v63_detalle_universal_y_bom_bidireccional(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5071,7 +5071,7 @@ def test_v631_acceso_produccion_y_dropdowns_movil(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
@@ -5129,7 +5129,7 @@ def test_v64_separacion_gastos_y_costos_profesional(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5195,7 +5195,7 @@ def test_v65_gasto_rapido_almacen_duplicados_y_tabs_compras(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5283,7 +5283,7 @@ def test_v66_conexiones_completas_y_backup_migracion(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5452,7 +5452,7 @@ def test_v67_prioridades_altas_admin_y_tablas_limpias(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     assert "REPARTIDOR" in security.ROLES
     hoy = date.today().isoformat()
 
@@ -5567,7 +5567,7 @@ def test_v68_simplificacion_y_salud_datos(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5648,7 +5648,7 @@ def test_v70_fase_a_cinco_pantallas_y_backup(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5787,7 +5787,7 @@ def test_v80_fase_b_datos_unificados_y_apariencia(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.0.0"
+    assert APP_VERSION == "8.1.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5937,3 +5937,110 @@ def test_v80_fase_b_datos_unificados_y_apariencia(seeded_env):
 
 
 
+
+
+def test_v81_produccion_hielo_unificada_horario_visible_y_tablas_limpias(seeded_env):
+    """Valida v8.1.0:
+    1. Un solo modal de producci\u00f3n (#modal-hielo-stock) disponible en Hoy, Ventas y Almac\u00e9n; los modales duplicados ya no existen.
+    2. El modal \u00fanico incluye fecha/hora de inicio y fin; lo registrado se ve en la tabla de Almac\u00e9n con horario, duraci\u00f3n y bol/h.
+    3. Editar/Eliminar desde cualquier pantalla respeta next_url.
+    4. Tablas sin botones inline (acciones al tocar la fila).
+    """
+    from datetime import date
+    import app as erp_app
+    import database
+    from models import APP_VERSION
+
+    assert APP_VERSION == "8.1.0"
+    hoy = date.today().isoformat()
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+
+        for ruta in ("/", "/pedidos", "/almacen", "/hielo"):
+            html = client.get(ruta).text
+            assert html.count('id="modal-hielo-stock"') == 1, f"modal \u00fanico ausente/duplicado en {ruta}"
+            assert 'name="hora_inicio"' in html and 'name="fecha_fin"' in html
+            for viejo in ("modal-hoy-producir", "modal-prod-hielo-almacen", "modal-nuevo-stock-hielo", "modal-editar-stock-hielo"):
+                assert viejo not in html, f"{viejo} sigue en {ruta}"
+
+        r = client.post("/hielo/stock", data={
+            "fecha": hoy, "producto": "ICE15KG", "tipo": "PRODUCCION", "cantidad": "30",
+            "ubicacion": "CONGELADORA", "fecha_inicio": hoy, "hora_inicio": "22:00",
+            "fecha_fin": hoy, "hora_fin": "23:30", "notas": "Tanda v81", "next_url": "/almacen",
+        }, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].startswith("/almacen")
+
+        html_alm = client.get("/almacen").text
+        assert "22:00" in html_alm and "23:30" in html_alm
+        assert "1h 30m" in html_alm and "20.0 bol/h" in html_alm
+
+        with database.db_session(seeded_env) as conn:
+            mid = conn.execute("SELECT id FROM hielo_stock_mov WHERE notas='Tanda v81'").fetchone()[0]
+        r_ed = client.post(f"/hielo/stock/{mid}/editar", data={
+            "fecha": hoy, "producto": "ICE15KG", "tipo": "PRODUCCION", "cantidad": "32",
+            "ubicacion": "CONGELADORA", "fecha_inicio": hoy, "hora_inicio": "22:00",
+            "fecha_fin": hoy, "hora_fin": "23:30", "notas": "Tanda v81", "next_url": "/almacen",
+        }, follow_redirects=False)
+        assert r_ed.status_code == 303 and r_ed.headers["location"].startswith("/almacen")
+        r_del = client.post(f"/hielo/stock/{mid}/eliminar", data={"next_url": "/almacen"}, follow_redirects=False)
+        assert r_del.status_code == 303 and r_del.headers["location"].startswith("/almacen")
+        with database.db_session(seeded_env) as conn:
+            assert conn.execute("SELECT 1 FROM hielo_stock_mov WHERE id=?", (mid,)).fetchone() is None
+
+        # Sin botones inline de acci\u00f3n en tabla de insumos
+        assert "abrirIngresoRapido(" not in client.get("/almacen").text.split('id="tbody-inventario"')[1].split("</tbody>")[0]
+
+        # 5. Parser flexible: TIME DATE - TIME DATE y n\u00fameros compactos
+        import services
+        p1 = services.analizar_horario_en_notas_hielo("12:54pm 25/12 - 5:30pm 25/12", "2026-12-25")
+        assert p1 == {"fecha_inicio": "2026-12-25", "hora_inicio": "12:54", "fecha_fin": "2026-12-25", "hora_fin": "17:30"}
+        p2 = services.analizar_horario_en_notas_hielo("5:30am 25/12 - 11:00 pm 25/12", "2026-12-25")
+        assert p2 == {"fecha_inicio": "2026-12-25", "hora_inicio": "05:30", "fecha_fin": "2026-12-25", "hora_fin": "23:00"}
+        p3 = services.analizar_horario_en_notas_hielo("22 a 6", "2026-12-25")
+        assert p3["hora_inicio"] == "22:00" and p3["hora_fin"] == "06:00" and p3["fecha_fin"] == "2026-12-26"
+        assert services._validar_hora_hhmm("7:05", "inicio") == "07:05"
+        assert services._validar_hora_hhmm("2230", "inicio") == "22:30"
+
+        # 6. Modales globales \u00fanicos (Gasto, Arqueo, Historial KPI) y ausencia de duplicados
+        for ruta in ("/", "/pedidos", "/almacen", "/caja"):
+            html = client.get(ruta).text
+            assert html.count('id="modal-gasto-unificado"') == 1, f"modal-gasto-unificado ausente/dup en {ruta}"
+            assert html.count('id="modal-cierre-hielo"') == 1, f"modal-cierre-hielo ausente/dup en {ruta}"
+            assert html.count('id="modal-kpi-historial"') == 1, f"modal-kpi-historial ausente/dup en {ruta}"
+            for viejo in ("modal-hoy-gasto", "modal-nuevo-gasto-hielo", "modal-gasto-rapido-compra", "modal-arqueo-caja"):
+                assert viejo not in html, f"{viejo} sigue en {ruta}"
+
+        # Franja de producciones con horario en Ventas
+        assert "Producciones Registradas con Fecha y Hora" in client.get("/pedidos").text
+
+        # Tablas limpias sin botones inline (solo al clic en fila)
+        cli_tb = client.get("/clientes").text.split('id="tbody-clientes"')[1].split("</tbody>")[0]
+        assert "<button" not in cli_tb and "<a href=" not in cli_tb
+        cot_tb = client.get("/cotizaciones").text.split('id="tbody-cotizaciones"')[1].split("</tbody>")[0]
+        assert "btn-convertir-pedido-cot" not in cot_tb
+        alm_html = client.get("/almacen").text
+        assert "abrirEditarBom(" not in alm_html.split("Receta de Materiales (BOM)")[1].split("</tbody>")[0]
+        assert 'data-hmflt="PRODUCCION"' in alm_html
+
+        # 7. API /api/kpis/historial por D\u00eda y por Mes + 403 para REPARTIDOR
+        for met in ("stock", "bolsas", "ingresos", "caja", "empaque"):
+            for agr in ("dia", "mes"):
+                rj = client.get(f"/api/kpis/historial?metric={met}&agrupacion={agr}")
+                assert rj.status_code == 200, f"Error en historial {met}/{agr}"
+                data = rj.json()
+                assert data["metric"] == met and data["agrupacion"] == agr
+                assert isinstance(data["resumen"], list) and isinstance(data["filas"], list)
+
+        # Verificar bloqueo REPARTIDOR
+        import security
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '1')")
+            conn.execute(
+                "INSERT OR IGNORE INTO usuarios(usuario, nombre, hash, rol, activo, session_version) "
+                "VALUES ('repartidor_v81', 'Rep v81', ?, 'REPARTIDOR', 1, 1)",
+                (security.hash_password("rep12345"),),
+            )
+        r_log = client.post("/login", data={"usuario": "repartidor_v81", "password": "rep12345"}, follow_redirects=False)
+        assert r_log.status_code in (302, 303)
+        assert client.get("/api/kpis/historial?metric=caja&agrupacion=dia").status_code == 403

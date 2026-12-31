@@ -1,0 +1,167 @@
+{# Modal ÚNICO de Producción / Movimiento de Hielo Terminado (crear + editar + eliminar).
+   Se incluye una sola vez desde base.html y se abre desde Hoy, Ventas y Almacén con abrirProduccionHielo(). #}
+{% set HS_LABELS = {
+  'PRODUCCION': '🧊 Producción (+)',
+  'COMPRA_STOCK': 'Compra de stock (+)',
+  'AJUSTE_ENTRADA': 'Ajuste entrada (+)',
+  'DEVOLUCION_VENTA': 'Devolución venta (+)',
+  'VENTA': 'Venta (−)',
+  'MERMA': 'Merma / Rotura (−)',
+  'AJUSTE_SALIDA': 'Ajuste salida (−)'
+} %}
+<dialog id="modal-hielo-stock" class="modal">
+  <div class="modal-box bg-white max-w-lg">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+      <h2 class="font-bold text-sm text-slate-900" id="hs-titulo">🧊 Producción / Movimiento de Producto Terminado</h2>
+      <button type="button" onclick="closeModal('modal-hielo-stock')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <form id="hs-form" method="post" action="/hielo/stock" class="space-y-3 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="next_url" id="hs-next" value="/almacen" />
+      <div class="grid grid-cols-2 gap-2.5">
+        <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Fecha registro</label><input type="date" id="hs-fecha" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div>
+          <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Producto</label>
+          <select id="hs-producto" name="producto" onchange="hsSyncProducto()" class="select select-bordered select-sm w-full bg-white">
+            {% for pp in HS_PRODUCTOS %}<option value="{{ pp.codigo }}" data-unidad="{{ pp.unidad }}" data-cat="{{ pp.categoria }}">{{ pp.nombre }} ({{ pp.sku }})</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Tipo de movimiento</label>
+          <select id="hs-tipo" name="tipo" class="select select-bordered select-sm w-full bg-white">{% for t in HS_TIPOS %}<option value="{{ t }}">{{ HS_LABELS.get(t, t) }}</option>{% endfor %}</select>
+        </div>
+        <div><label id="hs-cant-lbl" class="label py-0.5 text-[11px] font-semibold text-slate-600">Cantidad (bolsas)</label><input type="number" id="hs-cantidad" name="cantidad" min="1" value="20" required oninput="hsDuracion()" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Ubicación / Almacén</label>
+          <select id="hs-ubicacion" name="ubicacion" class="select select-bordered select-sm w-full bg-white">{% for u_cod, u_nom in UBICACIONES_HIELO %}<option value="{{ u_cod }}">{{ u_nom }}</option>{% endfor %}</select>
+        </div>
+        <div>
+          <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Máquina (opcional)</label>
+          <select id="hs-maquina" name="maquina_id" class="select select-bordered select-sm w-full bg-white">
+            <option value="">— No aplica —</option>
+            {% for mq in HS_MAQUINAS %}<option value="{{ mq.id }}">{{ mq.nombre }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-1.5">
+          <span class="font-bold text-[11px] text-indigo-950">⏱️ Horario de producción (fecha y hora inicio / fin)</span>
+          <span id="hs-duracion" class="text-[10px] font-bold text-indigo-700"></span>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" onclick="hsTurno('madrugada')" class="btn btn-xs bg-indigo-600 hover:bg-indigo-700 border-indigo-600 text-white">🌙 Madrugada 22:00→06:00</button>
+          <button type="button" onclick="hsTurno('noche')" class="btn btn-xs btn-outline border-indigo-300 text-indigo-800 bg-white">🌃 Noche</button>
+          <button type="button" onclick="hsTurno('manana')" class="btn btn-xs btn-outline border-slate-300 text-slate-700 bg-white">☀️ Mañana</button>
+          <button type="button" onclick="hsTurno('tarde')" class="btn btn-xs btn-outline border-slate-300 text-slate-700 bg-white">🌤️ Tarde</button>
+          <button type="button" onclick="hsTurno('limpiar')" class="btn btn-xs btn-ghost text-slate-500">Limpiar</button>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Fecha inicio</label><input type="date" id="hs-fi" name="fecha_inicio" onchange="hsDuracion()" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Hora inicio</label><input type="time" id="hs-hi" name="hora_inicio" onchange="hsAutoFin(); hsDuracion()" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Fecha fin</label><input type="date" id="hs-ff" name="fecha_fin" onchange="hsDuracion()" class="input input-bordered input-xs w-full bg-white" /></div>
+          <div><label class="block text-[10px] font-semibold text-indigo-900 mb-0.5">Hora fin</label><input type="time" id="hs-hf" name="hora_fin" onchange="hsAutoFin(); hsDuracion()" class="input input-bordered input-xs w-full bg-white" /></div>
+        </div>
+      </div>
+
+      <div><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Notas / Lote (opcional)</label><input type="text" id="hs-notas" name="notas" placeholder="Ej. Tanda A, operador, observaciones..." class="input input-bordered input-sm w-full bg-white" /></div>
+      <div class="modal-action items-center">
+        <button type="submit" id="hs-eliminar" formaction="" formnovalidate onclick="return confirm('¿Eliminar este movimiento? El stock se recalcula.')" class="hidden btn btn-sm btn-outline border-rose-300 text-rose-700 bg-white mr-auto">🗑️ Eliminar</button>
+        <button type="button" onclick="closeModal('modal-hielo-stock')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" id="hs-guardar" class="btn btn-sm bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">Guardar</button>
+      </div>
+    </form>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  function sumarDias(iso, d) {
+    if (!iso || iso.length < 10) return iso;
+    const [y, m, dd] = iso.slice(0, 10).split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, dd));
+    dt.setUTCDate(dt.getUTCDate() + d);
+    return dt.toISOString().slice(0, 10);
+  }
+  window.hsAutoFin = function () {
+    const base = $('hs-fecha').value || '{{ hoy }}';
+    if ($('hs-hi').value && !$('hs-fi').value) $('hs-fi').value = base;
+    if ($('hs-hi').value && $('hs-hf').value && $('hs-fi').value) {
+      $('hs-ff').value = $('hs-hf').value < $('hs-hi').value ? sumarDias($('hs-fi').value, 1) : $('hs-fi').value;
+    }
+  };
+  window.hsSyncProducto = function () {
+    const sel = $('hs-producto');
+    const lbl = $('hs-cant-lbl');
+    if (!sel || !lbl) return;
+    const opt = sel.options[sel.selectedIndex];
+    const cat = opt ? (opt.dataset.cat || 'HIELO') : 'HIELO';
+    const uni = opt ? (opt.dataset.unidad || 'und') : 'und';
+    lbl.textContent = cat === 'HIELO' ? 'Cantidad (bolsas)' : ('Cantidad (' + uni + ')');
+  };
+  window.hsDuracion = function () {
+    const out = $('hs-duracion');
+    const fi = $('hs-fi').value, hi = $('hs-hi').value, ff = $('hs-ff').value, hf = $('hs-hf').value;
+    const qty = Math.max(0, parseInt($('hs-cantidad').value || '0', 10));
+    if (!fi || !hi || !ff || !hf) { out.textContent = ''; return; }
+    const diff = Math.round((new Date(ff + 'T' + hf + ':00') - new Date(fi + 'T' + hi + ':00')) / 60000);
+    if (isNaN(diff) || diff < 0) { out.textContent = '⚠ Fin antes de inicio'; return; }
+    const bph = diff > 0 && qty > 0 ? ' · ' + (qty / (diff / 60)).toFixed(1) + ' bol/h' : '';
+    const icon = (ff > fi || hi >= '20:00' || hi < '06:00') ? '🌙 Madrugada · ' : '';
+    out.textContent = icon + Math.floor(diff / 60) + 'h ' + String(diff % 60).padStart(2, '0') + 'm' + bph;
+  };
+  window.hsTurno = function (turno) {
+    const f = $('hs-fecha').value || '{{ hoy }}';
+    const set = (fi, hi, ff, hf) => { $('hs-fi').value = fi; $('hs-hi').value = hi; $('hs-ff').value = ff; $('hs-hf').value = hf; };
+    if (turno === 'limpiar') set('', '', '', '');
+    else if (turno === 'madrugada') {
+      const am = new Date().getHours() < 12;
+      set(am ? sumarDias(f, -1) : f, '22:00', am ? f : sumarDias(f, 1), '06:00');
+    } else if (turno === 'noche') set(f, '18:00', sumarDias(f, 1), '02:00');
+    else if (turno === 'manana') set(f, '06:00', f, '14:00');
+    else if (turno === 'tarde') set(f, '14:00', f, '22:00');
+    hsDuracion();
+  };
+  function urlActual() {
+    const u = new URL(window.location.href);
+    u.searchParams.delete('msg'); u.searchParams.delete('err');
+    return u.pathname + (u.search || '');
+  }
+  /**
+   * Abre el modal único. abrirProduccionHielo() = nuevo; abrirProduccionHielo(mov) = editar;
+   * abrirProduccionHielo(null, {tipo:'PRODUCCION', producto:'ICE15KG'}) = nuevo con valores sugeridos.
+   */
+  window.abrirProduccionHielo = function (mov, opts) {
+    const form = $('hs-form');
+    const o = opts || {};
+    $('hs-next').value = urlActual();
+    const editar = !!(mov && mov.id);
+    $('hs-titulo').textContent = editar ? ('✏️ Editar movimiento #' + mov.id) : '📦 Producción / Movimiento de Producto Terminado';
+    form.action = editar ? '/hielo/stock/' + encodeURIComponent(mov.id) + '/editar' : '/hielo/stock';
+    $('hs-guardar').textContent = editar ? 'Guardar cambios' : 'Registrar';
+    const del = $('hs-eliminar');
+    del.classList.toggle('hidden', !editar);
+    del.setAttribute('formaction', editar ? '/hielo/stock/' + encodeURIComponent(mov.id) + '/eliminar' : '');
+    $('hs-fecha').value = editar ? (mov.fecha || '{{ hoy }}') : '{{ hoy }}';
+    $('hs-producto').value = editar ? (mov.producto || '') : (o.producto || 'ICE15KG');
+    $('hs-tipo').value = editar ? (mov.tipo || 'PRODUCCION') : (o.tipo || 'PRODUCCION');
+    $('hs-cantidad').value = editar ? (mov.cantidad || 1) : (o.cantidad || 20);
+    $('hs-ubicacion').value = editar ? (mov.ubicacion || 'CONGELADORA') : 'CONGELADORA';
+    $('hs-maquina').value = editar && mov.maquina_id ? String(mov.maquina_id) : '';
+    $('hs-fi').value = editar ? (mov.fecha_inicio || '') : '';
+    $('hs-hi').value = editar ? (mov.hora_inicio || '') : '';
+    $('hs-ff').value = editar ? (mov.fecha_fin || '') : '';
+    $('hs-hf').value = editar ? (mov.hora_fin || '') : '';
+    $('hs-notas').value = editar ? (mov.notas || '') : '';
+    hsSyncProducto();
+    hsDuracion();
+    openModal('modal-hielo-stock');
+  };
+})();
+</script>

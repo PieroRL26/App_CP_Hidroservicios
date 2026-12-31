@@ -31,8 +31,8 @@
   </div>
   <div class="flex flex-wrap items-center gap-2 shrink-0">
     <a href="/pedidos?nueva=1" class="btn btn-sm btn-primary text-white">⚡ Vender</a>
-    <button type="button" onclick="openModal('modal-hoy-producir')" class="btn btn-sm bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🧊 Producir</button>
-    <button type="button" onclick="openModal('modal-hoy-gasto')" class="btn btn-sm btn-outline border-rose-300 text-rose-700 bg-white">💸 Gasto</button>
+    <button type="button" onclick="abrirProduccionHielo(null, {tipo: 'PRODUCCION'})" class="btn btn-sm bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🧊 Producir</button>
+    <button type="button" onclick="abrirGastoUnificado()" class="btn btn-sm btn-outline border-rose-300 text-rose-700 bg-white">💸 Gasto</button>
   </div>
 </section>
 
@@ -201,88 +201,6 @@
   </div>
 </details>
 
-<!-- Modal Rápido: Producir Hielo desde Hoy -->
-<dialog id="modal-hoy-producir" class="modal">
-  <div class="modal-box bg-white max-w-md">
-    <div class="flex items-center justify-between border-b border-slate-100 pb-2 mb-3">
-      <h3 class="font-bold text-sm text-slate-900">🧊 Registrar Producción de Hielo</h3>
-      <button type="button" onclick="closeModal('modal-hoy-producir')" class="btn btn-ghost btn-xs">✕</button>
-    </div>
-    <form method="post" action="/hielo/stock" class="space-y-2.5 text-xs">
-      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-      <input type="hidden" name="next_url" value="/" />
-      <input type="hidden" name="tipo" value="PRODUCCION" />
-      <div class="grid grid-cols-2 gap-2">
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Producto</label>
-          <select name="producto" class="select select-bordered select-sm w-full bg-white">
-            <option value="ICE15KG">Hielo 1.5 kg</option>
-            <option value="ICE3KG">Hielo 3 kg</option>
-          </select>
-        </div>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Cantidad (bolsas) *</label><input type="number" min="1" name="cantidad" required placeholder="Ej. 20" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Ubicación</label>
-          <select name="ubicacion" class="select select-bordered select-sm w-full bg-white">
-            {% for ub_cod, ub_nom in UBICACIONES_HIELO %}<option value="{{ ub_cod }}">{{ ub_nom }}</option>{% endfor %}
-          </select>
-        </div>
-      </div>
-      <div><label class="block text-[11px] text-slate-600 mb-0.5">Notas / Turno (opc.)</label><input type="text" name="notas" placeholder="Ej. Madrugada 23:00 a 06:00" class="input input-bordered input-sm w-full bg-white" /></div>
-      <div class="modal-action">
-        <button type="button" onclick="closeModal('modal-hoy-producir')" class="btn btn-ghost btn-sm">Cancelar</button>
-        <button type="submit" class="btn bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white btn-sm">Guardar Producción</button>
-      </div>
-    </form>
-  </div>
-  <form method="dialog" class="modal-backdrop"><button>close</button></form>
-</dialog>
-
-<!-- Modal Rápido: Registrar Gasto desde Hoy -->
-<dialog id="modal-hoy-gasto" class="modal">
-  <div class="modal-box bg-white max-w-md">
-    <div class="flex items-center justify-between border-b border-slate-100 pb-2 mb-3">
-      <h3 class="font-bold text-sm text-slate-900">💸 Registrar Gasto Rápido</h3>
-      <button type="button" onclick="closeModal('modal-hoy-gasto')" class="btn btn-ghost btn-xs">✕</button>
-    </div>
-    <form method="post" action="/hielo/gastos" class="space-y-2.5 text-xs">
-      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-      <input type="hidden" name="next_url" value="/" />
-      <div class="grid grid-cols-2 gap-2">
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Monto (S/) *</label><input type="number" step="0.01" min="0.01" name="monto" required class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
-      </div>
-      <div><label class="block text-[11px] text-slate-600 mb-0.5">Categoría</label>
-        <select name="categoria" class="select select-bordered select-sm w-full bg-white">
-          {% for cat in CATEGORIAS_GASTO_HIELO %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
-        </select>
-      </div>
-      <div><label class="block text-[11px] text-slate-600 mb-0.5">Descripción *</label><input type="text" name="descripcion" required placeholder="Ej. Gasolina, luz, bolsas..." class="input input-bordered input-sm w-full bg-white" /></div>
-      <div><label class="block text-[11px] text-slate-600 mb-0.5">Medio de pago</label>
-        <select name="medio_pago" class="select select-bordered select-sm w-full bg-white">
-          {% for mp in MEDIOS_PAGO_GASTO %}<option value="{{ mp }}">{{ mp }}</option>{% endfor %}
-        </select>
-      </div>
-      <details class="rounded-xl border border-cyan-200 bg-cyan-50/50 p-2">
-        <summary class="cursor-pointer font-semibold text-cyan-950">📦 ¿Son bolsas o precintos? Ingresar también a Almacén</summary>
-        <div class="grid grid-cols-3 gap-2 pt-2">
-          <select name="item_id" class="col-span-2 select select-bordered select-xs bg-white">
-            <option value="">-- Elegir insumo --</option>
-            {% for it in items_almacen %}<option value="{{ it.id }}">{{ it.codigo }} · {{ it.nombre }}</option>{% endfor %}
-          </select>
-          <input type="number" step="0.1" min="0" name="item_cantidad" placeholder="Cant." class="input input-bordered input-xs bg-white" />
-        </div>
-      </details>
-      <div class="modal-action">
-        <a href="/caja" class="btn btn-ghost btn-sm mr-auto text-slate-500">Con factura → Caja</a>
-        <button type="button" onclick="closeModal('modal-hoy-gasto')" class="btn btn-ghost btn-sm">Cancelar</button>
-        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Gasto</button>
-      </div>
-    </form>
-  </div>
-  <form method="dialog" class="modal-backdrop"><button>close</button></form>
-</dialog>
 
 <!-- Modal Detalle KPI -->
 <dialog id="modal-dash-kpi" class="modal">
@@ -359,6 +277,11 @@ const DASH_KPI_DATA = {
   },
 };
 function abrirDashKpi(key) {
+  const mapa = { entregas: 'bolsas', stock: 'stock', flujo: 'caja', empaque: 'empaque' };
+  if (typeof window.abrirHistorialKpi === 'function') {
+    window.abrirHistorialKpi(mapa[key] || 'caja');
+    return;
+  }
   const d = DASH_KPI_DATA[key];
   if (!d) return;
   document.getElementById('dk-title').textContent = d.title;
@@ -383,6 +306,10 @@ function abrirDashKpi(key) {
   openModal('modal-dash-kpi');
 }
 function abrirDetalleResumenDash(tipo) {
+  if (typeof window.abrirHistorialKpi === 'function') {
+    window.abrirHistorialKpi((tipo === 'ventas' || tipo === 'cobrado') ? 'ingresos' : 'caja', 'mes');
+    return;
+  }
   const cp = {{ consolidado.totales_periodo | tojson }};
   const pre = {{ consolidado.por_fase.PREOPERATIVO | tojson }};
   const op = {{ consolidado.por_fase.OPERATIVO | tojson }};

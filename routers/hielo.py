@@ -1435,8 +1435,10 @@ def post_hielo_stock_editar(
     hora_fin: str = Form(""),
     notas: str = Form(""),
     periodo: str = Form(""),
+    next_url: str = Form(""),
 ):
     per = _periodo_valido(periodo or fecha[:7])
+    dest = safe_next_url(next_url, f"/hielo?periodo={per}") if (next_url or "").strip() else f"/hielo?periodo={per}"
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
@@ -1460,9 +1462,9 @@ def post_hielo_stock_editar(
                 conn, user, "hielo", "EDITAR_STOCK_HIELO", "hielo_stock", mov_id,
                 f"Editó movimiento Kardex hielo #{mov_id}: {tipo} {cantidad}x {producto}",
             )
-        return redir(f"/hielo?periodo={per}", msg="Movimiento de Kardex actualizado y stock recalculado.")
+        return redir(dest, msg="Movimiento de Kardex actualizado y stock recalculado.")
     except (BusinessError, ValueError) as exc:
-        return redir(f"/hielo?periodo={per}", err=str(exc))
+        return redir(dest, err=str(exc))
 
 
 @router.post("/hielo/stock/{mov_id}/eliminar")
@@ -1470,8 +1472,10 @@ def post_hielo_stock_eliminar(
     request: Request,
     mov_id: int,
     periodo: str = Form(""),
+    next_url: str = Form(""),
 ):
     per = _periodo_valido(periodo)
+    dest = safe_next_url(next_url, f"/hielo?periodo={per}") if (next_url or "").strip() else f"/hielo?periodo={per}"
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
@@ -1480,6 +1484,6 @@ def post_hielo_stock_eliminar(
                 conn, user, "hielo", "ELIMINAR_STOCK_HIELO", "hielo_stock", mov_id,
                 f"Eliminó movimiento Kardex hielo #{mov_id}",
             )
-        return redir(f"/hielo?periodo={per}", msg="Movimiento de Kardex eliminado y stock recalculado.")
+        return redir(dest, msg="Movimiento de Kardex eliminado y stock recalculado.")
     except BusinessError as exc:
-        return redir(f"/hielo?periodo={per}", err=str(exc))
+        return redir(dest, err=str(exc))

@@ -15,19 +15,21 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 import security
-from database import get_config
+from database import get_config, rows
 from models import (
-    APP_VERSION, CATEGORIAS_PRODUCTO, CATEGORIAS_PRODUCTO_MAP, ORIGENES_PRODUCTO,
+    APP_VERSION, CATEGORIAS_GASTO_HIELO, CATEGORIAS_PRODUCTO, CATEGORIAS_PRODUCTO_MAP, ORIGENES_PRODUCTO,
     SUBCATEGORIAS_QUIMICOS, TIPOS_ADQ_EQUIPO, TIPOS_EQUIPO_HIELO, TURNOS,
-    UBICACIONES_HIELO, UNIDADES_PRODUCTO, ZONAS,
+    TIPOS_MOV_HIELO, UBICACIONES_HIELO, UNIDADES_PRODUCTO, ZONAS,
 )
 from pdf_docs import codigo_nota_pedido_hielo, metodos_pago_lineas
 from services import (
     alertas_sistema,
     estado_sync_web,
+    listar_maquinas_hielo,
     minimos_por_producto,
     obtener_catalogo,
     productos_map,
+    productos_paralelos_map,
     zonas_entrega_listado,
 )
 
@@ -232,6 +234,26 @@ def base_ctx(
             zonas_cat.append(z)
     prods_all = productos_map(conn)
     prods_activos = {k: v for k, v in prods_all.items() if v.get("activo")}
+    es_repartidor = (u.get("rol") or "").upper() == "REPARTIDOR"
+    hs_productos: list = []
+    hs_maquinas: list = []
+    gu_items: list = []
+    if not es_repartidor:
+        hs_productos = [
+            {
+                "codigo": c,
+                "nombre": p.get("nombre") or c,
+                "sku": p.get("sku") or c,
+                "unidad": p.get("unidad") or "bol.",
+                "categoria": p.get("categoria") or "HIELO",
+            }
+            for c, p in productos_paralelos_map(conn).items()
+        ]
+        hs_maquinas = [{"id": m["id"], "nombre": m["nombre"]} for m in listar_maquinas_hielo(conn)]
+        gu_items = rows(conn.execute(
+            "SELECT id, codigo, nombre, unidad, tipo FROM items "
+            "WHERE COALESCE(activo,1)=1 ORDER BY CASE WHEN tipo='EMPAQUE_HIELO' THEN 0 ELSE 1 END, nombre"
+        ))
     csrf_token = getattr(request.state, "csrf_token", "") or request.cookies.get(security.CSRF_COOKIE, "")
     return {
         "request": request,
@@ -253,6 +275,12 @@ def base_ctx(
         "ORIGENES_PRODUCTO": ORIGENES_PRODUCTO,
         "SUBCATEGORIAS_QUIMICOS": SUBCATEGORIAS_QUIMICOS,
         "UBICACIONES_HIELO": UBICACIONES_HIELO,
+        "HS_TIPOS": list(TIPOS_MOV_HIELO),
+        "HS_PRODUCTOS": hs_productos,
+        "HS_MAQUINAS": hs_maquinas,
+        "GU_CATEGORIAS": list(CATEGORIAS_GASTO_HIELO),
+        "GU_MEDIOS": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
+        "GU_ITEMS": gu_items,
         "TIPOS_EQUIPO_HIELO": TIPOS_EQUIPO_HIELO,
         "TIPOS_ADQ_EQUIPO": TIPOS_ADQ_EQUIPO,
         "UNIDADES_PRODUCTO": UNIDADES_PRODUCTO,

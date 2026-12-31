@@ -1,0 +1,245 @@
+{# Modal ÚNICO de Historial de Indicadores (Por Día / Por Mes).
+   Incluido una sola vez desde base.html. Invocable desde cualquier KPI con abrirHistorialKpi('stock'|'bolsas'|'ingresos'|'caja'|'empaque'). #}
+<dialog id="modal-kpi-historial" class="modal">
+  <div class="modal-box bg-white max-w-3xl space-y-3">
+    <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-2">
+      <div class="min-w-0">
+        <h3 id="kh-title" class="text-sm sm:text-base font-extrabold text-slate-900">📊 Historial de Indicador</h3>
+        <p id="kh-sub" class="text-[11px] text-slate-500">Consulta la evolución diaria o mensual.</p>
+      </div>
+      <button type="button" onclick="closeModal('modal-kpi-historial')" class="btn btn-ghost btn-xs shrink-0">✕</button>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="erp-pill-strip" id="kh-metric-bar">
+        <button type="button" data-kh-m="stock" onclick="khCambiarMetric('stock')" class="btn btn-xs btn-ghost border border-slate-200 bg-white kh-m-btn">❄️ Stock</button>
+        <button type="button" data-kh-m="bolsas" onclick="khCambiarMetric('bolsas')" class="btn btn-xs btn-ghost border border-slate-200 bg-white kh-m-btn">🧊 Bolsas</button>
+        <button type="button" data-kh-m="ingresos" onclick="khCambiarMetric('ingresos')" class="btn btn-xs btn-ghost border border-slate-200 bg-white kh-m-btn">💰 Ingresos</button>
+        <button type="button" data-kh-m="caja" onclick="khCambiarMetric('caja')" class="btn btn-xs btn-ghost border border-slate-200 bg-white kh-m-btn">💵 Caja</button>
+        <button type="button" data-kh-m="empaque" onclick="khCambiarMetric('empaque')" class="btn btn-xs btn-ghost border border-slate-200 bg-white kh-m-btn">🧴 Empaques</button>
+      </div>
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <div class="flex items-center gap-0.5 bg-slate-100 border border-slate-200 rounded-lg p-0.5">
+          <button type="button" data-kh-g="dia" onclick="khCambiarAgr('dia')" class="btn btn-xs h-6 min-h-0 kh-g-btn btn-primary text-white">📅 Por Día</button>
+          <button type="button" data-kh-g="mes" onclick="khCambiarAgr('mes')" class="btn btn-xs h-6 min-h-0 kh-g-btn btn-ghost text-slate-700">🗓️ Por Mes</button>
+        </div>
+        <select id="kh-fase" onchange="khCargar()" class="select select-bordered select-xs bg-white h-7 min-h-0">
+          <option value="TODOS">Todas las fases</option>
+          <option value="PREOPERATIVO">🟡 Preoperativo</option>
+          <option value="OPERATIVO">🟢 Operativo</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="kh-resumen" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
+
+    <div id="kh-loading" class="hidden text-center text-xs text-slate-400 py-6">Cargando historial...</div>
+    <div id="kh-table-wrap" class="overflow-x-auto max-h-[340px] border border-slate-200 rounded-xl">
+      <table class="table table-xs w-full">
+        <thead id="kh-thead"></thead>
+        <tbody id="kh-tbody"></tbody>
+      </table>
+    </div>
+
+    <div id="kh-horarios-wrap" class="hidden border border-indigo-200 rounded-xl bg-indigo-50/40 p-2.5 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-bold text-indigo-950">⏱️ Producciones con Fecha y Hora (Inicio → Fin)</span>
+        {% if can('hielo') %}
+        <button type="button" onclick="closeModal('modal-kpi-historial'); abrirProduccionHielo(null, {tipo:'PRODUCCION'});" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">+ Producción</button>
+        {% endif %}
+      </div>
+      <div class="overflow-x-auto max-h-52">
+        <table class="table table-xs w-full bg-white rounded-lg overflow-hidden">
+          <thead>
+            <tr class="text-slate-500">
+              <th>Prod.</th>
+              <th class="text-right">Cant.</th>
+              <th>Inicio → Fin</th>
+              <th>Duración / Rend.</th>
+            </tr>
+          </thead>
+          <tbody id="kh-horarios-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="modal-action pt-1">
+      <a id="kh-cta" href="/" class="btn btn-primary btn-sm text-white mr-auto">Abrir →</a>
+      <button type="button" onclick="closeModal('modal-kpi-historial')" class="btn btn-ghost btn-sm">Cerrar</button>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+<script>
+(function () {
+  let _khMetric = 'caja';
+  let _khAgr = 'dia';
+
+  function _pintarBotones() {
+    document.querySelectorAll('#kh-metric-bar .kh-m-btn').forEach((b) => {
+      const ok = b.dataset.khM === _khMetric;
+      b.classList.toggle('btn-primary', ok);
+      b.classList.toggle('text-white', ok);
+      b.classList.toggle('btn-ghost', !ok);
+    });
+    document.querySelectorAll('.kh-g-btn').forEach((b) => {
+      const ok = b.dataset.khG === _khAgr;
+      b.classList.toggle('btn-primary', ok);
+      b.classList.toggle('text-white', ok);
+      b.classList.toggle('btn-ghost', !ok);
+    });
+  }
+
+  window.abrirHistorialKpi = function (metric, agr) {
+    _khMetric = metric || 'caja';
+    if (agr === 'dia' || agr === 'mes') _khAgr = agr;
+    _pintarBotones();
+    openModal('modal-kpi-historial');
+    khCargar();
+  };
+
+  window.khCambiarMetric = function (m) {
+    _khMetric = m;
+    _pintarBotones();
+    khCargar();
+  };
+
+  window.khCambiarAgr = function (g) {
+    _khAgr = g === 'mes' ? 'mes' : 'dia';
+    _pintarBotones();
+    khCargar();
+  };
+
+  window.khCargar = async function () {
+    const fase = document.getElementById('kh-fase')?.value || 'TODOS';
+    const loadEl = document.getElementById('kh-loading');
+    const wrapEl = document.getElementById('kh-table-wrap');
+    if (loadEl) loadEl.classList.remove('hidden');
+    if (wrapEl) wrapEl.classList.add('opacity-50');
+    try {
+      const r = await fetch(`/api/kpis/historial?metric=${encodeURIComponent(_khMetric)}&agrupacion=${encodeURIComponent(_khAgr)}&fase=${encodeURIComponent(fase)}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      document.getElementById('kh-title').textContent = d.titulo || 'Historial';
+      document.getElementById('kh-sub').textContent = d.subtitulo || '';
+
+      const resEl = document.getElementById('kh-resumen');
+      resEl.textContent = '';
+      (d.resumen || []).forEach((item) => {
+        const card = document.createElement('div');
+        card.className = 'rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2';
+        const lbl = document.createElement('div');
+        lbl.className = 'text-[10px] font-bold uppercase tracking-wide text-slate-500 truncate';
+        lbl.textContent = String(item.label || '');
+        const val = document.createElement('div');
+        const toneCls = item.tono === 'pos' ? 'text-emerald-700' : (item.tono === 'neg' ? 'text-rose-700' : (item.tono === 'amb' ? 'text-amber-700' : 'text-slate-900'));
+        val.className = 'text-sm sm:text-base font-extrabold tabular-nums mt-0.5 ' + toneCls;
+        val.textContent = String(item.valor || '');
+        card.appendChild(lbl);
+        card.appendChild(val);
+        resEl.appendChild(card);
+      });
+
+      const thead = document.getElementById('kh-thead');
+      thead.textContent = '';
+      const htr = document.createElement('tr');
+      htr.className = 'text-slate-500';
+      (d.columnas || []).forEach((c, idx) => {
+        const th = document.createElement('th');
+        th.textContent = String(c);
+        if (idx > 0) th.className = 'text-right';
+        htr.appendChild(th);
+      });
+      thead.appendChild(htr);
+
+      const tbody = document.getElementById('kh-tbody');
+      tbody.textContent = '';
+      const filas = d.filas || [];
+      if (!filas.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = Math.max(1, (d.columnas || []).length);
+        td.className = 'text-center text-slate-400 py-6';
+        td.textContent = 'Sin registros para este filtro.';
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+      } else {
+        filas.forEach((f) => {
+          const tr = document.createElement('tr');
+          tr.className = 'hover';
+          const tdP = document.createElement('td');
+          tdP.className = 'whitespace-nowrap min-w-[115px]';
+          const pTxt = document.createElement('div');
+          pTxt.className = 'font-bold tabular-nums text-slate-800';
+          pTxt.textContent = String(f.periodo || '');
+          const barBg = document.createElement('div');
+          barBg.className = 'h-1 w-full bg-slate-100 rounded-full overflow-hidden mt-1';
+          const barFg = document.createElement('div');
+          barFg.className = 'h-full rounded-full ' + (f.tono === 'neg' ? 'bg-rose-400' : 'bg-sky-500');
+          barFg.style.width = `${Math.max(2, Math.min(100, Number(f.bar_pct || 0)))}%`;
+          barBg.appendChild(barFg);
+          tdP.appendChild(pTxt);
+          tdP.appendChild(barBg);
+          tr.appendChild(tdP);
+
+          (f.celdas || []).forEach((cv) => {
+            const td = document.createElement('td');
+            td.className = 'text-right tabular-nums whitespace-nowrap font-medium text-slate-700';
+            td.textContent = String(cv);
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+      }
+
+      const hWrap = document.getElementById('kh-horarios-wrap');
+      const hBody = document.getElementById('kh-horarios-body');
+      const tandas = d.tandas_horario || [];
+      if (d.metric === 'stock' && tandas.length) {
+        hWrap.classList.remove('hidden');
+        hBody.textContent = '';
+        tandas.forEach((t) => {
+          const tr = document.createElement('tr');
+          const td1 = document.createElement('td');
+          td1.className = 'whitespace-nowrap font-semibold text-slate-800';
+          td1.textContent = (t.producto === 'ICE15KG' ? '1.5 kg' : (t.producto === 'ICE3KG' ? '3 kg' : t.producto)) + (t.tipo === 'PRODUCCION' ? '' : ` · ${t.tipo}`);
+          const td2 = document.createElement('td');
+          td2.className = 'text-right font-bold tabular-nums text-emerald-700 whitespace-nowrap';
+          td2.textContent = `+${t.cantidad} bol.`;
+          const td3 = document.createElement('td');
+          td3.className = 'whitespace-nowrap tabular-nums text-[11px]';
+          td3.textContent = t.tiene_horario
+            ? `${t.fecha_inicio || t.fecha} ${t.hora_inicio || '--:--'} → ${t.fecha_fin || t.fecha} ${t.hora_fin || '--:--'}`
+            : `${t.fecha} (sin horario)${t.notas ? ' · ' + t.notas.slice(0, 32) : ''}`;
+          const td4 = document.createElement('td');
+          td4.className = 'whitespace-nowrap text-[11px]';
+          if (t.duracion_texto) {
+            const sp = document.createElement('span');
+            sp.className = t.es_madrugada ? 'pill pill-purple py-0 text-[9.5px]' : 'font-semibold text-slate-700 tabular-nums';
+            sp.textContent = (t.es_madrugada ? '🌙 ' : '') + t.duracion_texto + (t.bolsas_por_hora > 0 ? ` · ${t.bolsas_por_hora} b/h` : '');
+            td4.appendChild(sp);
+          } else {
+            td4.textContent = '—';
+          }
+          tr.appendChild(td1);
+          tr.appendChild(td2);
+          tr.appendChild(td3);
+          tr.appendChild(td4);
+          hBody.appendChild(tr);
+        });
+      } else {
+        hWrap.classList.add('hidden');
+      }
+
+      const cta = document.getElementById('kh-cta');
+      if (cta && d.cta) {
+        cta.href = d.cta.url || '/';
+        cta.textContent = d.cta.label || 'Abrir →';
+      }
+    } finally {
+      if (loadEl) loadEl.classList.add('hidden');
+      if (wrapEl) wrapEl.classList.remove('opacity-50');
+    }
+  };
+})();
+</script>

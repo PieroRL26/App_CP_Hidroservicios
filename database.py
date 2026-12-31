@@ -1193,6 +1193,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_v66_conexiones(conn, db_path)
         _migrar_v70_fase_a(conn, db_path)
         _migrar_v80_fase_b(conn, db_path)
+        _migrar_v81_horarios_notas(conn)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -2236,6 +2237,19 @@ def _migrar_v80_fase_b(conn: sqlite3.Connection, db_path: Path | None = None) ->
             (backup_name,),
         )
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v80_fase_b', '1')")
+
+
+def _migrar_v81_horarios_notas(conn: sqlite3.Connection) -> None:
+    """Migración idempotente v8.1.0: vuelve a analizar notas históricas con el parser mejorado de horarios."""
+    flag = conn.execute("SELECT valor FROM config WHERE clave='migracion_v81_horarios_notas'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+    try:
+        from services import analizar_notas_kardex_hielo
+        analizar_notas_kardex_hielo(conn)
+    except Exception:
+        pass
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v81_horarios_notas', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:

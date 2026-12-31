@@ -45,6 +45,7 @@ from services import (
     eliminar_qc_lectura,
     flota_disponible,
     guardar_bom_item,
+    kardex_hielo_enriquecido,
     kardex_insumo,
     liberar_lote_directo,
     liberar_tras_reanalisis,
@@ -256,11 +257,7 @@ def inventario_page(request: Request, item_id: Optional[str] = None):
         user = require_module(request, conn, "inventario")
         ctx = base_ctx(request, "inventario", "Almacén, Stock y Recetas BOM", conn, user)
         hielo_ins_data = listar_insumos_hielo(conn, limit_movs=40)
-        hielo_movs = rows(conn.execute(
-            "SELECT m.*, mq.nombre AS maquina_nombre "
-            "FROM hielo_stock_mov m LEFT JOIN hielo_maquinas mq ON mq.id = m.maquina_id "
-            "ORDER BY m.fecha DESC, m.id DESC LIMIT 40"
-        ))
+        hielo_movs = kardex_hielo_enriquecido(conn, limit=60)
         ctx.update({
             "items": rows(conn.execute("SELECT * FROM items ORDER BY tipo, nombre")),
             "kardex": kardex_insumo(conn, item_id=filtro_id, limit=180),

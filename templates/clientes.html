@@ -42,12 +42,12 @@
 
   <div class="overflow-x-auto -mx-1 px-1">
   <table class="table table-xs w-full">
-    <thead><tr class="text-slate-500"><th>Cliente / Doc.</th><th>Zona</th><th>WhatsApp</th><th class="hidden lg:table-cell">Frec. (días)</th><th class="hidden lg:table-cell">Bidones Prest.</th><th>Total Compras</th><th>CxC</th><th>Acciones</th></tr></thead>
+    <thead><tr class="text-slate-500"><th>Cliente / Doc.</th><th>Zona</th><th>WhatsApp</th><th class="hidden lg:table-cell">Frec. (días)</th><th class="hidden lg:table-cell">Bidones Prest.</th><th>Total Compras</th><th>CxC</th><th class="w-6 no-print"></th></tr></thead>
     <tbody id="tbody-clientes">
       {% for c in clientes %}
       <tr class="hover cli-row erp-row-clickable" data-doctipo="{{ c.doc_tipo or '' }}" data-cxc="{{ c.cxc or 0 }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleCliente({{ c.id }})">
         <td>
-          <a href="/clientes/{{ c.id }}" class="font-bold text-sky-700 hover:underline">{{ c.nombre }}</a>
+          <span class="font-bold text-sky-700">{{ c.nombre }}</span>
           {% if c.sedes_count %}<span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200 ml-1">📍 {{ c.sedes_count }} sede{{ '' if c.sedes_count == 1 else 's' }}</span>{% endif %}
           <div class="text-[10px] text-slate-400">
             {{ 'RUC' if c.doc_tipo=='6' else 'DNI' }} {{ c.doc_num or '-' }}
@@ -60,12 +60,7 @@
         <td class="hidden lg:table-cell font-bold {{ 'text-amber-700' if c.bidones_prestados > 0 else 'text-slate-400' }}">{{ c.bidones_prestados }}</td>
         <td class="tabular-nums">S/ {{ "{:,.2f}".format(c.total_compras or 0) }}</td>
         <td class="tabular-nums {{ 'text-red-600 font-bold' if c.cxc > 0 else 'text-slate-400' }}">S/ {{ "{:,.2f}".format(c.cxc or 0) }}</td>
-        <td class="whitespace-nowrap text-right space-x-1">
-          {% if c.maps_link %}
-          <a href="{{ c.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white" title="Abrir ubicación en Google Maps">🗺️</a>
-          {% endif %}
-          <button type="button" onclick="abrirDetalleCliente({{ c.id }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle, Ficha 360°, editar o eliminar">⋯</button>
-        </td>
+        <td class="text-right text-slate-300 no-print">›</td>
       </tr>
       {% endfor %}
     </tbody>

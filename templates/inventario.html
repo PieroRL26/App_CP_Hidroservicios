@@ -10,7 +10,7 @@
     {% if can('activos') %}<a href="/activos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. ⚙️ Activos OI</a>{% endif %}
   </div>
   <div class="flex items-center gap-1.5 shrink-0">
-    <button type="button" onclick="openModal('modal-prod-hielo-almacen')" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🧊 + Producción</button>
+    <button type="button" onclick="abrirProduccionHielo(null, {tipo: 'PRODUCCION'})" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🧊 + Producción</button>
     <button type="button" onclick="abrirIngresoRapido()" class="btn btn-success btn-xs text-white">📥 + Ingreso</button>
   </div>
 </nav>
@@ -21,7 +21,7 @@
     <p class="text-[11px] text-slate-500">Hielo listo para vender, bolsas, precintos, insumos y recetas BOM en un solo lugar.</p>
   </div>
   <div class="flex items-center gap-1.5 shrink-0">
-    <button type="button" onclick="openModal('modal-prod-hielo-almacen')" class="btn btn-xs sm:btn-sm bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🧊 + Producción</button>
+    <button type="button" onclick="abrirProduccionHielo(null, {tipo: 'PRODUCCION'})" class="btn btn-xs sm:btn-sm bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🧊 + Producción</button>
     <button type="button" onclick="abrirIngresoRapido()" class="btn btn-xs sm:btn-sm btn-success text-white">📥 + Ingreso Insumo</button>
   </div>
 </div>
@@ -47,7 +47,7 @@
     </div>
   </div>
   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-    <div class="rounded-xl border border-cyan-200 bg-cyan-50/40 p-3 flex items-center justify-between gap-3">
+    <div role="button" tabindex="0" onclick="abrirHistorialKpi('stock')" class="rounded-xl border border-cyan-200 bg-cyan-50/40 p-3 flex items-center justify-between gap-3 cursor-pointer hover:border-cyan-400 transition-colors" title="Ver historial de stock y producción por día o mes">
       <div>
         <div class="font-bold text-slate-900">❄️ Hielo Bolsa 1.5 kg</div>
         <div class="text-[11px] text-slate-600 tabular-nums">Reserv. (pedidos): <strong>{{ stk15.stock_reservado }}</strong> · Libre: <strong class="{{ 'text-rose-700' if stk15.stock_disponible < 0 else 'text-emerald-700' }}">{{ stk15.stock_disponible }}</strong></div>
@@ -57,7 +57,7 @@
         <div class="text-[10px] text-slate-500">físico</div>
       </div>
     </div>
-    <div class="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 flex items-center justify-between gap-3">
+    <div role="button" tabindex="0" onclick="abrirHistorialKpi('stock')" class="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 flex items-center justify-between gap-3 cursor-pointer hover:border-indigo-400 transition-colors" title="Ver historial de stock y producción por día o mes">
       <div>
         <div class="font-bold text-slate-900">🧊 Hielo Bolsa 3 kg</div>
         <div class="text-[11px] text-slate-600 tabular-nums">Reserv. (pedidos): <strong>{{ stk30.stock_reservado }}</strong> · Libre: <strong class="{{ 'text-rose-700' if stk30.stock_disponible < 0 else 'text-emerald-700' }}">{{ stk30.stock_disponible }}</strong></div>
@@ -68,88 +68,106 @@
       </div>
     </div>
   </div>
-  <details class="erp-collapsible border-t border-slate-100 pt-2">
+  <details class="erp-collapsible border-t border-slate-100 pt-2" open>
     <summary class="text-[11.5px] font-semibold text-slate-700 flex items-center justify-between">
-      <span>Ver últimos movimientos de Hielo ({{ hielo_movs|length }})</span>
+      <span>Movimientos de hielo terminado — con horario de producción ({{ hielo_movs|length }})</span>
       <span class="erp-chevron">▾</span>
     </summary>
     <div class="overflow-x-auto pt-2">
+      <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 no-print">
+        <div class="erp-pill-strip" id="hm-tipo-bar">
+          <button type="button" data-hmflt="PRODUCCION" onclick="filtrarMovsHielo('PRODUCCION')" class="btn btn-xs h-6 min-h-0 btn-primary text-white hm-flt-btn">🧊 Producciones</button>
+          <button type="button" data-hmflt="TODOS" onclick="filtrarMovsHielo('TODOS')" class="btn btn-xs h-6 min-h-0 btn-ghost border border-slate-200 bg-white text-slate-700 hm-flt-btn">📋 Todo ({{ hielo_movs|length }})</button>
+        </div>
+        <span class="text-[10.5px] text-slate-400">💡 Toca una fila para ver detalle, editar o eliminar.</span>
+      </div>
       <table class="table table-xs w-full">
-        <thead><tr class="text-slate-500"><th>Fecha</th><th>Tipo</th><th>Producto</th><th class="text-right">Cant.</th><th>Ubicación / Notas</th></tr></thead>
+        <thead><tr class="text-slate-500"><th>Fecha</th><th>Producto · Tipo</th><th class="text-right">Mov. / Saldo</th><th>Horario de producción</th><th class="no-print"></th></tr></thead>
         <tbody>
           {% for hm in hielo_movs %}
-          <tr class="hover">
+          <tr class="hover erp-row-clickable hm-row" data-hmtipo="{{ hm.tipo }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleMovHielo({{ loop.index0 }})">
             <td class="tabular-nums whitespace-nowrap">{{ hm.fecha }}</td>
-            <td><span class="pill {{ 'pill-green' if hm.tipo in ('PRODUCCION','COMPRA_STOCK','AJUSTE_ENTRADA','DEVOLUCION_VENTA') else 'pill-amber' }} py-0 text-[9.5px]">{{ hm.tipo }}</span></td>
-            <td class="font-mono">{{ hm.producto }}</td>
-            <td class="text-right font-bold tabular-nums">{{ hm.cantidad }}</td>
-            <td class="text-[11px] text-slate-500">{{ hm.ubicacion }}{% if hm.maquina_nombre %} · {{ hm.maquina_nombre }}{% endif %}{% if hm.notas %} — {{ hm.notas }}{% endif %}</td>
+            <td class="whitespace-nowrap">
+              <span class="pill {{ 'pill-sky' if hm.producto == 'ICE15KG' else ('pill-purple' if hm.producto == 'ICE3KG' else 'pill-slate') }} py-0">{{ '1.5 kg' if hm.producto == 'ICE15KG' else ('3 kg' if hm.producto == 'ICE3KG' else hm.producto) }}</span>
+              <span class="pill {{ 'pill-green' if hm.signo > 0 else 'pill-amber' }} py-0 text-[9.5px]">{{ hm.tipo }}</span>
+            </td>
+            <td class="text-right tabular-nums whitespace-nowrap">
+              <div class="font-bold {{ 'text-emerald-700' if hm.signo > 0 else 'text-rose-700' }}">{{ '+' if hm.signo > 0 else '-' }}{{ hm.cantidad }} bol.</div>
+              <div class="text-[10px] text-slate-500">Saldo: <strong class="text-slate-800">{{ hm.saldo_resultante }}</strong></div>
+            </td>
+            <td class="text-[11px]">
+              {% if hm.tiene_horario %}
+              <div class="tabular-nums font-semibold text-slate-800 whitespace-nowrap">
+                {{ hm.fecha_inicio or hm.fecha }} {{ hm.hora_inicio or '--:--' }} → {{ hm.fecha_fin or hm.fecha }} {{ hm.hora_fin or '--:--' }}
+              </div>
+              <div class="flex items-center gap-1 flex-wrap">
+                {% if hm.es_madrugada %}<span class="pill pill-purple py-0 text-[9px]">🌙 Madrugada</span>{% endif %}
+                {% if hm.duracion_texto %}<span class="text-[10px] text-slate-600 tabular-nums">{{ hm.duracion_texto }}{% if hm.bolsas_por_hora %} · {{ hm.bolsas_por_hora }} bol/h{% endif %}</span>{% endif %}
+              </div>
+              {% else %}
+              <span class="text-slate-400">Sin horario{% if hm.notas %} · {{ hm.notas[:40] }}{% endif %}</span>
+              {% endif %}
+            </td>
+            <td class="text-right text-slate-300 no-print">›</td>
           </tr>
           {% else %}
-          <tr><td colspan="5" class="text-center text-slate-400 py-3">Sin movimientos de hielo aún.</td></tr>
+          <tr><td colspan="5" class="text-center text-slate-400 py-3">Sin movimientos de hielo aún. Usa <strong>🧊 + Producción</strong>.</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
   </details>
+  <script>
+  const HS_MOVS = {{ hielo_movs | tojson }};
+  const HS_UB = {{ dict(UBICACIONES_HIELO) | tojson }};
+  function filtrarMovsHielo(flt) {
+    document.querySelectorAll('#hm-tipo-bar .hm-flt-btn').forEach((b) => {
+      const ok = b.dataset.hmflt === flt;
+      b.classList.toggle('btn-primary', ok);
+      b.classList.toggle('text-white', ok);
+      b.classList.toggle('btn-ghost', !ok);
+    });
+    document.querySelectorAll('tr.hm-row').forEach((tr) => {
+      const ok = flt === 'TODOS' || tr.dataset.hmtipo === 'PRODUCCION';
+      tr.classList.toggle('hidden', !ok);
+    });
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const hayProd = document.querySelectorAll('tr.hm-row[data-hmtipo="PRODUCCION"]').length > 0;
+    filtrarMovsHielo(hayProd ? 'PRODUCCION' : 'TODOS');
+  });
+  function abrirDetalleMovHielo(idx) {
+    const m = HS_MOVS[idx];
+    if (!m) return;
+    const prod = m.producto === 'ICE15KG' ? 'Hielo 1.5 kg' : (m.producto === 'ICE3KG' ? 'Hielo 3 kg' : m.producto);
+    const acts = [];
+    if (!m.venta_id) {
+      acts.push({ label: '✏️ Editar', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirProduccionHielo(m) });
+      acts.push({ label: '🗑️ Eliminar', cls: 'btn-outline border-rose-300 text-rose-700 bg-white', postUrl: `/hielo/stock/${m.id}/eliminar`, confirm: '¿Eliminar este movimiento? El stock se recalcula.', fields: { next_url: '/almacen' } });
+    }
+    abrirDetalleRegistro({
+      title: `${prod} · ${m.tipo}`,
+      subtitle: m.fecha,
+      badges: [
+        { text: `${m.signo > 0 ? '+' : '-'}${m.cantidad} bol.`, cls: m.signo > 0 ? 'pill-green' : 'pill-amber' },
+        ...(m.es_madrugada ? [{ text: '🌙 Madrugada', cls: 'pill-purple' }] : []),
+      ],
+      rows: [
+        ['Saldo resultante', `${m.saldo_resultante} bol.`],
+        ['Ubicación', HS_UB[m.ubicacion] || m.ubicacion],
+        ['Máquina', m.maquina_nombre || ''],
+        ['Inicio', m.tiene_horario ? `${m.fecha_inicio || '—'} ${m.hora_inicio || '--:--'}` : ''],
+        ['Fin', m.tiene_horario ? `${m.fecha_fin || '—'} ${m.hora_fin || '--:--'}` : ''],
+        ['Duración / Rend.', m.duracion_texto ? `${m.duracion_texto}${m.bolsas_por_hora > 0 ? ' (' + m.bolsas_por_hora + ' bol/h)' : ''}` : ''],
+        ['Venta asociada', m.venta_id ? `Venta #${m.venta_id}` : ''],
+        ['Notas / Lote', m.notas || ''],
+      ],
+      actions: acts,
+    });
+  }
+  </script>
 </section>
 
-<!-- Modal: Registrar Producción / Ajuste Hielo desde Almacén -->
-<dialog id="modal-prod-hielo-almacen" class="modal">
-  <div class="modal-box bg-white max-w-md">
-    <div class="flex items-center justify-between border-b border-slate-100 pb-2 mb-3">
-      <h3 class="font-bold text-sm text-slate-900">🧊 Movimiento de Hielo Terminado</h3>
-      <button type="button" onclick="closeModal('modal-prod-hielo-almacen')" class="btn btn-ghost btn-xs">✕</button>
-    </div>
-    <form method="post" action="/hielo/stock" class="space-y-2.5 text-xs">
-      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-      <input type="hidden" name="next_url" value="/almacen" />
-      <div class="grid grid-cols-2 gap-2">
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Tipo</label>
-          <select name="tipo" class="select select-bordered select-sm w-full bg-white">
-            {% for tm in TIPOS_MOV_HIELO %}<option value="{{ tm }}">{{ tm }}</option>{% endfor %}
-          </select>
-        </div>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Producto</label>
-          <select name="producto" class="select select-bordered select-sm w-full bg-white">
-            <option value="ICE15KG">🧊 Hielo 1.5 kg</option>
-            <option value="ICE3KG">🧊 Hielo 3 kg</option>
-            {% if lineas_activas.agua_reventa %}
-              {% for tp in todos_productos %}
-                {% if tp.codigo not in ('ICE15KG', 'ICE3KG') and tp.categoria == 'AGUA' %}
-                <option value="{{ tp.codigo }}">💧 {{ tp.nombre }}</option>
-                {% endif %}
-              {% endfor %}
-            {% endif %}
-          </select>
-        </div>
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Cantidad (bolsas) *</label><input type="number" min="1" name="cantidad" required class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Ubicación</label>
-          <select name="ubicacion" class="select select-bordered select-sm w-full bg-white">
-            {% for ub_cod, ub_nom in UBICACIONES_HIELO %}<option value="{{ ub_cod }}">{{ ub_nom }}</option>{% endfor %}
-          </select>
-        </div>
-        <div><label class="block text-[11px] text-slate-600 mb-0.5">Máquina (opc.)</label>
-          <select name="maquina_id" class="select select-bordered select-sm w-full bg-white">
-            <option value="">—</option>
-            {% for mq in maquinas_hielo %}<option value="{{ mq.id }}">{{ mq.nombre }}</option>{% endfor %}
-          </select>
-        </div>
-      </div>
-      <div><label class="block text-[11px] text-slate-600 mb-0.5">Notas / Turno (opc.)</label><input type="text" name="notas" placeholder="Ej. Producción madrugada 22:00 a 05:30" class="input input-bordered input-sm w-full bg-white" /></div>
-      <div class="modal-action">
-        <button type="button" onclick="closeModal('modal-prod-hielo-almacen')" class="btn btn-ghost btn-sm">Cancelar</button>
-        <button type="submit" class="btn bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white btn-sm">Guardar Movimiento</button>
-      </div>
-    </form>
-  </div>
-  <form method="dialog" class="modal-backdrop"><button>close</button></form>
-</dialog>
 
 <!-- Tira KPI Compacta -->
 {% set items_reponer = [] %}
@@ -166,8 +184,8 @@
   {% if it.tipo == 'EMPAQUE_HIELO' %}{% set ns.n_hielo = ns.n_hielo + 1 %}{% endif %}
 {% endfor %}
 <section class="grid grid-cols-2 lg:grid-cols-4 gap-2">
-  <div class="bg-white border border-slate-200 rounded-xl p-2.5 shadow-2xs">
-    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Insumos Activos</div>
+  <div role="button" tabindex="0" onclick="abrirHistorialKpi('empaque')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-2.5 shadow-2xs" title="Ver historial de empaques por día o mes">
+    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Insumos Activos ↗</div>
     <div class="text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">{{ ns.n_activos }}</div>
     <div class="text-[10px] text-slate-400">Empaque hielo: {{ ns.n_hielo }} · Total: {{ items|length }}</div>
   </div>
@@ -176,8 +194,8 @@
     <div class="text-lg sm:text-xl font-extrabold tabular-nums mt-0.5 {{ 'text-rose-700' if ns.n_reponer > 0 else 'text-emerald-700' }}">{{ ns.n_reponer }}</div>
     <div class="text-[10px] text-slate-500">Bajo stock mínimo</div>
   </div>
-  <div class="bg-white border border-sky-200 rounded-xl p-2.5 shadow-2xs">
-    <div class="text-[10px] font-bold uppercase tracking-wider text-sky-700">Stock Valorizado</div>
+  <div role="button" tabindex="0" onclick="abrirHistorialKpi('empaque')" class="kpi-card-clickable bg-white border border-sky-200 rounded-xl p-2.5 shadow-2xs" title="Ver historial de empaques por día o mes">
+    <div class="text-[10px] font-bold uppercase tracking-wider text-sky-700">Stock Valorizado ↗</div>
     <div class="text-lg sm:text-xl font-extrabold text-sky-800 tabular-nums mt-0.5">S/ {{ '{:,.2f}'.format(ns.valor_total) }}</div>
     <div class="text-[10px] text-slate-400">Costo prom. ponderado</div>
   </div>
@@ -231,7 +249,7 @@
       <table class="table table-xs w-full">
         <thead>
           <tr class="text-slate-500">
-            <th>Cód.</th><th>Descripción</th><th>Tipo</th><th class="text-right">Stock Actual</th><th class="text-right">Mínimo</th><th class="text-right">Costo Prom.</th><th>Estado</th><th class="text-right">Acciones</th>
+            <th>Cód.</th><th>Descripción</th><th>Tipo</th><th class="text-right">Stock Actual</th><th class="text-right">Mínimo</th><th class="text-right">Costo Prom.</th><th>Estado</th><th class="text-right">Valor</th>
           </tr>
         </thead>
         <tbody id="tbody-inventario">
@@ -251,10 +269,7 @@
             <td>
               {% if es_pausado %}<span class="pill pill-slate">PAUSADO</span>{% elif bajo %}<span class="pill pill-red">REPONER</span>{% else %}<span class="pill pill-green">OK</span>{% endif %}
             </td>
-            <td class="text-right whitespace-nowrap space-x-1">
-              <button type="button" onclick='abrirIngresoRapido({{ it.id }})' class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white" title="Registrar compra / ingreso al Kardex">+ Ingreso</button>
-              <button type="button" onclick="abrirDetalleInsumo({{ it.id }})" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle, Kardex, editar o eliminar">⋯</button>
-            </td>
+            <td class="text-right whitespace-nowrap tabular-nums text-slate-600">S/ {{ "{:,.2f}".format(([0.0, (it.stock or 0.0)]|max) * (it.costo_promedio or 0.0)) }} <span class="text-slate-300">›</span></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -302,22 +317,16 @@
     </div>
     <div class="overflow-x-auto erp-table-scroll -mx-1 px-1">
       <table class="table table-xs w-full">
-        <thead><tr class="text-slate-500"><th>Producto</th><th>Cód. Insumo</th><th>Insumo Consumido</th><th class="text-right">Cant. / Unidad</th><th class="text-right">Stock Actual</th><th class="text-right">Acciones</th></tr></thead>
+        <thead><tr class="text-slate-500"><th>Producto</th><th>Cód. Insumo</th><th>Insumo Consumido</th><th class="text-right">Cant. / Unidad</th><th class="text-right">Stock Actual</th><th class="w-6 no-print"></th></tr></thead>
         <tbody>
           {% for b in bom_lista %}
-          <tr class="hover">
+          <tr class="hover erp-row-clickable" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleBom({{ loop.index0 }})">
             <td class="font-semibold text-sky-700 whitespace-nowrap">{{ b.producto_codigo }} · {{ b.producto_nombre or b.producto_codigo }}</td>
             <td class="font-mono whitespace-nowrap">{{ b.item_codigo }}</td>
             <td>{{ b.item_nombre }}</td>
             <td class="text-right font-bold tabular-nums whitespace-nowrap">{{ "%g"|format(b.cantidad) }} {{ b.item_unidad }}</td>
             <td class="text-right tabular-nums whitespace-nowrap {{ 'text-red-600 font-bold' if (b.stock or 0) <= 0 else 'text-slate-600' }}">{{ "{:,.1f}".format(b.stock or 0) }} {{ b.item_unidad }}</td>
-            <td class="text-right whitespace-nowrap space-x-1">
-              <button type="button" onclick='abrirEditarBom({{ b.producto_codigo|tojson }}, {{ b.item_codigo|tojson }}, {{ b.cantidad }})' class="btn btn-xs btn-ghost border border-slate-200" title="Editar cantidad">✏️</button>
-              <form method="post" action="/inventario/bom/{{ b.id }}/eliminar" class="inline" onsubmit="return confirm('¿Quitar insumo de la receta BOM?')">
-                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-                <button type="submit" class="btn btn-xs btn-ghost text-red-600" title="Quitar">✕</button>
-              </form>
-            </td>
+            <td class="text-right text-slate-300 no-print">›</td>
           </tr>
           {% else %}
           <tr><td colspan="6" class="text-center text-slate-400 py-5">Sin líneas BOM configuradas aún.</td></tr>
@@ -632,6 +641,26 @@ function abrirNuevoBom(prodCod) {
   openModal('modal-nuevo-bom');
 }
 
+const INV_BOM_LIST = {{ bom_lista | tojson }};
+function abrirDetalleBom(idx) {
+  const b = INV_BOM_LIST[idx];
+  if (!b) return;
+  abrirDetalleRegistro({
+    title: `Receta BOM · ${b.producto_codigo}`,
+    subtitle: b.item_nombre || b.item_codigo,
+    badges: [{ text: `${b.cantidad} ${b.item_unidad || ''} / und`, cls: 'pill-sky' }],
+    rows: [
+      ['Producto', `${b.producto_codigo} · ${b.producto_nombre || ''}`],
+      ['Insumo', `${b.item_codigo} · ${b.item_nombre || ''}`],
+      ['Consumo por unidad', `${b.cantidad} ${b.item_unidad || ''}`],
+      ['Stock actual insumo', `${Number(b.stock || 0).toFixed(1)} ${b.item_unidad || ''}`],
+    ],
+    actions: [
+      { label: '✏️ Editar cantidad', cls: 'btn-outline border-sky-300 text-sky-700 bg-white', onclick: () => abrirEditarBom(b.producto_codigo, b.item_codigo, b.cantidad) },
+      { label: '🗑️ Quitar de receta', cls: 'btn-outline border-rose-300 text-rose-700 bg-white', postUrl: `/inventario/bom/${b.id}/eliminar`, confirm: '¿Quitar insumo de la receta BOM?' },
+    ],
+  });
+}
 function abrirEditarBom(prodCod, itemCod, qty) {
   document.getElementById('bom-modal-title').textContent = `Editar BOM · ${prodCod} → ${itemCod}`;
   document.getElementById('bom-prod').value = prodCod;
