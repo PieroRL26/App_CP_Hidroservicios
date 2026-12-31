@@ -3,8 +3,12 @@
 
 <nav aria-label="Hub Sistema" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('configuracion') %}<a href="/configuracion" class="btn btn-xs btn-primary text-white">1. 🛡️ Configuración</a>{% endif %}
-    {% if can('backups') %}<a href="/backups" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💾 Backups</a>{% endif %}
+    {% if can('configuracion') %}<a href="/ajustes" class="btn btn-xs btn-primary text-white">🧭 Empresa y Líneas</a>{% endif %}
+    {% if can('productos') %}<a href="/productos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🏷️ Productos y Web</a>{% endif %}
+    {% if can('hielo') %}<a href="/hielo?vista=equipos#equipos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🧊 Equipos y Simulador</a>{% endif %}
+    {% if can('backups') %}<a href="/backups" class="btn btn-xs btn-ghost border border-slate-200 bg-white">💾 Backups</a>{% endif %}
+    {% if can('configuracion') %}<a href="/ajustes#salud" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🩺 Salud de Datos</a>{% endif %}
+    {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🏛️ SUNAT</a>{% endif %}
   </div>
 </nav>
 
@@ -76,7 +80,7 @@
       </label>
       <label class="flex items-center gap-2 cursor-pointer rounded-lg bg-white/5 border border-white/10 px-3 py-2">
         <input type="checkbox" name="linea_planta_agua_activa" value="1" {{ 'checked' if lineas_activas.planta_agua else '' }} class="checkbox checkbox-xs checkbox-warning" />
-        <span>🏭 Planta OI 300 LPH</span>
+        <span>🏭 Planta OI 300 LPH <span class="block text-[9.5px] text-slate-300">Oculta en Almacén si está apagada</span></span>
       </label>
       <label class="flex items-center gap-2 cursor-pointer rounded-lg bg-white/5 border border-white/10 px-3 py-2">
         <input type="checkbox" name="linea_quimicos_activa" value="1" {{ 'checked' if lineas_activas.quimicos else '' }} class="checkbox checkbox-xs checkbox-accent" />
@@ -87,6 +91,14 @@
         <span>🛠️ Servicios (Fase 3)</span>
       </label>
     </div>
+    {% if not lineas_activas.planta_agua %}
+    <div class="text-[11px] text-sky-200/90 flex flex-wrap items-center gap-2 pt-1">
+      <span class="opacity-75">Consulta ocasional (en pausa):</span>
+      <a href="/produccion" class="underline hover:text-white">Producción OI</a> ·
+      <a href="/calidad" class="underline hover:text-white">Calidad DIGESA</a> ·
+      <a href="/activos" class="underline hover:text-white">Activos y Mant.</a>
+    </div>
+    {% endif %}
   </form>
 </section>
 </div>

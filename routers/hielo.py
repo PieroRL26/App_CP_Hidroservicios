@@ -69,6 +69,7 @@ from services import (
     reactivar_venta_hielo,
     registrar_mov_insumo_hielo,
     resumen_hielo,
+    ventas_oficiales_independientes,
     vincular_gasto_existente_almacen,
 )
 
@@ -155,9 +156,24 @@ def _codigo_oficial_hielo(conn, v: dict) -> str:
 @router.get("/hielo", response_class=HTMLResponse)
 @router.get("/pedidos", response_class=HTMLResponse)
 @router.get("/gestion-paralela", response_class=HTMLResponse)
-def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS", last_venta_id: int = 0):
+def hielo_page(
+    request: Request,
+    periodo: str = "",
+    fase: str = "TODOS",
+    last_venta_id: int = 0,
+    vista: str = "",
+    nueva: int = 0,
+):
     per = _periodo_valido(periodo)
     fase_ok = _fase_valida(fase)
+    vista_ok = (vista or "").strip().lower()
+    if vista_ok not in ("", "ventas", "kardex", "equipos", "simulador"):
+        vista_ok = ""
+    nav_key = "configuracion" if vista_ok in ("equipos", "simulador") else "hielo"
+    page_title = (
+        "Equipos de Frío y Simulador" if vista_ok in ("equipos", "simulador")
+        else "Ventas y Pedidos"
+    )
     with db_session() as conn:
         user = require_module(request, conn, "hielo")
         res = resumen_hielo(conn, per, fase=fase_ok)
@@ -177,7 +193,7 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS", last_ve
             "dias_mes": 30,
             "ocupacion_ventas_pct": 80,
         })
-        ctx = base_ctx(request, "hielo", "Hielo, Congeladora 339L, Máquinas y Caja", conn, user)
+        ctx = base_ctx(request, nav_key, page_title, conn, user)
         last_venta = None
         last_venta_wa_url = ""
         last_venta_pdf_url = ""
@@ -205,6 +221,9 @@ def hielo_page(request: Request, periodo: str = "", fase: str = "TODOS", last_ve
         ctx.update({
             "periodo": per,
             "fase": fase_ok,
+            "vista": vista_ok,
+            "auto_nueva": bool(nueva),
+            "ventas_oficiales_extra": ventas_oficiales_independientes(conn, per, fase_ok),
             "periodo_actual": date.today().strftime("%Y-%m"),
             "res": res,
             "maquinas": maquinas,
@@ -1301,8 +1320,10 @@ def post_hielo_stock(
     hora_fin: str = Form(""),
     notas: str = Form(""),
     periodo: str = Form(""),
+    next_url: str = Form(""),
 ):
     per = _periodo_valido(periodo or fecha[:7])
+    dest = safe_next_url(next_url, f"/hielo?periodo={per}") if (next_url or "").strip() else f"/hielo?periodo={per}"
     try:
         with db_session() as conn:
             user = require_module(request, conn, "hielo")
@@ -1326,17 +1347,19 @@ def post_hielo_stock(
                 conn, user, "hielo", "CREAR_STOCK_HIELO", "hielo_stock", mid,
                 f"Movimiento Kardex hielo #{mid}: {tipo} {cantidad}x {producto}",
             )
-        return redir(f"/hielo?periodo={per}", msg="Movimiento registrado en el Kardex de hielo.")
+        return redir(dest, msg="Movimiento registrado en el Kardex de hielo.")
     except (BusinessError, ValueError) as exc:
-        return redir(f"/hielo?periodo={per}", err=str(exc))
+        return redir(dest, err=str(exc))
 
 
 @router.post("/hielo/stock/reconciliar")
 def post_hielo_stock_reconciliar(
     request: Request,
     periodo: str = Form(""),
+    next_url: str = Form(""),
 ):
     per = _periodo_valido(periodo)
+    dest = safe_next_url(next_url, f"/hielo?periodo={per}#kardex") if (next_url or "").strip() else f"/hielo?periodo={per}#kardex"
     with db_session() as conn:
         user = require_module(request, conn, "hielo")
         info = reconciliar_kardex_hielo(conn)
@@ -1345,7 +1368,7 @@ def post_hielo_stock_reconciliar(
             f"Reconcilió Kardex hielo: {info}",
         )
     return redir(
-        f"/hielo?periodo={per}#kardex",
+        dest,
         msg=(
             f"Kardex reconciliado: {info['eliminados_programados']} salida(s) indebida(s) de pedidos programados eliminada(s), "
             f"{info['faltantes_creados']} salida(s) faltante(s) creada(s), {info['corregidos']} ajuste(s)."
@@ -1357,8 +1380,10 @@ def post_hielo_stock_reconciliar(
 def post_hielo_stock_analizar_notas(
     request: Request,
     periodo: str = Form(""),
+    next_url: str = Form(""),
 ):
     per = _periodo_valido(periodo)
+    dest = safe_next_url(next_url, f"/hielo?periodo={per}") if (next_url or "").strip() else f"/hielo?periodo={per}"
     with db_session() as conn:
         user = require_module(request, conn, "hielo")
         info = analizar_notas_kardex_hielo(conn)
@@ -1367,7 +1392,7 @@ def post_hielo_stock_analizar_notas(
             f"Analizó {info['revisados']} nota(s) del Kardex hielo; {info['actualizados']} horario(s) completados.",
         )
     return redir(
-        f"/hielo?periodo={per}",
+        dest,
         msg=f"Notas analizadas: {info['actualizados']} de {info['revisados']} movimiento(s) recibieron fecha/hora de inicio y fin automáticamente.",
     )
 

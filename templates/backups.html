@@ -3,13 +3,42 @@
 
 <nav aria-label="Hub Sistema" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('configuracion') %}<a href="/configuracion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 🛡️ Configuración</a>{% endif %}
-    {% if can('backups') %}<a href="/backups" class="btn btn-xs btn-primary text-white">2. 💾 Backups</a>{% endif %}
-  </div>
-  <div class="flex items-center gap-1.5 shrink-0">
-    <a href="/backups/descargar-actual" class="btn btn-success btn-xs text-white">📥 Descargar .db</a>
+    {% if can('configuracion') %}<a href="/ajustes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🧭 Empresa y Líneas</a>{% endif %}
+    {% if can('productos') %}<a href="/productos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🏷️ Productos y Web</a>{% endif %}
+    {% if can('hielo') %}<a href="/hielo?vista=equipos#equipos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🧊 Equipos y Simulador</a>{% endif %}
+    {% if can('backups') %}<a href="/backups" class="btn btn-xs btn-primary text-white">💾 Backups</a>{% endif %}
+    {% if can('configuracion') %}<a href="/ajustes#salud" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🩺 Salud de Datos</a>{% endif %}
+    {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🏛️ SUNAT</a>{% endif %}
   </div>
 </nav>
+
+<section class="rounded-2xl border border-sky-300 bg-sky-50/90 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+  <div class="space-y-0.5 text-xs text-sky-950">
+    <div class="font-extrabold text-sm">📥 Descargar copia de tu Base de Datos Real (.db)</div>
+    <p class="text-[11px] text-sky-900/90">Haz clic en <strong>Descargar .db</strong> para guardar una copia completa de tus datos actuales en tu laptop o celular (para respaldo o para probar migraciones).</p>
+  </div>
+  <a href="/backups/descargar-actual" class="btn btn-success btn-sm text-white shrink-0">📥 Descargar .db</a>
+</section>
+
+{% if punto_restauracion_v70 %}
+<section class="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+  <div class="space-y-0.5 text-xs text-emerald-950">
+    <div class="font-extrabold text-sm flex items-center gap-2">
+      <span>🛡️ Punto de Restauración Pre-Rediseño v7.0</span>
+      <span class="pill pill-green">Protegido</span>
+    </div>
+    <div>Respaldo automático creado antes de activar v7.0.0: <code class="font-mono font-bold">{{ punto_restauracion_v70.filename }}</code> ({{ punto_restauracion_v70.size_kb }} KB · {{ punto_restauracion_v70.modified }}).</div>
+  </div>
+  <div class="flex flex-wrap gap-2 shrink-0">
+    <a href="/backups/descargar/{{ punto_restauracion_v70.filename }}" class="btn btn-xs btn-outline border-emerald-600 text-emerald-900 bg-white">⬇️ Descargar .db</a>
+    <form method="post" action="/backups/restaurar" class="inline" onsubmit="return confirm('¿Restaurar tus datos exactamente al punto previo a v7.0.0?')">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="filename" value="{{ punto_restauracion_v70.filename }}" />
+      <button type="submit" class="btn btn-xs btn-warning">♻️ Restaurar a v6.8.0</button>
+    </form>
+  </div>
+</section>
+{% endif %}
 
 {% if punto_restauracion_v60 %}
 <section class="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -43,6 +72,7 @@
     </div>
     <a href="/backups/descargar-actual" class="btn btn-success btn-sm w-full text-white">📥 Descargar Base de Datos Actual (.db)</a>
     <form method="post" action="/backups/crear" class="flex gap-2 pt-2 border-t border-slate-100">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
       <input type="text" name="etiqueta" value="manual" placeholder="Etiqueta (ej. cierre_mes)" required class="input input-bordered input-sm flex-1 bg-white" />
       <button type="submit" class="btn btn-primary btn-sm">Crear Backup</button>
     </form>

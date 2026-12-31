@@ -3,14 +3,22 @@
 
 <nav aria-label="Hub Clientes y Reparto" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-primary text-white">1. 👥 Clientes</a>{% endif %}
-    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar</a>{% endif %}
-    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Rutas</a>{% endif %}
-    {% if can('productos') %}<a href="/productos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🏷️ Catálogo y Web</a>{% endif %}
+    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-primary text-white">👥 Clientes</a>{% endif %}
+    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🚚 Hojas de Ruta</a>{% endif %}
+    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">📡 Radar Reposición</a>{% endif %}
   </div>
   <div class="flex items-center gap-1.5 shrink-0">
-    <span id="clientes-count-badge" class="text-[11px] text-slate-500">{{ clientes|length }} clientes</span>
-    <button type="button" onclick="abrirNuevoCliente()" class="btn btn-xs btn-primary text-white">+ Nuevo</button>
+    <span id="clientes-count-badge" class="hidden sm:inline text-[11px] text-slate-500">{{ clientes|length }} clientes</span>
+    {% if programados_hielo_count and can('logistica') %}
+    <form method="post" action="/logistica/hoja-ruta/desde-hielo" class="inline">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="fecha" value="{{ hoy }}" />
+      <button type="submit" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🚚 Ruta de hoy ({{ programados_hielo_count }})</button>
+    </form>
+    {% elif can('logistica') %}
+    <a href="/logistica" class="btn btn-xs btn-outline border-sky-300 text-sky-700 bg-white">🚚 Ruta de hoy</a>
+    {% endif %}
+    <button type="button" onclick="abrirNuevoCliente()" class="btn btn-xs btn-primary text-white">+ Cliente</button>
   </div>
 </nav>
 

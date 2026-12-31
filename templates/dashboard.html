@@ -1,576 +1,358 @@
 {% extends "base.html" %}
-{% block head_extra %}<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>{% endblock %}
 {% block content %}
 
-<!-- Banner Compacto Estado Operativo (explicación en botón ⓘ) -->
-<div class="rounded-2xl border {{ 'border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50' if modo_operacion == 'OPERATIVO' else 'border-amber-200 bg-gradient-to-r from-amber-50 via-white to-cyan-50' }} px-3.5 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2">
-  <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-    <span class="font-extrabold text-xs sm:text-sm text-slate-900">
-      {{ '🟢 Periodo Operativo' if modo_operacion == 'OPERATIVO' else '🟡 Periodo Preoperativo' }}
-    </span>
-    {% if modo_operacion == 'OPERATIVO' %}
-    <button type="button" class="erp-info-btn" aria-label="Información sobre periodo operativo" title="Ver detalles" onclick="abrirInfoAyuda('Periodo Operativo (RUC Activo)', 'Operando oficialmente desde {{ cfg.fecha_inicio_operativo or hoy }}. Emisión manual en Portal SUNAT SOL con seguimiento de correlativo.', '/configuracion#lineas', 'Configurar líneas →')">i</button>
-    {% else %}
-    <button type="button" class="erp-info-btn" aria-label="Información sobre periodo preoperativo" title="Ver detalles" onclick="abrirInfoAyuda('Periodo Preoperativo (Inicio oficial en Enero)', 'Tus ventas y gastos de hielo se guardan como Preoperativo (fuera de contabilidad oficial) con todos sus KPIs intactos hasta que actives el modo Operativo.', '/configuracion#lineas', 'Cambiar a Operativo →')">i</button>
-    {% endif %}
-    {% if lineas_activas.hielo %}<span class="pill pill-sky">🧊 Hielo</span>{% endif %}
-    {% if lineas_activas.agua_reventa %}<span class="pill pill-sky">💧 Agua Maquila</span>{% endif %}
-    {% if lineas_activas.planta_agua %}<span class="pill pill-amber">🏭 Planta OI</span>{% endif %}
-    {% if lineas_activas.quimicos %}<span class="pill pill-purple">🧪 Químicos</span>{% endif %}
-    {% if lineas_activas.servicios %}<span class="pill pill-green">🛠️ Servicios</span>{% endif %}
-  </div>
-  <div class="flex flex-wrap items-center gap-1.5">
-    <div class="flex flex-wrap items-center gap-1 bg-white/80 border border-slate-200 rounded-xl p-0.5 text-[11px]">
-      <a href="/?fase=TODOS" class="btn btn-xs h-6 min-h-0 {{ 'btn-neutral text-white' if fase == 'TODOS' else 'btn-ghost text-slate-600' }}">📊 Todo</a>
-      <a href="/?fase=PREOPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost text-amber-800' }}">🟡 Preop.</a>
-      <a href="/?fase=OPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost text-emerald-700' }}">🟢 Oper.</a>
-    </div>
-    <a href="/pedidos" class="btn btn-primary btn-xs text-white">⚡ Vender / Pedidos</a>
-    <a href="/compras" class="btn btn-outline btn-xs border-rose-300 text-rose-700 bg-white">💳 Gastos / Compras</a>
-    <a href="/flujo-caja?fase={{ fase }}" class="btn btn-outline btn-xs border-emerald-400 text-emerald-800 bg-white">💵 Caja</a>
-    <a href="/configuracion#lineas" class="btn btn-ghost btn-xs border border-slate-200 bg-white">⚙️ Líneas</a>
-  </div>
-</div>
-
-<!-- 0. RESUMEN CONSOLIDADO DEL NEGOCIO (PREOPERATIVO VS OPERATIVO SIN DOBLE CONTEO) -->
-{% set cp = consolidado.totales_periodo %}
-{% set cf_pre = consolidado.por_fase.PREOPERATIVO %}
-{% set cf_op = consolidado.por_fase.OPERATIVO %}
-<section class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div class="flex items-center gap-1.5 flex-wrap">
-      <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Resumen Consolidado · {{ mes_ref_hielo }}</h2>
-      <span class="pill {{ 'pill-amber' if fase == 'PREOPERATIVO' else ('pill-green' if fase == 'OPERATIVO' else 'pill-slate') }}">{{ 'Solo Preoperativo' if fase == 'PREOPERATIVO' else ('Solo Operativo RUC' if fase == 'OPERATIVO' else 'Preop. + Oper. (sin duplicar)') }}</span>
-      <button type="button" class="erp-info-btn" aria-label="Cómo se consolida" title="Ver detalles" onclick="abrirInfoAyuda('ERP Unificado sin Doble Conteo', 'Suma automáticamente pedidos/ventas de Hielo (no facturados aún), ventas oficiales (Boleta/Factura), gastos rápidos y compras formales. Puedes filtrar por Todo, Preoperativo (antes de RUC) u Operativo (con RUC/SUNAT).')">i</button>
-    </div>
-    <div class="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
-      <span class="text-amber-800">🟡 Preop.: <strong>S/ {{ '{:,.2f}'.format(cf_pre.flujo_neto) }}</strong></span>
-      <span class="text-slate-300">|</span>
-      <span class="text-emerald-700">🟢 Oper. RUC: <strong>S/ {{ '{:,.2f}'.format(cf_op.flujo_neto) }}</strong></span>
-    </div>
-  </div>
-  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-    <button type="button" onclick="abrirDetalleResumenDash('ventas')" class="kpi-card-clickable rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
-      <div class="flex items-center justify-between w-full"><span class="text-[10px] font-bold uppercase text-slate-500">Ventas Totales</span><span class="kpi-hint text-[10px] text-sky-600 font-bold">↗</span></div>
-      <div class="text-base font-extrabold text-slate-900 tabular-nums">S/ {{ '{:,.2f}'.format(cp.ventas) }}</div>
-      <div class="text-[10px] text-slate-400">{{ cp.pedidos }} op. entregadas</div>
-    </button>
-    <button type="button" onclick="abrirDetalleResumenDash('cobrado')" class="kpi-card-clickable rounded-xl bg-sky-50/70 border border-sky-200 px-3 py-2">
-      <div class="flex items-center justify-between w-full"><span class="text-[10px] font-bold uppercase text-sky-700">Cobrado Real</span><span class="kpi-hint text-[10px] text-sky-600 font-bold">↗</span></div>
-      <div class="text-base font-extrabold text-sky-800 tabular-nums">S/ {{ '{:,.2f}'.format(cp.cobrado) }}</div>
-      <div class="text-[10px] text-amber-700">Por cobrar: S/ {{ '{:,.2f}'.format(cp.por_cobrar) }}</div>
-    </button>
-    <button type="button" onclick="abrirDetalleResumenDash('gastos')" class="kpi-card-clickable rounded-xl bg-rose-50/60 border border-rose-200 px-3 py-2">
-      <div class="flex items-center justify-between w-full"><span class="text-[10px] font-bold uppercase text-rose-700">Gastos / Compras</span><span class="kpi-hint text-[10px] text-sky-600 font-bold">↗</span></div>
-      <div class="text-base font-extrabold text-rose-700 tabular-nums">S/ {{ '{:,.2f}'.format(cp.gastos) }}</div>
-      <div class="text-[10px] text-slate-400">Rápidos + formales</div>
-    </button>
-    <button type="button" onclick="abrirDetalleResumenDash('flujo')" class="kpi-card-clickable rounded-xl {{ 'bg-emerald-50 border-emerald-200' if cp.flujo_neto >= 0 else 'bg-red-50 border-red-200' }} border px-3 py-2">
-      <div class="flex items-center justify-between w-full"><span class="text-[10px] font-bold uppercase {{ 'text-emerald-700' if cp.flujo_neto >= 0 else 'text-red-700' }}">Flujo Neto</span><span class="kpi-hint text-[10px] text-sky-600 font-bold">↗</span></div>
-      <div class="text-base font-extrabold {{ 'text-emerald-700' if cp.flujo_neto >= 0 else 'text-red-700' }} tabular-nums">S/ {{ '{:,.2f}'.format(cp.flujo_neto) }}</div>
-      <div class="text-[10px] text-slate-500">Margen caja: {{ cp.margen_pct }}%</div>
-    </button>
-  </div>
-</section>
-
-<!-- 1. PRINCIPAL: OPERACIÓN HIELO, MÁQUINAS Y CONGELADORA 339L -->
 {% set hk15_d = res_hielo.hoy_kpi.ICE15KG %}
 {% set hk30_d = res_hielo.hoy_kpi.ICE3KG %}
 {% set st_cong = stock_ubicaciones.get('CONGELADORA', {'ICE15KG': 0, 'ICE3KG': 0, 'total_bolsas': 0, 'kg_total': 0}) %}
-{% set st_cam = stock_ubicaciones.get('CAMARA_FRIO', {'ICE15KG': 0, 'ICE3KG': 0, 'total_bolsas': 0, 'kg_total': 0}) %}
-<section class="space-y-2.5">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div class="flex items-center gap-1.5">
-      <h2 class="text-xs font-bold text-cyan-800 uppercase tracking-wider">1. Negocio Principal · Hielo y Congeladora 339L ({{ mes_ref_hielo }})</h2>
-      <button type="button" class="erp-info-btn" aria-label="Ayuda sobre KPIs" title="Haz clic en cualquier KPI para ver su detalle" onclick="abrirInfoAyuda('KPIs interactivos', 'Haz clic en cualquiera de las 6 tarjetas de resumen para abrir el desglose completo (entregas, bonificaciones, márgenes, reservas y accesos directos).')">i</button>
+{% set pr = res_hielo.programados_resumen %}
+{% set cap_emp = res_hielo.insumos.capacidad_empaque if (res_hielo.insumos and res_hielo.insumos.capacidad_empaque) else [] %}
+{% set cap15 = (cap_emp | selectattr('producto_codigo', 'equalto', 'ICE15KG') | list | first) %}
+{% set cap30 = (cap_emp | selectattr('producto_codigo', 'equalto', 'ICE3KG') | list | first) %}
+{% set cp = consolidado.totales_periodo %}
+{% set cf_pre = consolidado.por_fase.PREOPERATIVO %}
+{% set cf_op = consolidado.por_fase.OPERATIVO %}
+
+<!-- Cabecera Hoy: máximo 3 botones de trabajo diario -->
+<section class="rounded-2xl border {{ 'border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50' if modo_operacion == 'OPERATIVO' else 'border-amber-200 bg-gradient-to-r from-amber-50 via-white to-cyan-50' }} px-4 py-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+  <div class="flex flex-wrap items-center gap-2 min-w-0">
+    <div>
+      <div class="flex items-center gap-1.5">
+        <h2 class="font-extrabold text-sm sm:text-base text-slate-900">Tu día · {{ hoy }}</h2>
+        {% if modo_operacion == 'OPERATIVO' %}
+        <span class="pill pill-green py-0 text-[10px]">🟢 Operativo</span>
+        <button type="button" class="erp-info-btn" aria-label="Información sobre periodo operativo" title="Ver detalles" onclick="abrirInfoAyuda('Periodo Operativo (RUC Activo)', 'Operando oficialmente desde {{ cfg.fecha_inicio_operativo or hoy }}. Cada venta puede emitirse como Boleta o Factura.', '/ajustes#lineas', 'Configurar líneas →')">i</button>
+        {% else %}
+        <span class="pill pill-amber py-0 text-[10px]">🟡 Preoperativo</span>
+        <button type="button" class="erp-info-btn" aria-label="Información sobre periodo preoperativo" title="Ver detalles" onclick="abrirInfoAyuda('Periodo Preoperativo', 'Tus ventas y gastos actuales se guardan aislados de SUNAT hasta que actives el modo Operativo en Ajustes.', '/ajustes#lineas', 'Ir a Ajustes →')">i</button>
+        {% endif %}
+      </div>
+      <p class="text-[11px] text-slate-500">Entregas, stock listo y caja del día en un solo vistazo.</p>
     </div>
-    <a href="/hielo" class="text-[11px] font-semibold text-sky-700 hover:underline">Abrir módulo completo →</a>
   </div>
-  <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
-    <button type="button" onclick="abrirDashKpi('hoy15')" class="kpi-card-clickable bg-white border border-cyan-200 rounded-xl p-2.5 sm:p-3.5 shadow-2xs">
-      <div class="flex items-center justify-between w-full gap-1">
-        <span class="text-[10px] sm:text-[11px] text-slate-500 truncate">Bolsas 1.5 kg Hoy</span>
-        <span class="kpi-hint text-[10px] font-bold text-sky-600 shrink-0">↗</span>
-      </div>
-      <div class="text-base sm:text-xl font-extrabold text-cyan-800 tabular-nums mt-0.5 sm:mt-1">{{ hk15_d.bolsas_hoy }} bol.</div>
-      <div class="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 leading-tight break-words">Prom: {{ '%.1f'|format(hk15_d.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.2f'|format(hk15_d.monto_hoy) }}</div>
-    </button>
-    <button type="button" onclick="abrirDashKpi('hoy30')" class="kpi-card-clickable bg-white border border-indigo-200 rounded-xl p-2.5 sm:p-3.5 shadow-2xs">
-      <div class="flex items-center justify-between w-full gap-1">
-        <span class="text-[10px] sm:text-[11px] text-slate-500 truncate">Bolsas 3 kg Hoy</span>
-        <span class="kpi-hint text-[10px] font-bold text-sky-600 shrink-0">↗</span>
-      </div>
-      <div class="text-base sm:text-xl font-extrabold text-indigo-700 tabular-nums mt-0.5 sm:mt-1">{{ hk30_d.bolsas_hoy }} bol.</div>
-      <div class="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 leading-tight break-words">Prom: {{ '%.1f'|format(hk30_d.promedio_bolsas_venta_hoy) }}/v · S/ {{ '%.2f'|format(hk30_d.monto_hoy) }}</div>
-    </button>
-    <button type="button" onclick="abrirDashKpi('flujo')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3.5 shadow-2xs">
-      <div class="flex items-center justify-between w-full gap-1">
-        <span class="text-[10px] sm:text-[11px] text-slate-500 truncate">Flujo Neto (Mes)</span>
-        <span class="kpi-hint text-[10px] font-bold text-sky-600 shrink-0">↗</span>
-      </div>
-      <div class="text-base sm:text-xl font-extrabold {{ 'text-emerald-600' if res_hielo.flujo_neto >= 0 else 'text-rose-600' }} tabular-nums mt-0.5 sm:mt-1">S/ {{ '{:,.2f}'.format(res_hielo.flujo_neto) }}</div>
-      <div class="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 leading-tight break-words">Cob: S/ {{ '{:,.0f}'.format(res_hielo.cobrado_total) }} · Gas: S/ {{ '{:,.0f}'.format(res_hielo.gastos_total) }}</div>
-    </button>
-    <button type="button" onclick="abrirDashKpi('stock')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3.5 shadow-2xs">
-      <div class="flex items-center justify-between w-full gap-1">
-        <span class="text-[10px] sm:text-[11px] text-slate-500 truncate">Congeladora 339L</span>
-        <span class="kpi-hint text-[10px] font-bold text-sky-600 shrink-0">↗</span>
-      </div>
-      <div class="text-base sm:text-xl font-extrabold text-slate-900 tabular-nums mt-0.5 sm:mt-1">{{ st_cong.total_bolsas }} bol.</div>
-      <div class="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 leading-tight break-words">1.5kg: {{ st_cong.ICE15KG }} · 3kg: {{ st_cong.ICE3KG }} (~{{ st_cong.kg_total }} kg){% if st_cam.total_bolsas > 0 %} · Cám.: {{ st_cam.total_bolsas }}{% endif %}</div>
-    </button>
-    <button type="button" onclick="abrirDashKpi('capacidad')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3.5 shadow-2xs">
-      <div class="flex items-center justify-between w-full gap-1">
-        <span class="text-[10px] sm:text-[11px] text-slate-500 truncate">Capacidad Real</span>
-        <span class="kpi-hint text-[10px] font-bold text-sky-600 shrink-0">↗</span>
-      </div>
-      <div class="text-base sm:text-xl font-extrabold text-sky-700 tabular-nums mt-0.5 sm:mt-1">{{ costo_hielo.capacidad.real_kg_dia|int }} kg/d</div>
-      <div class="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 leading-tight break-words">~{{ costo_hielo.capacidad.bolsas_15kg_dia|int }} bol/d · Uso: {{ costo_hielo.capacidad.uso_capacidad_pct }}%</div>
-    </button>
-    <button type="button" onclick="abrirDashKpi('costo')" class="kpi-card-clickable bg-white border border-slate-200 rounded-xl p-2.5 sm:p-3.5 shadow-2xs">
-      <div class="flex items-center justify-between w-full gap-1">
-        <span class="text-[10px] sm:text-[11px] text-slate-500 truncate">Costo Est. Bolsa</span>
-        <span class="kpi-hint text-[10px] font-bold text-sky-600 shrink-0">↗</span>
-      </div>
-      <div class="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums mt-0.5 sm:mt-1">
-        S/ {{ '%.2f'|format(costo_hielo.bolsa_15kg.costo_tecnico) }} / S/ {{ '%.2f'|format(costo_hielo.bolsa_3kg.costo_tecnico) }}
-      </div>
-      <div class="text-[10px] sm:text-[11px] text-emerald-700 mt-0.5 leading-tight break-words">Mg min: {{ costo_hielo.bolsa_15kg.margen_minorista.pct }}% · may: {{ costo_hielo.bolsa_15kg.margen_mayorista.pct }}%</div>
-    </button>
+  <div class="flex flex-wrap items-center gap-2 shrink-0">
+    <a href="/pedidos?nueva=1" class="btn btn-sm btn-primary text-white">⚡ Vender</a>
+    <button type="button" onclick="openModal('modal-hoy-producir')" class="btn btn-sm bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🧊 Producir</button>
+    <button type="button" onclick="openModal('modal-hoy-gasto')" class="btn btn-sm btn-outline border-rose-300 text-rose-700 bg-white">💸 Gasto</button>
   </div>
-  {% if res_hielo.alertas_stock_programado %}
-  <div class="space-y-1.5">
-    {% for al_s in res_hielo.alertas_stock_programado %}
-    <div class="rounded-xl border {{ 'border-red-300 bg-red-50 text-red-900' if al_s.nivel == 'rojo' else 'border-amber-300 bg-amber-50 text-amber-900' }} px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-      <span><strong>{{ '🚨 Déficit de Hielo:' if al_s.nivel == 'rojo' else '⚠️ Stock Ajustado:' }}</strong> {{ al_s.mensaje }}</span>
-      <a href="/hielo#kardex" class="btn btn-xs {{ 'btn-error text-white' if al_s.nivel == 'rojo' else 'btn-warning text-amber-950' }}">Ver Congeladora →</a>
+</section>
+
+<!-- 4 Tarjetas Operativas del Día (clicables para detalle) -->
+<section class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+  <button type="button" onclick="abrirDashKpi('entregas')" class="kpi-card-clickable bg-white border {{ 'border-indigo-300' if pr.total > 0 else 'border-slate-200' }} rounded-2xl p-3 sm:p-3.5 shadow-2xs">
+    <div class="flex items-center justify-between w-full gap-1">
+      <span class="text-[10.5px] font-bold uppercase tracking-wider text-indigo-800 truncate">📅 Entregas de Hoy</span>
+      <span class="kpi-hint text-[10px] font-bold text-sky-600 shrink-0">↗</span>
+    </div>
+    <div class="text-xl sm:text-2xl font-extrabold text-indigo-700 tabular-nums mt-1">{{ pr.total }}</div>
+    <div class="text-[11px] text-slate-500 tabular-nums">
+      {% if pr.atrasados %}<span class="text-rose-600 font-bold">{{ pr.atrasados }} atras.</span> · {% endif %}Saldo: S/ {{ '%.0f'|format(pr.por_cobrar) }}
+    </div>
+  </button>
+
+  <button type="button" onclick="abrirDashKpi('stock')" class="kpi-card-clickable bg-white border border-cyan-200 rounded-2xl p-3 sm:p-3.5 shadow-2xs">
+    <div class="flex items-center justify-between w-full gap-1">
+      <span class="text-[10.5px] font-bold uppercase tracking-wider text-cyan-800 truncate">Stock Congeladora 339L</span>
+      <span class="kpi-hint text-[10px] font-bold text-sky-600 shrink-0">↗</span>
+    </div>
+    <div class="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums mt-1">{{ st_cong.total_bolsas }} bol.</div>
+    <div class="text-[11px] text-slate-500 tabular-nums">1.5kg: {{ st_cong.ICE15KG }} · 3kg: {{ st_cong.ICE3KG }}</div>
+  </button>
+
+  <button type="button" onclick="abrirDashKpi('flujo')" class="kpi-card-clickable bg-white border border-slate-200 rounded-2xl p-3 sm:p-3.5 shadow-2xs">
+    <div class="flex items-center justify-between w-full gap-1">
+      <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-600 truncate">💵 Caja del Mes</span>
+      <span class="kpi-hint text-[10px] font-bold text-sky-600 shrink-0">↗</span>
+    </div>
+    <div class="text-xl sm:text-2xl font-extrabold {{ 'text-emerald-600' if res_hielo.flujo_neto >= 0 else 'text-rose-600' }} tabular-nums mt-1">S/ {{ '{:,.2f}'.format(res_hielo.flujo_neto) }}</div>
+    <div class="text-[11px] text-slate-500 tabular-nums">Hoy: {{ hk15_d.bolsas_hoy + hk30_d.bolsas_hoy }} bol. (S/ {{ '%.0f'|format(hk15_d.monto_hoy + hk30_d.monto_hoy) }})</div>
+  </button>
+
+  <button type="button" onclick="abrirDashKpi('empaque')" class="kpi-card-clickable bg-white border border-slate-200 rounded-2xl p-3 sm:p-3.5 shadow-2xs">
+    <div class="flex items-center justify-between w-full gap-1">
+      <span class="text-[10.5px] font-bold uppercase tracking-wider text-slate-600 truncate">🧴 Empaques Listos</span>
+      <span class="kpi-hint text-[10px] font-bold text-sky-600 shrink-0">↗</span>
+    </div>
+    <div class="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums mt-1">
+      {{ cap15.unidades_posibles if cap15 else 0 }} / {{ cap30.unidades_posibles if cap30 else 0 }}
+    </div>
+    <div class="text-[11px] text-slate-500">Para bol. 1.5kg / 3kg</div>
+  </button>
+</section>
+
+<!-- Alertas Críticas de Stock vs Pedidos -->
+{% if res_hielo.alertas_stock_programado %}
+<section class="space-y-1.5">
+  {% for al_s in res_hielo.alertas_stock_programado %}
+  <div class="rounded-xl border {{ 'border-red-300 bg-red-50 text-red-900' if al_s.nivel == 'rojo' else 'border-amber-300 bg-amber-50 text-amber-900' }} px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <span><strong>{{ '🚨 Déficit de Hielo:' if al_s.nivel == 'rojo' else '⚠️ Stock Ajustado:' }}</strong> {{ al_s.mensaje }}</span>
+    <a href="/almacen" class="btn btn-xs {{ 'btn-error text-white' if al_s.nivel == 'rojo' else 'btn-warning text-amber-950' }}">Ir a Almacén →</a>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<!-- Entregas de Hoy y Pendientes -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2 flex-wrap">
+      <h3 class="text-sm font-bold text-slate-900">📅 Entregas Programadas Pendientes ({{ pr.total }})</h3>
+      {% if pr.atrasados %}<span class="pill pill-red">{{ pr.atrasados }} atrasado(s)</span>{% endif %}
+      {% if pr.hoy %}<span class="pill pill-amber">{{ pr.hoy }} para hoy</span>{% endif %}
+    </div>
+    <div class="flex items-center gap-1.5">
+      {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-outline border-sky-300 text-sky-700 bg-white">🚚 Rutas</a>{% endif %}
+      <a href="/pedidos" class="btn btn-xs btn-ghost border border-slate-200">Ver Ventas →</a>
+    </div>
+  </div>
+  {% if res_hielo.pedidos_programados %}
+  <div class="divide-y divide-slate-100 text-xs">
+    {% for p in res_hielo.pedidos_programados[:8] %}
+    <div class="py-2 flex flex-wrap items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          {% if p.urgencia == 'ATRASADO' %}<span class="pill pill-red py-0 text-[9.5px]">Atrasado</span>
+          {% elif p.urgencia == 'HOY' %}<span class="pill pill-amber py-0 text-[9.5px]">HOY</span>
+          {% else %}<span class="pill pill-sky py-0 text-[9.5px]">{{ p.fecha_ent_eff }}</span>{% endif %}
+          <strong class="text-slate-900">{{ p.cliente_nombre }}</strong>
+          <span class="text-slate-500">· {{ p.cantidad }}× {{ '1.5 kg' if p.producto == 'ICE15KG' else ('3 kg' if p.producto == 'ICE3KG' else p.producto) }}</span>
+        </div>
+        <div class="text-[11px] text-slate-500">{{ p.distrito }}{% if p.hora_entrega_programada %} · ⏰ {{ p.hora_entrega_programada }}{% endif %}</div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0 tabular-nums">
+        <strong class="text-slate-900">Saldo S/ {{ '%.2f'|format(p.saldo) }}</strong>
+        {% if p.maps_link %}<a href="{{ p.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700 bg-white">🗺️</a>{% endif %}
+      </div>
     </div>
     {% endfor %}
   </div>
-  {% endif %}
-  {% if res_hielo.programados_resumen and res_hielo.programados_resumen.total > 0 %}
-  {% set pr = res_hielo.programados_resumen %}
-  <div class="rounded-xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-    <div class="flex flex-wrap items-center gap-2 text-indigo-950">
-      <span class="font-bold">📅 Entregas Programadas Pendientes: {{ pr.total }}</span>
-      {% if pr.atrasados %}<span class="pill pill-red">🔴 {{ pr.atrasados }} atrasado(s)</span>{% endif %}
-      {% if pr.hoy %}<span class="pill pill-amber">🟠 {{ pr.hoy }} hoy</span>{% endif %}
-      <span class="text-slate-600 tabular-nums">Reserv.: <strong>{{ pr.bolsas_15 }}</strong> (1.5kg) · <strong>{{ pr.bolsas_30 }}</strong> (3kg) · Saldo al entregar: <strong>S/ {{ '%.2f'|format(pr.por_cobrar) }}</strong></span>
-    </div>
-    <a href="/hielo" class="btn btn-xs btn-primary text-white">Atender Entregas →</a>
+  {% else %}
+  <div class="text-xs text-emerald-700 bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-2.5">
+    ✅ No tienes entregas pendientes por despachar hoy.
   </div>
   {% endif %}
 </section>
 
-<!-- Barra de filtros Clean UI (Desplegable para mantener inicio limpio) -->
-{% set filtro_activo_dash = (request.query_params.get('periodo') or request.query_params.get('d1') or request.query_params.get('d2')) %}
-<details {{ 'open' if filtro_activo_dash else '' }} class="erp-collapsible bg-white border border-slate-200 rounded-2xl px-4 py-2.5 shadow-2xs">
-  <summary class="flex flex-wrap items-center justify-between gap-2 text-xs">
-    <span class="font-semibold text-slate-700">📅 Rango activo: <strong class="text-sky-700">{{ kpis.d1 }}</strong> al <strong class="text-sky-700">{{ kpis.d2 }}</strong> <span class="text-slate-400">({{ kpis.dias_habiles }} días oper.)</span></span>
-    <span class="text-[11px] font-semibold text-sky-700 flex items-center gap-1">Filtrar periodo / fechas <span class="erp-chevron">▾</span></span>
-  </summary>
-  <form method="get" action="/" class="pt-3 mt-2 border-t border-slate-100 flex flex-wrap items-end justify-between gap-3">
-    <div class="flex flex-wrap items-end gap-3">
-      <div>
-        <label class="block text-[11px] font-semibold text-slate-500 mb-1">Periodo Mensual</label>
-        <select name="periodo" class="select select-bordered select-sm bg-white">
-          <option value="ALL" {{ 'selected' if sel_periodo == 'ALL' }}>Acumulado Global</option>
-          {% for p in periodos %}
-          <option value="{{ p }}" {{ 'selected' if sel_periodo == p }}>{{ p[:4] }}-{{ p[4:] }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div>
-        <label class="block text-[11px] font-semibold text-slate-500 mb-1">Desde</label>
-        <input type="date" name="d1" value="{{ d1 }}" class="input input-bordered input-sm bg-white" />
-      </div>
-      <div>
-        <label class="block text-[11px] font-semibold text-slate-500 mb-1">Hasta</label>
-        <input type="date" name="d2" value="{{ d2 }}" class="input input-bordered input-sm bg-white" />
-      </div>
-      <button type="submit" class="btn btn-primary btn-sm text-white">Aplicar Filtro</button>
-      <a href="/" class="btn btn-ghost btn-sm border border-slate-200">Mes Actual</a>
-    </div>
-  </form>
-</details>
-
-<!-- Widgets rápidos DaisyUI + Accesos SUNAT/Radar (sin recortes en 1280px) -->
-<div class="grid grid-cols-1 xl:grid-cols-3 gap-3">
-  <div class="xl:col-span-2 bg-gradient-to-r from-sky-50 via-white to-teal-50 border border-sky-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-sm min-w-0">
-    <div class="flex flex-wrap items-center gap-1.5 text-xs min-w-0">
-      <span class="font-bold text-sky-900">📡 Radar Hoy:</span>
-      <span class="pill pill-red">🔴 {{ radar_resumen.clientes_rojo }} Crít.</span>
-      <span class="pill pill-amber">🟡 {{ radar_resumen.clientes_ambar }} Próx.</span>
-      <span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200">🧊 {{ radar_resumen.hielo_bolsas_proyectadas_semana or 0 }} bol. hielo</span>
-      <span class="pill pill-amber">🎁 {{ radar_resumen.clientes_con_descuento }} Desc.</span>
-      <span class="text-slate-600 text-[11px]">Agua 7d: <strong>{{ radar_resumen.bidones_proyectados_semana }}</strong></span>
-    </div>
-    <div class="flex flex-wrap gap-1.5 shrink-0">
-      <a href="/radar-reposicion" class="btn btn-success btn-xs text-white">Radar →</a>
-      <a href="/logistica" class="btn btn-outline btn-xs border-sky-300 text-sky-700 bg-white">🚚 Rutas</a>
-    </div>
+<!-- Alertas Activas (compactas, solo las que importan) -->
+{% if alertas %}
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-2">
+  <div class="flex items-center justify-between">
+    <h3 class="text-sm font-bold text-slate-900">🔔 Alertas Activas ({{ alertas|length }})</h3>
+    {% if radar_resumen.clientes_rojo > 0 %}
+    <a href="/radar-reposicion?semaforo=ROJO" class="text-[11px] font-semibold text-sky-700 hover:underline">{{ radar_resumen.clientes_rojo }} cliente(s) en radar · {{ radar_resumen.hielo_bolsas_proyectadas_semana or 0 }} bol. hielo →</a>
+    {% endif %}
   </div>
-
-  <div class="bg-white border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 shadow-sm min-w-0">
-    <div class="flex items-center gap-1.5 text-xs min-w-0">
-      <div class="font-bold text-slate-900">🏛️ SUNAT RMT</div>
-      <button type="button" class="erp-info-btn" aria-label="Información sobre reportes SUNAT" title="Ver detalles" onclick="abrirInfoAyuda('Reportes SUNAT RMT', 'Genera archivos PLE 14.1 (Ventas), PLE 8.1 (Compras), Diario Simplificado 5.3 y el consolidado Excel RMT listos para tu contador.')">i</button>
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+    {% for al in alertas[:6] %}
+    <div class="p-2.5 rounded-xl border {{ 'bg-red-50/70 border-red-200 text-red-900' if al.nivel == 'rojo' else 'bg-amber-50/70 border-amber-200 text-amber-900' }} flex items-center justify-between gap-2">
+      <div class="min-w-0 truncate"><span>{{ al.icono }}</span> <span class="font-medium">{{ al.texto }}</span></div>
+      <a href="{{ al.url }}" class="btn btn-xs shrink-0 {{ 'btn-error text-white' if al.nivel == 'rojo' else 'btn-warning text-slate-900' }}">{{ al.accion }}</a>
     </div>
-    <div class="flex gap-1.5 shrink-0">
-      <a href="/tributario" class="btn btn-primary btn-xs text-white">Libros TXT</a>
-      <a href="/export/excel" class="btn btn-outline btn-xs border-emerald-400 text-emerald-700">Excel</a>
-    </div>
+    {% endfor %}
   </div>
-</div>
+</section>
+{% endif %}
 
-<!-- 2. VENTAS OFICIALES, FINANZAS Y EQUILIBRIO (RUC / PORTAL SUNAT) -->
-<details {{ 'open' if modo_operacion == 'OPERATIVO' else '' }} class="erp-collapsible bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs space-y-3">
-  <summary class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-amber-800">
-    <span class="uppercase tracking-wider">2. Ventas Oficiales, Finanzas y Flujo de Caja (RUC) {% if modo_operacion != 'OPERATIVO' %}<span class="pill pill-slate ml-1 normal-case">Se abre al pasar a Operativo</span>{% endif %}</span>
-    <span class="text-[11px] font-semibold text-slate-500 flex items-center gap-2">
-      <span>Ventas: S/ {{ "{:,.2f}".format(kpis.ventas.total) }} · Caja: S/ {{ "{:,.2f}".format(kpis.ventas.caja) }}</span>
+<!-- Resumen Mensual Plegado (no satura la vista diaria) -->
+<details class="erp-collapsible bg-white border border-slate-200 rounded-2xl px-4 py-3 shadow-2xs">
+  <summary class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
+    <span>📊 Resumen Mensual Consolidado ({{ mes_ref_hielo }}) · Preop. vs Oper.</span>
+    <span class="text-[11px] font-semibold text-slate-500 flex items-center gap-2 tabular-nums">
+      <span>Ventas: S/ {{ '{:,.2f}'.format(cp.ventas) }} · Neto: S/ {{ '{:,.2f}'.format(cp.flujo_neto) }}</span>
       <span class="erp-chevron">▾</span>
     </span>
   </summary>
-  <div class="space-y-2.5 pt-2 border-t border-slate-100">
-  <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Ventas Totales (inc. IGV)</div>
-      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.total) }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.ventas.n }} comp. · Base S/ {{ "{:,.2f}".format(kpis.ventas.base) }}</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Ticket Promedio</div>
-      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.ticket_promedio) }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">CxC Pendiente: S/ {{ "{:,.2f}".format(kpis.ventas.cxc) }}</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Margen Bruto</div>
-      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.ventas.margen_bruto }}%</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Bruta: S/ {{ "{:,.2f}".format(kpis.ventas.utilidad_bruta) }}</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Utilidad Neta Est.</div>
-      <div class="text-xl font-bold {{ 'text-emerald-600' if kpis.ventas.utilidad_neta >= 0 else 'text-red-600' }} tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.utilidad_neta) }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">EBIT: S/ {{ "{:,.2f}".format(kpis.ventas.ebit) }}</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Flujo de Caja Disponible</div>
-      <div class="text-xl font-bold text-amber-600 tabular-nums mt-1">S/ {{ "{:,.2f}".format(kpis.ventas.caja) }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Capital + Cobros + Prést. - Egresos</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Bidones en Préstamo</div>
-      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ kpis.ventas.bidones_prestados }} / {{ kpis.ventas.flota_bidones }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Dispensadores: {{ kpis.ventas.dispensadores_prestados }} prest.</div>
-    </div>
-  </div>
-
-  <div class="bg-white border border-sky-200 rounded-xl p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
-    <div class="space-y-0.5">
-      <div class="font-bold text-slate-900">⚖️ Venta de Equilibrio del Periodo (Costos Fijos S/ {{ "{:,.2f}".format(kpis.equilibrio.costos_fijos) }})</div>
-      <div class="text-[11px] text-slate-500">
-        Meta facturación (c/IGV): <strong class="text-sky-700">S/ {{ "{:,.2f}".format(kpis.equilibrio.venta_equilibrio_igv) }}</strong>
-        · MC Ponderado: <strong>{{ "%.1f"|format(kpis.equilibrio.mc_ponderado_pct) }}%</strong>
-        · Avance: <strong>{{ "%.1f"|format(kpis.equilibrio.avance_pct) }}%</strong>
+  <div class="pt-3 mt-2 border-t border-slate-100 space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div class="flex items-center gap-1.5">
+        <a href="/?fase=TODOS" class="btn btn-xs h-6 min-h-0 {{ 'btn-neutral text-white' if fase == 'TODOS' else 'btn-ghost border border-slate-200' }}">Todo</a>
+        <a href="/?fase=PREOPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost border border-slate-200' }}">🟡 Preop.</a>
+        <a href="/?fase=OPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost border border-slate-200' }}">🟢 Oper.</a>
+      </div>
+      <div class="tabular-nums text-slate-600">
+        🟡 Preop.: <strong>S/ {{ '{:,.2f}'.format(cf_pre.flujo_neto) }}</strong> · 🟢 Oper.: <strong>S/ {{ '{:,.2f}'.format(cf_op.flujo_neto) }}</strong>
       </div>
     </div>
-    <div class="flex items-center gap-2">
-      {% if kpis.equilibrio.estado == 'SUPERADO' %}
-      <span class="pill pill-green">✅ Superado (+S/ {{ "{:,.2f}".format(kpis.equilibrio.excedente_neto) }} neto)</span>
-      {% elif kpis.equilibrio.estado in ('EN_CAMINO', 'PENDIENTE') %}
-      <span class="pill pill-amber">⏳ Falta S/ {{ "{:,.2f}".format(kpis.equilibrio.falta_vender_igv) }} c/IGV</span>
-      {% else %}
-      <span class="pill pill-slate">Sin costos fijos en el periodo</span>
-      {% endif %}
-      <a href="/rentabilidad" class="btn btn-xs btn-outline border-sky-300 text-sky-700">Ver Equilibrio y Precios →</a>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+      <button type="button" onclick="abrirDetalleResumenDash('ventas')" class="kpi-card-clickable rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
+        <span class="text-[10px] font-bold uppercase text-slate-500">Ventas Totales</span>
+        <div class="text-base font-extrabold text-slate-900 tabular-nums">S/ {{ '{:,.2f}'.format(cp.ventas) }}</div>
+      </button>
+      <button type="button" onclick="abrirDetalleResumenDash('cobrado')" class="kpi-card-clickable rounded-xl bg-sky-50/70 border border-sky-200 px-3 py-2">
+        <span class="text-[10px] font-bold uppercase text-sky-700">Cobrado Real</span>
+        <div class="text-base font-extrabold text-sky-800 tabular-nums">S/ {{ '{:,.2f}'.format(cp.cobrado) }}</div>
+      </button>
+      <button type="button" onclick="abrirDetalleResumenDash('gastos')" class="kpi-card-clickable rounded-xl bg-rose-50/60 border border-rose-200 px-3 py-2">
+        <span class="text-[10px] font-bold uppercase text-rose-700">Gastos / Compras</span>
+        <div class="text-base font-extrabold text-rose-700 tabular-nums">S/ {{ '{:,.2f}'.format(cp.gastos) }}</div>
+      </button>
+      <button type="button" onclick="abrirDetalleResumenDash('flujo')" class="kpi-card-clickable rounded-xl border px-3 py-2 {{ 'bg-emerald-50 border-emerald-200' if cp.flujo_neto >= 0 else 'bg-red-50 border-red-200' }}">
+        <span class="text-[10px] font-bold uppercase {{ 'text-emerald-700' if cp.flujo_neto >= 0 else 'text-red-700' }}">Flujo Neto</span>
+        <div class="text-base font-extrabold {{ 'text-emerald-700' if cp.flujo_neto >= 0 else 'text-red-700' }} tabular-nums">S/ {{ '{:,.2f}'.format(cp.flujo_neto) }}</div>
+      </button>
     </div>
-  </div>
+    {% if lineas_activas.planta_agua %}
+    <div class="pt-2 border-t border-slate-100 flex flex-wrap gap-3 text-xs text-slate-600">
+      <span>🏭 Planta OI: <strong>{{ "{:,.0f}".format(kpis.produccion.litros_envasados) }} L</strong> ({{ kpis.produccion.lotes }} lotes)</span>
+      <a href="/produccion" class="text-sky-700 font-semibold hover:underline">Abrir Producción OI →</a>
+    </div>
+    {% endif %}
   </div>
 </details>
 
-<!-- 3. PLANTA EMBOTELLADORA OI 300 LPH (COLAPSABLE SI ESTÁ EN PAUSA) -->
-<details {{ 'open' if lineas_activas.planta_agua else '' }} class="erp-collapsible bg-slate-50/70 border border-slate-200 rounded-2xl p-4 space-y-4">
-  <summary class="cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
-    <span>🏭 3. Histórico / Planta Embotelladora OI {{ cfg.capacidad_lph }} LPH {% if not lineas_activas.planta_agua %}<span class="pill pill-amber ml-1">En pausa — clic para expandir</span>{% endif %}</span>
-    <span class="text-[11px] font-normal text-slate-500 flex items-center gap-1.5"><span>Producción, Calidad, Mantenimiento y Gráficos</span><span class="erp-chevron">▾</span></span>
-  </summary>
-
-<div class="space-y-4 pt-2">
-<section class="space-y-2.5">
-  <h2 class="text-xs font-bold text-sky-700 uppercase tracking-wider">KPIs de Producción & Balance Hídrico (Planta {{ cfg.capacidad_lph }} LPH)</h2>
-  <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Litros Envasados</div>
-      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ "{:,.0f}".format(kpis.produccion.litros_envasados) }} L</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.produccion.lotes }} lotes · {{ kpis.produccion.horas }} h</div>
+<!-- Modal Rápido: Producir Hielo desde Hoy -->
+<dialog id="modal-hoy-producir" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2 mb-3">
+      <h3 class="font-bold text-sm text-slate-900">🧊 Registrar Producción de Hielo</h3>
+      <button type="button" onclick="closeModal('modal-hoy-producir')" class="btn btn-ghost btn-xs">✕</button>
     </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Uso Capacidad (300 LPH)</div>
-      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.produccion.utilizacion }}%</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Inst: {{ "{:,.0f}".format(kpis.produccion.capacidad_instalada) }} L · {{ kpis.produccion.rendimiento_lph }} LPH</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Eficiencia Conversión</div>
-      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.produccion.eficiencia_conversion }}%</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Recup. OI: {{ kpis.produccion.recuperacion_oi }}%</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Ratio Tratada / Rechazo</div>
-      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ kpis.produccion.ratio_tratada_rechazo }}x</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Rechazo OI: {{ "{:,.0f}".format(kpis.produccion.rechazo) }} L</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Merma de Envases</div>
-      <div class="text-xl font-bold {{ 'text-amber-600' if kpis.produccion.merma_pct > 2 else 'text-emerald-600' }} tabular-nums mt-1">{{ kpis.produccion.merma_pct }}%</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.produccion.envases_merma }} und mermadas</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Costo Unit. (20L Rec / 10L)</div>
-      <div class="text-base font-bold text-slate-900 tabular-nums mt-1">
-        S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.BID20R.total) }} / S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.AGUA10.total) }}
+    <form method="post" action="/hielo/stock" class="space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="next_url" value="/" />
+      <input type="hidden" name="tipo" value="PRODUCCION" />
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Producto</label>
+          <select name="producto" class="select select-bordered select-sm w-full bg-white">
+            <option value="ICE15KG">Hielo 1.5 kg</option>
+            <option value="ICE3KG">Hielo 3 kg</option>
+          </select>
+        </div>
       </div>
-      <div class="text-[11px] text-slate-400 mt-0.5">20L Comp: S/ {{ "%.2f"|format(kpis.produccion.costo_unitario.BID20C.total) }}</div>
-    </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Cantidad (bolsas) *</label><input type="number" min="1" name="cantidad" required placeholder="Ej. 20" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Ubicación</label>
+          <select name="ubicacion" class="select select-bordered select-sm w-full bg-white">
+            {% for ub_cod, ub_nom in UBICACIONES_HIELO %}<option value="{{ ub_cod }}">{{ ub_nom }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Notas / Turno (opc.)</label><input type="text" name="notas" placeholder="Ej. Madrugada 23:00 a 06:00" class="input input-bordered input-sm w-full bg-white" /></div>
+      <div class="modal-action">
+        <button type="button" onclick="closeModal('modal-hoy-producir')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white btn-sm">Guardar Producción</button>
+      </div>
+    </form>
   </div>
-</section>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
 
-<section class="space-y-2.5">
-  <h2 class="text-xs font-bold text-emerald-700 uppercase tracking-wider">KPIs de Calidad Fisicoquímica & Inocuidad</h2>
-  <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">% Aprobados a la Primera</div>
-      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.calidad.pct_primera }}%</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">{{ kpis.calidad.aprobados_primera }} de {{ kpis.calidad.evaluados }} evaluados</div>
+<!-- Modal Rápido: Registrar Gasto desde Hoy -->
+<dialog id="modal-hoy-gasto" class="modal">
+  <div class="modal-box bg-white max-w-md">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2 mb-3">
+      <h3 class="font-bold text-sm text-slate-900">💸 Registrar Gasto Rápido</h3>
+      <button type="button" onclick="closeModal('modal-hoy-gasto')" class="btn btn-ghost btn-xs">✕</button>
     </div>
-    <div class="bg-white border {{ 'border-red-300 bg-red-50/40' if kpis.calidad.cuarentena_total > 0 else 'border-slate-200' }} rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Lotes en Cuarentena / Bloqueados</div>
-      <div class="text-xl font-bold {{ 'text-red-600' if kpis.calidad.cuarentena_total > 0 else 'text-emerald-600' }} tabular-nums mt-1">{{ kpis.calidad.cuarentena_total }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Bloqueo sanitario activo</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Lotes Liberados (Rango)</div>
-      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.calidad.estados.get('LIBERADO', 0) }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">En análisis: {{ kpis.calidad.estados.get('EN_ANALISIS', 0) }}</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Ensayos Microbiológicos</div>
-      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">{{ kpis.calidad.micro_ok }} / {{ kpis.calidad.micro_n }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Conformes DS 031-2010-SA</div>
-    </div>
+    <form method="post" action="/hielo/gastos" class="space-y-2.5 text-xs">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="next_url" value="/" />
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Fecha</label><input type="date" name="fecha" value="{{ hoy }}" required class="input input-bordered input-sm w-full bg-white" /></div>
+        <div><label class="block text-[11px] text-slate-600 mb-0.5">Monto (S/) *</label><input type="number" step="0.01" min="0.01" name="monto" required class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+      </div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Categoría</label>
+        <select name="categoria" class="select select-bordered select-sm w-full bg-white">
+          {% for cat in CATEGORIAS_GASTO_HIELO %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+        </select>
+      </div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Descripción *</label><input type="text" name="descripcion" required placeholder="Ej. Gasolina, luz, bolsas..." class="input input-bordered input-sm w-full bg-white" /></div>
+      <div><label class="block text-[11px] text-slate-600 mb-0.5">Medio de pago</label>
+        <select name="medio_pago" class="select select-bordered select-sm w-full bg-white">
+          {% for mp in MEDIOS_PAGO_GASTO %}<option value="{{ mp }}">{{ mp }}</option>{% endfor %}
+        </select>
+      </div>
+      <details class="rounded-xl border border-cyan-200 bg-cyan-50/50 p-2">
+        <summary class="cursor-pointer font-semibold text-cyan-950">📦 ¿Son bolsas o precintos? Ingresar también a Almacén</summary>
+        <div class="grid grid-cols-3 gap-2 pt-2">
+          <select name="item_id" class="col-span-2 select select-bordered select-xs bg-white">
+            <option value="">-- Elegir insumo --</option>
+            {% for it in items_almacen %}<option value="{{ it.id }}">{{ it.codigo }} · {{ it.nombre }}</option>{% endfor %}
+          </select>
+          <input type="number" step="0.1" min="0" name="item_cantidad" placeholder="Cant." class="input input-bordered input-xs bg-white" />
+        </div>
+      </details>
+      <div class="modal-action">
+        <a href="/caja" class="btn btn-ghost btn-sm mr-auto text-slate-500">Con factura → Caja</a>
+        <button type="button" onclick="closeModal('modal-hoy-gasto')" class="btn btn-ghost btn-sm">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm text-white">Guardar Gasto</button>
+      </div>
+    </form>
   </div>
-  {% if kpis.calidad.alertas %}
-  <div class="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800 space-y-1">
-    <div class="font-bold text-red-900">🚨 Alertas de Desviación Fisicoquímica en el periodo:</div>
-    {% for a in kpis.calidad.alertas %}
-    <div>• <strong>{{ a.codigo }}</strong> ({{ a.fecha }} · {{ a.punto }}): {{ a.desviaciones }}</div>
-    {% endfor %}
-  </div>
-  {% endif %}
-</section>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
 
-<section class="space-y-2.5">
-  <h2 class="text-xs font-bold text-purple-700 uppercase tracking-wider">KPIs de Equipos y Mantenimiento ({{ cfg.capacidad_lph }} LPH)</h2>
-  <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Disponibilidad de Planta</div>
-      <div class="text-xl font-bold text-emerald-600 tabular-nums mt-1">{{ kpis.mantenimiento.disponibilidad }}%</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Paradas: {{ kpis.mantenimiento.horas_parada }} h</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Horas Lámpara UV 2 GPM</div>
-      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.mantenimiento.uv.desde_cambio }} h</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Vida útil: {{ kpis.mantenimiento.uv.vida or 8000 }} h</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Horas Membrana RO 4x40</div>
-      <div class="text-xl font-bold text-sky-600 tabular-nums mt-1">{{ kpis.mantenimiento.ro.desde_cambio }} h</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Total equipo: {{ kpis.mantenimiento.ro.total }} h</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Cumplimiento Preventivo</div>
-      <div class="text-xl font-bold {{ 'text-amber-600' if kpis.mantenimiento.cumplimiento < 90 else 'text-emerald-600' }} tabular-nums mt-1">{{ kpis.mantenimiento.cumplimiento }}%</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Vencidos: {{ kpis.mantenimiento.planes_vencidos|length }}</div>
-    </div>
-    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
-      <div class="text-[11px] text-slate-500">Costo Mant. / Litro</div>
-      <div class="text-xl font-bold text-slate-900 tabular-nums mt-1">S/ {{ "%.4f"|format(kpis.mantenimiento.costo_litro) }}</div>
-      <div class="text-[11px] text-slate-400 mt-0.5">Gasto periodo: S/ {{ "{:,.2f}".format(kpis.mantenimiento.costo) }}</div>
-    </div>
-  </div>
-</section>
-
-<!-- GRÁFICOS CHART.JS (Paleta Clean UI) -->
-<section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-    <h3 class="text-xs font-bold text-slate-700 mb-3">Balance Hídrico por Fecha (Permeado vs Rechazo OI en Litros)</h3>
-    <canvas id="chartProd" height="140"></canvas>
-  </div>
-  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-    <h3 class="text-xs font-bold text-slate-700 mb-3">Tendencia Calidad: TDS (ppm) por Punto de Muestreo</h3>
-    <canvas id="chartTDS" height="140"></canvas>
-  </div>
-  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-    <h3 class="text-xs font-bold text-slate-700 mb-3">Mix de Ventas por Presentación (S/)</h3>
-    <canvas id="chartMix" height="140"></canvas>
-  </div>
-  <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-    <h3 class="text-xs font-bold text-slate-700 mb-3">Tendencia de pH y Cloro Residual</h3>
-    <canvas id="chartPhCloro" height="140"></canvas>
-  </div>
-</section>
-</div>
-</details>
-{% endblock %}
-
-{% block scripts %}
-<script>
-const K = {{ kpis | tojson }};
-Chart.defaults.color = '#475569';
-Chart.defaults.borderColor = '#e2e8f0';
-
-new Chart(document.getElementById('chartProd'), {
-  type: 'bar',
-  data: {
-    labels: K.serie_prod.map(x => x.fecha),
-    datasets: [
-      { label: 'Envasado (L)', data: K.serie_prod.map(x => x.env), backgroundColor: '#0284c7' },
-      { label: 'Permeado OI (L)', data: K.serie_prod.map(x => x.perm), backgroundColor: '#059669' },
-      { label: 'Rechazo OI (L)', data: K.serie_prod.map(x => x.rech), backgroundColor: '#d97706' },
-    ]
-  },
-  options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
-});
-
-const tdsMap = K.calidad.tendencias.tds || {};
-const colors = { AGUA_CRUDA: '#d97706', POST_FILTROS: '#7c3aed', PERMEADO_OI: '#0284c7', PRODUCTO_TERMINADO: '#059669', POST_UV_OZONO: '#0891b2' };
-new Chart(document.getElementById('chartTDS'), {
-  type: 'line',
-  data: {
-    labels: K.calidad.fechas,
-    datasets: Object.keys(tdsMap).map(p => ({
-      label: p, data: tdsMap[p], borderColor: colors[p] || '#64748b', tension: 0.25, spanGaps: true
-    }))
-  },
-  options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
-});
-
-new Chart(document.getElementById('chartMix'), {
-  type: 'doughnut',
-  data: {
-    labels: K.ventas.mix.map(x => x.nombre),
-    datasets: [{ data: K.ventas.mix.map(x => x.monto), backgroundColor: ['#0284c7', '#059669', '#d97706', '#7c3aed'] }]
-  },
-  options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
-});
-
-const phPT = (K.calidad.tendencias.ph || {}).PRODUCTO_TERMINADO || [];
-const clPF = (K.calidad.tendencias.cloro || {}).POST_FILTROS || [];
-new Chart(document.getElementById('chartPhCloro'), {
-  type: 'line',
-  data: {
-    labels: K.calidad.fechas,
-    datasets: [
-      { label: 'pH Producto Terminado', data: phPT, borderColor: '#059669', tension: 0.25, spanGaps: true },
-      { label: 'Cloro Post-Carbón (mg/L)', data: clPF, borderColor: '#dc2626', tension: 0.25, spanGaps: true },
-    ]
-  },
-  options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
-});
-</script>
-
-<!-- Modal Detalle KPI Dashboard -->
+<!-- Modal Detalle KPI -->
 <dialog id="modal-dash-kpi" class="modal">
   <div class="modal-box bg-white max-w-md space-y-3">
     <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-      <h3 id="dk-title" class="text-sm font-bold text-slate-900">Detalle de Indicador</h3>
+      <h3 id="dk-title" class="text-sm font-bold text-slate-900">Detalle</h3>
       <button type="button" onclick="closeModal('modal-dash-kpi')" class="btn btn-ghost btn-xs">✕</button>
     </div>
-    <div id="dk-body" class="space-y-2 text-xs"></div>
+    <div id="dk-body" class="space-y-1.5 text-xs"></div>
     <div class="modal-action pt-1">
-      <a id="dk-cta" href="/hielo" class="btn btn-primary btn-sm text-white">Ir al módulo →</a>
+      <a id="dk-cta" href="/pedidos" class="btn btn-primary btn-sm text-white">Ir →</a>
       <button type="button" onclick="closeModal('modal-dash-kpi')" class="btn btn-ghost btn-sm">Cerrar</button>
     </div>
   </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
 </dialog>
+{% endblock %}
 
+{% block scripts %}
+{% set hk15_d = res_hielo.hoy_kpi.ICE15KG %}
+{% set hk30_d = res_hielo.hoy_kpi.ICE3KG %}
+{% set st_cong = stock_ubicaciones.get('CONGELADORA', {'ICE15KG': 0, 'ICE3KG': 0, 'total_bolsas': 0, 'kg_total': 0}) %}
+{% set pr = res_hielo.programados_resumen %}
+{% set cap_emp = res_hielo.insumos.capacidad_empaque if (res_hielo.insumos and res_hielo.insumos.capacidad_empaque) else [] %}
+{% set cap15 = (cap_emp | selectattr('producto_codigo', 'equalto', 'ICE15KG') | list | first) %}
+{% set cap30 = (cap_emp | selectattr('producto_codigo', 'equalto', 'ICE3KG') | list | first) %}
 <script>
 const DASH_KPI_DATA = {
-  hoy15: {
-    title: '❄️ Ventas Entregadas Hoy — Hielo 1.5 kg',
-    cta: '/hielo#operacion',
-    ctaLabel: 'Abrir Ventas de Hielo →',
+  entregas: {
+    title: '📅 Entregas Programadas Pendientes',
+    cta: '/pedidos',
+    ctaLabel: 'Atender en Ventas →',
     rows: [
-      ['Bolsas entregadas hoy', '{{ res_hielo.hoy_kpi.ICE15KG.bolsas_hoy }} bol.'],
-      ['Bolsas bonificación hoy', '+{{ res_hielo.hoy_kpi.ICE15KG.bono_hoy }} bol.'],
-      ['Pedidos entregados hoy', '{{ res_hielo.hoy_kpi.ICE15KG.pedidos_hoy }}'],
-      ['Promedio por venta', '{{ "%.1f"|format(res_hielo.hoy_kpi.ICE15KG.promedio_bolsas_venta_hoy) }} bol. / S/ {{ "%.2f"|format(res_hielo.hoy_kpi.ICE15KG.promedio_soles_venta_hoy) }}'],
-      ['Monto vendido (entregado)', 'S/ {{ "%.2f"|format(res_hielo.hoy_kpi.ICE15KG.monto_hoy) }}'],
-      ['Pendientes de entrega hoy', '{{ res_hielo.hoy_kpi.ICE15KG.pendientes_entrega_hoy or 0 }} bol.'],
-    ],
-  },
-  hoy30: {
-    title: '🧊 Ventas Entregadas Hoy — Hielo 3 kg',
-    cta: '/hielo#operacion',
-    ctaLabel: 'Abrir Ventas de Hielo →',
-    rows: [
-      ['Bolsas entregadas hoy', '{{ res_hielo.hoy_kpi.ICE3KG.bolsas_hoy }} bol.'],
-      ['Bolsas bonificación hoy', '+{{ res_hielo.hoy_kpi.ICE3KG.bono_hoy }} bol.'],
-      ['Pedidos entregados hoy', '{{ res_hielo.hoy_kpi.ICE3KG.pedidos_hoy }}'],
-      ['Promedio por venta', '{{ "%.1f"|format(res_hielo.hoy_kpi.ICE3KG.promedio_bolsas_venta_hoy) }} bol. / S/ {{ "%.2f"|format(res_hielo.hoy_kpi.ICE3KG.promedio_soles_venta_hoy) }}'],
-      ['Monto vendido (entregado)', 'S/ {{ "%.2f"|format(res_hielo.hoy_kpi.ICE3KG.monto_hoy) }}'],
-      ['Pendientes de entrega hoy', '{{ res_hielo.hoy_kpi.ICE3KG.pendientes_entrega_hoy or 0 }} bol.'],
-    ],
-  },
-  flujo: {
-    title: '💵 Flujo de Caja Hielo ({{ mes_ref_hielo }})',
-    cta: '/hielo#operacion',
-    ctaLabel: 'Ver Historial y Gastos →',
-    rows: [
-      ['Ventas entregadas', 'S/ {{ "%.2f"|format(res_hielo.ventas_total) }}'],
-      ['Adelantos (programados)', 'S/ {{ "%.2f"|format(res_hielo.adelantos_programados_periodo or 0) }}'],
-      ['Total cobrado en caja', 'S/ {{ "%.2f"|format(res_hielo.cobrado_total) }}'],
-      ['Gastos del mes', '- S/ {{ "%.2f"|format(res_hielo.gastos_total) }}'],
-      ['Flujo neto del mes', 'S/ {{ "%.2f"|format(res_hielo.flujo_neto) }} ({{ res_hielo.margen_caja_pct }}%)'],
-      ['Por cobrar (entregadas)', 'S/ {{ "%.2f"|format(res_hielo.por_cobrar) }}'],
-      ['Caja acumulada histórica', 'S/ {{ "%.2f"|format(res_hielo.saldo_acumulado_caja) }}'],
+      ['Total pendientes', '{{ pr.total }} pedido(s)'],
+      ['Atrasadas', '{{ pr.atrasados }}'],
+      ['Para hoy', '{{ pr.hoy }}'],
+      ['Bolsas reservadas 1.5 kg', '{{ pr.bolsas_15 }} bol.'],
+      ['Bolsas reservadas 3 kg', '{{ pr.bolsas_30 }} bol.'],
+      ['Saldo por cobrar al entregar', 'S/ {{ "%.2f"|format(pr.por_cobrar) }}'],
     ],
   },
   stock: {
     title: '🧊 Stock Congeladora 339L',
-    cta: '/hielo#kardex',
-    ctaLabel: 'Abrir Kardex y Congeladora →',
+    cta: '/almacen',
+    ctaLabel: 'Abrir Almacén →',
     rows: [
-      ['Equipo actual', 'Congeladora 339L · 442 kWh/año (1.21 kWh/d)'],
       ['1.5 kg físico / reserv. / libre', '{{ res_hielo.stock.ICE15KG.stock_actual }} / {{ res_hielo.stock.ICE15KG.stock_reservado or 0 }} / {{ res_hielo.stock.ICE15KG.stock_disponible }} bol.'],
       ['3 kg físico / reserv. / libre', '{{ res_hielo.stock.ICE3KG.stock_actual }} / {{ res_hielo.stock.ICE3KG.stock_reservado or 0 }} / {{ res_hielo.stock.ICE3KG.stock_disponible }} bol.'],
-      ['Total físico en congeladora', '{{ stock_ubicaciones.get("CONGELADORA", {}).get("total_bolsas", 0) }} bol. (~{{ stock_ubicaciones.get("CONGELADORA", {}).get("kg_total", 0) }} kg)'],
-      ['Cámara de Frío', 'Planificada (aún sin invertir)'],
+      ['Total físico en congeladora', '{{ st_cong.total_bolsas }} bol. (~{{ st_cong.kg_total }} kg)'],
+      ['Capacidad real diaria', '{{ costo_hielo.capacidad.real_kg_dia|int }} kg/día (~{{ costo_hielo.capacidad.bolsas_15kg_dia|int }} bol./d)'],
     ],
   },
-  capacidad: {
-    title: '⚙️ Capacidad Real de Equipos',
-    cta: '/hielo#equipos',
-    ctaLabel: 'Ver Máquinas y Costos →',
+  flujo: {
+    title: '💵 Caja del Mes ({{ mes_ref_hielo }})',
+    cta: '/caja',
+    ctaLabel: 'Abrir Caja →',
     rows: [
-      ['Equipos operativos', '{{ costo_hielo.capacidad.equipos_operativos }} (máquinas hielo: {{ costo_hielo.capacidad.maquinas_hielo }})'],
-      ['Nominal → Real diario', '{{ costo_hielo.capacidad.nominal_kg_dia }} → {{ costo_hielo.capacidad.real_kg_dia }} kg/día'],
-      ['Equivalente bolsas 1.5 kg/d', '~{{ costo_hielo.capacidad.bolsas_15kg_dia }} bol./día'],
-      ['Consumo eléctrico diario', '{{ costo_hielo.capacidad.kwh_dia }} kWh/día (incl. Congeladora 339L)'],
-      ['Producido en el mes', '{{ costo_hielo.capacidad.kg_producidos_periodo }} kg ({{ costo_hielo.capacidad.uso_capacidad_pct }}% uso)'],
+      ['Ventas entregadas hoy 1.5 kg', '{{ hk15_d.bolsas_hoy }} bol. (S/ {{ "%.2f"|format(hk15_d.monto_hoy) }})'],
+      ['Ventas entregadas hoy 3 kg', '{{ hk30_d.bolsas_hoy }} bol. (S/ {{ "%.2f"|format(hk30_d.monto_hoy) }})'],
+      ['Cobrado en caja (mes)', 'S/ {{ "%.2f"|format(res_hielo.cobrado_total) }}'],
+      ['Gastos del mes', '- S/ {{ "%.2f"|format(res_hielo.gastos_total) }}'],
+      ['Flujo neto del mes', 'S/ {{ "%.2f"|format(res_hielo.flujo_neto) }}'],
+      ['Por cobrar (entregadas)', 'S/ {{ "%.2f"|format(res_hielo.por_cobrar) }}'],
     ],
   },
-  costo: {
-    title: '💰 Costo Técnico por Bolsa',
-    cta: '/hielo#equipos',
-    ctaLabel: 'Ajustar Parámetros →',
+  empaque: {
+    title: '🧴 Capacidad de Empaques',
+    cta: '/almacen',
+    ctaLabel: 'Ir a Almacén →',
     rows: [
-      ['1.5 kg — Energía / Agua / Empaque', 'S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.energia) }} / S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.agua) }} / S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.empaque) }}'],
-      ['1.5 kg — M.O. / Depreciación', 'S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.mano_obra) }} / S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.depreciacion) }}'],
-      ['1.5 kg — Costo Total Est.', 'S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.costo_tecnico) }} (obs.: S/ {{ "%.2f"|format(costo_hielo.bolsa_15kg.costo_observado) }})'],
-      ['1.5 kg — Mg. Minorista / Mayorista', '{{ costo_hielo.bolsa_15kg.margen_minorista.pct }}% / {{ costo_hielo.bolsa_15kg.margen_mayorista.pct }}%'],
-      ['3 kg — Costo Total Est.', 'S/ {{ "%.2f"|format(costo_hielo.bolsa_3kg.costo_tecnico) }} (obs.: S/ {{ "%.2f"|format(costo_hielo.bolsa_3kg.costo_observado) }})'],
-      ['3 kg — Mg. Minorista / Mayorista', '{{ costo_hielo.bolsa_3kg.margen_minorista.pct }}% / {{ costo_hielo.bolsa_3kg.margen_mayorista.pct }}%'],
+      ['Bolsas 1.5 kg posibles', '{{ cap15.unidades_posibles if cap15 else 0 }} und ({{ cap15.insumo_limitante if cap15 else "sin BOM" }})'],
+      ['Bolsas 3 kg posibles', '{{ cap30.unidades_posibles if cap30 else 0 }} und ({{ cap30.insumo_limitante if cap30 else "sin BOM" }})'],
     ],
   },
 };
@@ -579,9 +361,20 @@ function abrirDashKpi(key) {
   if (!d) return;
   document.getElementById('dk-title').textContent = d.title;
   const body = document.getElementById('dk-body');
-  body.innerHTML = d.rows.map(([k, v]) =>
-    `<div class="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 last:border-0"><span class="text-slate-500">${escapeHtml(k)}</span><strong class="text-slate-900 tabular-nums text-right">${escapeHtml(v)}</strong></div>`
-  ).join('');
+  body.textContent = '';
+  d.rows.forEach(([k, v]) => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center justify-between gap-3 py-1.5 border-b border-slate-100 last:border-0';
+    const sp = document.createElement('span');
+    sp.className = 'text-slate-500';
+    sp.textContent = k;
+    const st = document.createElement('strong');
+    st.className = 'text-slate-900 tabular-nums text-right';
+    st.textContent = v;
+    row.appendChild(sp);
+    row.appendChild(st);
+    body.appendChild(row);
+  });
   const cta = document.getElementById('dk-cta');
   cta.href = d.cta;
   cta.textContent = d.ctaLabel;
@@ -611,11 +404,10 @@ function abrirDetalleResumenDash(tipo) {
       ['Oper. — Ventas / Cobrado', 'S/ ' + Number(op.ventas || 0).toFixed(2) + ' / S/ ' + Number(op.cobrado || 0).toFixed(2)],
       ['Oper. — Gastos / Neto', 'S/ ' + Number(op.gastos || 0).toFixed(2) + ' / S/ ' + Number(op.flujo_neto || 0).toFixed(2)],
       ['Por cobrar total', 'S/ ' + Number(cp.por_cobrar || 0).toFixed(2)],
-      ['Margen de caja', (cp.margen_pct ?? 0) + '%'],
     ],
     actions: [
-      { label: '📦 Ir a Pedidos', cls: 'btn-primary text-white', href: '/pedidos' },
-      { label: '💵 Caja Consolidada', cls: 'btn-outline border-emerald-400 text-emerald-700 bg-white', href: '/flujo-caja?fase={{ fase }}' },
+      { label: '🧾 Ir a Ventas', cls: 'btn-primary text-white', href: '/pedidos' },
+      { label: '💵 Abrir Caja', cls: 'btn-outline border-emerald-400 text-emerald-700 bg-white', href: '/caja?fase={{ fase }}' },
     ],
   });
 }

@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Hub Clientes y Reparto" class="erp-hub-bar no-print">
+<nav aria-label="Hub Sistema" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 👥 Clientes</a>{% endif %}
-    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar</a>{% endif %}
-    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Rutas</a>{% endif %}
-    <a href="/productos" class="btn btn-xs btn-primary text-white">4. 🏷️ Catálogo y Web</a>
+    {% if can('configuracion') %}<a href="/ajustes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🧭 Empresa y Líneas</a>{% endif %}
+    <a href="/productos" class="btn btn-xs btn-primary text-white">🏷️ Productos y Web</a>
+    {% if can('hielo') %}<a href="/hielo?vista=equipos#equipos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🧊 Equipos y Simulador</a>{% endif %}
+    {% if can('backups') %}<a href="/backups" class="btn btn-xs btn-ghost border border-slate-200 bg-white">💾 Backups</a>{% endif %}
+    {% if can('configuracion') %}<a href="/ajustes#salud" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🩺 Salud de Datos</a>{% endif %}
+    {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🏛️ SUNAT</a>{% endif %}
   </div>
 </nav>
 

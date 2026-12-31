@@ -6932,6 +6932,119 @@ def reparar_salud_datos_seguro(conn) -> Dict[str, int]:
     return {"kardex_corregidos": kardex_corr, "clientes_vinculados": vinculados}
 
 
+def ventas_oficiales_independientes(
+    conn,
+    periodo: str = "TODOS",
+    fase: str = "TODOS",
+) -> List[Dict[str, Any]]:
+    """Lista comprobantes de `ventas` que NO provienen de `hielo_ventas` (evita duplicar en vista unificada)."""
+    where = ["NOT EXISTS (SELECT 1 FROM hielo_ventas hv WHERE hv.venta_oficial_id = v.id)"]
+    params: List[Any] = []
+    per = (periodo or "TODOS").strip()
+    if per and per != "TODOS":
+        where.append("substr(v.fecha, 1, 7) = ?")
+        params.append(per[:7])
+    f_ok = (fase or "TODOS").strip().upper()
+    if f_ok in ("PREOPERATIVO", "OPERATIVO"):
+        where.append("COALESCE(NULLIF(TRIM(v.periodo_contable), ''), 'OPERATIVO') = ?")
+        params.append(f_ok)
+
+    sql = (
+        "SELECT v.id, v.fecha, v.tipo_doc, v.serie, v.numero, v.total, v.pagado, "
+        "v.estado_pago, v.medio_pago, COALESCE(NULLIF(TRIM(v.periodo_contable), ''), 'OPERATIVO') AS periodo_contable, "
+        "COALESCE(v.sunat_portal_estado, 'PENDIENTE_PORTAL') AS sunat_portal_estado, "
+        "c.nombre AS cliente_nombre, c.zona "
+        "FROM ventas v JOIN clientes c ON c.id = v.cliente_id "
+        f"WHERE {' AND '.join(where)} "
+        "ORDER BY v.fecha DESC, v.id DESC LIMIT 250"
+    )
+    lista = rows(conn.execute(sql, params))
+    if not lista:
+        return []
+    vids = [int(x["id"]) for x in lista]
+    ph = ",".join("?" for _ in vids)
+    items_by_v: Dict[int, List[str]] = defaultdict(list)
+    for it in conn.execute(
+        f"SELECT venta_id, cantidad, producto FROM venta_items WHERE venta_id IN ({ph}) ORDER BY id",
+        vids,
+    ):
+        items_by_v[int(it["venta_id"])].append(f"{int(it['cantidad'])}× {it['producto']}")
+    for v in lista:
+        total = float(v.get("total") or 0.0)
+        pagado = float(v.get("pagado") or 0.0)
+        v["comprobante"] = f"{v['serie']}-{int(v['numero']):08d}"
+        v["saldo"] = r2(max(total - pagado, 0.0))
+        v["resumen_items"] = ", ".join(items_by_v.get(int(v["id"]), [])) or "—"
+    return lista
+
+
+def egresos_unificados_listado(
+    conn,
+    anio: int,
+    fase: str = "TODOS",
+) -> List[Dict[str, Any]]:
+    """Une gastos rápidos (sin factura) y compras formales (SUNAT) en un solo libro cronológico de lectura."""
+    fase_ok = (fase or "TODOS").strip().upper()
+    consolidado = resumen_consolidado_negocio(conn, anio=anio, fase=fase_ok)
+    gastos_rapidos = consolidado.get("gastos_operativos", [])
+    compras_all = compras_listado(conn)
+    if fase_ok in ("PREOPERATIVO", "OPERATIVO"):
+        compras_filt = [c for c in compras_all if (c.get("periodo_contable") or "OPERATIVO").upper() == fase_ok]
+    else:
+        compras_filt = compras_all
+    anio_str = str(anio)
+    compras_filt = [c for c in compras_filt if str(c.get("fecha") or "").startswith(anio_str)]
+
+    unif: List[Dict[str, Any]] = []
+    for idx, g in enumerate(gastos_rapidos):
+        unif.append({
+            "origen": "SIN_FACTURA",
+            "id": int(g["id"]),
+            "idx_rapido": idx,
+            "fecha": g.get("fecha") or "",
+            "fase": g.get("fase") or "PREOPERATIVO",
+            "categoria": g.get("categoria") or "Otros",
+            "descripcion": g.get("descripcion") or "",
+            "proveedor": g.get("proveedor") or "",
+            "medio_pago": g.get("medio_pago") or "EFECTIVO",
+            "monto": r2(float(g.get("monto") or 0.0)),
+            "doc_label": "Sin factura",
+            "item_id": g.get("item_id"),
+            "item_codigo": g.get("item_codigo") or "",
+            "item_cantidad": g.get("item_cantidad") or 0,
+            "item_nombre": g.get("item_nombre") or "",
+            "observaciones": g.get("observaciones") or "",
+            "credito_fiscal": 0.0,
+            "tratamiento_renta": "",
+        })
+    for c in compras_filt:
+        num = c.get("numero") or c.get("constancia") or ""
+        ser = c.get("serie") or ""
+        doc_lbl = f"{c.get('tipo_doc', '')} · {ser}-{num}" if (ser or num) else str(c.get("tipo_doc", "DOC"))
+        unif.append({
+            "origen": "CON_FACTURA",
+            "id": int(c["id"]),
+            "idx_rapido": -1,
+            "fecha": c.get("fecha") or "",
+            "fase": (c.get("periodo_contable") or "OPERATIVO").upper(),
+            "categoria": c.get("categoria") or "",
+            "descripcion": c.get("descripcion") or c.get("categoria") or "",
+            "proveedor": c.get("prov_nombre") or "",
+            "medio_pago": c.get("medio_pago") or "",
+            "monto": r2(float(c.get("total") or 0.0)),
+            "doc_label": doc_lbl.strip(" ·-"),
+            "item_id": None,
+            "item_codigo": "",
+            "item_cantidad": 0,
+            "item_nombre": "",
+            "observaciones": c.get("motivo_observacion") or "",
+            "credito_fiscal": r2(float(c.get("credito_fiscal") or 0.0)),
+            "tratamiento_renta": c.get("tratamiento_renta") or "",
+        })
+    unif.sort(key=lambda x: (x["fecha"], x["id"]), reverse=True)
+    return unif
+
+
 def eliminar_gasto_hielo(conn, gasto_id: int) -> None:
     prev = conn.execute(
         "SELECT id, item_id, item_codigo FROM hielo_gastos WHERE id=?", (int(gasto_id),)

@@ -59,8 +59,12 @@ def clientes_page(request: Request, q: str = "", zona: str = "TODAS"):
                      or ql in (c.get("telefono") or "").lower()]
         if zona != "TODAS":
             lista = [c for c in lista if c["zona"] == zona]
-        ctx = base_ctx(request, "clientes", "CRM de Clientes y Zonas", conn, user)
-        ctx.update({"clientes": lista, "q": q, "zona": zona})
+        prog_cnt = conn.execute(
+            "SELECT COUNT(*) FROM hielo_ventas "
+            "WHERE COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='PROGRAMADO'"
+        ).fetchone()[0]
+        ctx = base_ctx(request, "clientes", "Clientes y Rutas", conn, user)
+        ctx.update({"clientes": lista, "q": q, "zona": zona, "programados_hielo_count": int(prog_cnt or 0)})
         return templates.TemplateResponse(request, "clientes.html", ctx)
 
 

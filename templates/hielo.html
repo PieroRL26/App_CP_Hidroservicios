@@ -12,85 +12,64 @@
   'AJUSTE_SALIDA': 'Ajuste salida (-)'
 } %}
 
-<!-- Hub Comercial Unificado -->
-<nav aria-label="Flujo comercial" class="erp-hub-bar no-print">
+{% set es_vista_ajustes = (vista in ('equipos', 'simulador')) %}
+{% if es_vista_ajustes %}
+<nav aria-label="Hub Sistema" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    <a href="/pedidos" class="btn btn-xs btn-primary text-white">1. 📦 Pedidos y Entregas</a>
-    {% if can('ventas') %}<a href="/ventas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 🧾 Facturación SUNAT</a>{% endif %}
-    {% if can('cotizaciones') %}<a href="/cotizaciones" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 📋 Cotizaciones</a>{% endif %}
-    {% if can('comprobantes') %}<a href="/comprobantes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🖨️ Boletas / Plantilla</a>{% endif %}
-  </div>
-  <div class="hidden sm:flex items-center gap-1.5 shrink-0">
-    {% if can('finanzas') %}<a href="/flujo-caja?fase={{ fase }}" class="btn btn-xs btn-outline border-emerald-300 text-emerald-800 bg-white">💵 Caja →</a>{% endif %}
+    {% if can('configuracion') %}<a href="/ajustes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🧭 Empresa y Líneas</a>{% endif %}
+    {% if can('productos') %}<a href="/productos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🏷️ Productos y Web</a>{% endif %}
+    <a href="/hielo?vista=equipos#equipos" class="btn btn-xs btn-primary text-white">🧊 Equipos y Simulador</a>
+    {% if can('backups') %}<a href="/backups" class="btn btn-xs btn-ghost border border-slate-200 bg-white">💾 Backups</a>{% endif %}
+    {% if can('configuracion') %}<a href="/ajustes#salud" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🩺 Salud de Datos</a>{% endif %}
+    {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🏛️ SUNAT</a>{% endif %}
   </div>
 </nav>
-
-<!-- Cabecera Compacta Operación Hielo (texto explicativo en botón ⓘ) -->
-<div class="rounded-2xl border {{ 'border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50' if modo_operacion == 'OPERATIVO' else 'border-amber-200 bg-gradient-to-r from-amber-50 via-cyan-50 to-white' }} px-3 py-2 shadow-2xs space-y-1.5">
-  <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
-    <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-      <span class="text-base shrink-0">🧊</span>
-      <span class="font-bold text-xs sm:text-sm text-slate-900">Operación Hielo, Congeladora 339L y Caja</span>
-      {% if modo_operacion == 'OPERATIVO' %}
-      <span class="pill pill-green py-0 text-[10px]">🟢 OPERATIVO</span>
-      {% else %}
-      <span class="pill pill-amber py-0 text-[10px]">🟡 PREOPERATIVO</span>
-      {% endif %}
-      {% if modo_operacion == 'OPERATIVO' %}
-      <button type="button" class="erp-info-btn" aria-label="Información sobre fase Operativa" title="Ver detalles" onclick="abrirInfoAyuda('Fase Operativa (RUC Activo)', 'Tus nuevas ventas se etiquetan como OPERATIVO y puedes pasarlas a Comprobante Oficial (Portal SUNAT SOL) con un clic. El historial PREOPERATIVO queda intacto.', '/configuracion#lineas', 'Ir a Configuración →')">i</button>
-      {% else %}
-      <button type="button" class="erp-info-btn" aria-label="Información sobre fase Preoperativa" title="Ver detalles" onclick="abrirInfoAyuda('Fase Preoperativa · Fuera de Contabilidad Oficial', 'Tus ventas y gastos previos al inicio en enero se conservan como PREOPERATIVO (aislados de {{ cfg.razon_social }} y SUNAT) con todos sus KPIs. Cambia a Operativo en Configuración cuando actives tu RUC.', '/configuracion#lineas', 'Ir a Configuración →')">i</button>
-      {% endif %}
-    </div>
-
-    <div class="flex items-center gap-1.5 flex-wrap w-full lg:w-auto shrink-0 no-print">
-      <form method="get" action="/hielo" class="flex items-center gap-1">
-        <input type="hidden" name="fase" value="{{ fase }}" />
-        <input
-          type="month"
-          name="periodo"
-          value="{{ '' if periodo == 'TODOS' else periodo }}"
-          onchange="this.form.submit()"
-          class="input input-bordered input-xs bg-white font-medium text-slate-700"
-        />
-        <a href="/hielo?periodo=TODOS&fase={{ fase }}" class="btn btn-xs {{ 'btn-primary text-white' if periodo == 'TODOS' else 'btn-outline border-slate-300 text-slate-700' }}">Todo</a>
-        {% if periodo == 'TODOS' %}
-        <a href="/hielo?periodo={{ periodo_actual }}&fase={{ fase }}" class="btn btn-xs btn-outline border-slate-300 text-slate-700">Mes</a>
-        {% endif %}
-      </form>
-      <button type="button" onclick="abrirNuevaVentaHielo('ENTREGADO')" class="btn btn-xs btn-primary text-white">⚡ Venta Directa</button>
-      <button type="button" onclick="abrirNuevaVentaHielo('PROGRAMADO')" class="btn btn-xs btn-outline border-indigo-400 text-indigo-800 bg-white">📅 Pedido Prog.</button>
-      <button type="button" onclick="abrirNuevoStockHielo()" class="hidden sm:inline-flex btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🧊 + Producción</button>
-      <button type="button" onclick="abrirCierreDiaHielo()" class="btn btn-xs btn-outline border-emerald-400 text-emerald-800 bg-white" title="Arqueo / Cierre de caja diario">🧮 Arqueo</button>
-      <div class="dropdown dropdown-end">
-        <label tabindex="0" class="btn btn-xs btn-ghost border border-slate-200 bg-white font-semibold">⋯ Más</label>
-        <ul tabindex="0" class="dropdown-content menu p-1.5 shadow-xl bg-white border border-slate-200 rounded-xl w-52 text-xs z-40 mt-1">
-          <li><button type="button" onclick="abrirNuevoStockHielo()">🧊 + Stock / Prod.</button></li>
-          <li><button type="button" onclick="openModal('modal-nuevo-gasto-hielo')">💸 + Gasto</button></li>
-          <li class="border-t border-slate-100 mt-1 pt-1"><button type="button" onclick="abrirCierreDiaHielo()">📊 Cierre de caja diario</button></li>
-          <li><button type="button" onclick="openModal('modal-metodos-pago-hielo')">💳 Métodos de pago</button></li>
-          <li><button type="button" onclick="openModal('modal-habilitar-paralelo')">➕ Habilitar producto</button></li>
-          <li class="menu-title text-[10px] pt-1">Exportar CSV</li>
-          <li><a href="/hielo/export/csv?tipo=ventas&periodo={{ periodo }}&fase={{ fase }}">📥 Ventas (.csv)</a></li>
-          <li><a href="/hielo/export/csv?tipo=gastos&periodo={{ periodo }}&fase={{ fase }}">📥 Gastos (.csv)</a></li>
-          <li><a href="/hielo/export/csv?tipo=kardex&periodo={{ periodo }}&fase={{ fase }}">📥 Kardex (.csv)</a></li>
-          <li><button type="button" onclick="window.print()">🖨️ Imprimir vista</button></li>
-        </ul>
-      </div>
+{% else %}
+<!-- Barra limpia de Ventas -->
+<nav aria-label="Flujo comercial" class="erp-hub-bar no-print">
+  <div class="erp-hub-links">
+    <a href="/pedidos" class="btn btn-xs btn-primary text-white">🧾 Ventas</a>
+    {% if can('cotizaciones') %}<a href="/cotizaciones" class="btn btn-xs btn-ghost border border-slate-200 bg-white">📋 Cotizaciones</a>{% endif %}
+    {% if modo_operacion == 'OPERATIVO' and can('ventas') %}<a href="/ventas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🏛️ Facturación Multi-ítem</a>{% endif %}
+  </div>
+  <div class="flex items-center gap-1.5 shrink-0">
+    <button type="button" onclick="abrirNuevaVentaHielo('ENTREGADO')" class="btn btn-xs btn-primary text-white">+ Venta</button>
+    <button type="button" onclick="abrirNuevaVentaHielo('PROGRAMADO')" class="btn btn-xs btn-outline border-indigo-400 text-indigo-800 bg-white">📅 Programado</button>
+    <div class="dropdown dropdown-end">
+      <button type="button" data-dd-trigger="1" aria-haspopup="true" aria-expanded="false" class="btn btn-xs btn-ghost border border-slate-200 bg-white font-semibold" title="Más opciones">⋯</button>
+      <ul class="dropdown-content menu p-2 shadow-xl bg-white border border-slate-200 rounded-xl w-56 text-xs z-50 mt-1 space-y-1">
+        <li class="px-2 py-1">
+          <form method="get" action="/pedidos" class="flex items-center gap-1 p-0 hover:bg-transparent">
+            <input type="hidden" name="fase" value="{{ fase }}" />
+            <input type="month" name="periodo" value="{{ '' if periodo == 'TODOS' else periodo }}" onchange="this.form.submit()" class="input input-bordered input-xs bg-white w-full" />
+          </form>
+        </li>
+        <li><a href="/pedidos?periodo=TODOS&fase={{ fase }}">Ver todo el historial</a></li>
+        <li class="border-t border-slate-100 pt-1"><a href="/pedidos?periodo={{ periodo }}&fase=TODOS" class="{{ 'font-bold text-sky-700' if fase == 'TODOS' else '' }}">Fase: Todas</a></li>
+        <li><a href="/pedidos?periodo={{ periodo }}&fase=PREOPERATIVO" class="{{ 'font-bold text-amber-700' if fase == 'PREOPERATIVO' else '' }}">🟡 Solo Preoperativo</a></li>
+        <li><a href="/pedidos?periodo={{ periodo }}&fase=OPERATIVO" class="{{ 'font-bold text-emerald-700' if fase == 'OPERATIVO' else '' }}">🟢 Solo Operativo</a></li>
+        <li class="border-t border-slate-100 pt-1"><button type="button" onclick="abrirCierreDiaHielo()">🧮 Arqueo / Cierre diario</button></li>
+        <li><button type="button" onclick="openModal('modal-metodos-pago-hielo')">💳 Métodos de pago</button></li>
+        <li><button type="button" onclick="openModal('modal-habilitar-paralelo')">➕ Habilitar producto</button></li>
+        <li class="border-t border-slate-100 pt-1"><a href="/hielo/export/csv?tipo=ventas&periodo={{ periodo }}&fase={{ fase }}">📥 Exportar Ventas (.csv)</a></li>
+        <li><button type="button" onclick="window.print()">🖨️ Imprimir vista</button></li>
+      </ul>
     </div>
   </div>
+</nav>
+{% endif %}
 
-  <!-- Filtro por Fase Contable compacto -->
-  <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 text-[11px] no-print">
-    <div class="erp-pill-strip">
-      <span class="font-semibold text-slate-500 mr-0.5 shrink-0">Fase:</span>
-      <a href="/hielo?periodo={{ periodo }}&fase=TODOS" class="btn btn-xs h-6 min-h-0 {{ 'btn-neutral text-white' if fase == 'TODOS' else 'btn-ghost border border-slate-200 bg-white' }}">Todas</a>
-      <a href="/hielo?periodo={{ periodo }}&fase=PREOPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost border border-slate-200 bg-white' }}">🟡 Preop. ({{ res.resumen_fases.PREOPERATIVO.pedidos }})</a>
-      <a href="/hielo?periodo={{ periodo }}&fase=OPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost border border-slate-200 bg-white' }}">🟢 Oper. ({{ res.resumen_fases.OPERATIVO.pedidos }})</a>
+<!-- Cabecera compacta (solo visible en modo Ajustes -> Equipos/Simulador) -->
+<div class="{{ '' if es_vista_ajustes else 'hidden' }} rounded-2xl border {{ 'border-emerald-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50' if modo_operacion == 'OPERATIVO' else 'border-amber-200 bg-gradient-to-r from-amber-50 via-cyan-50 to-white' }} px-3 py-2 shadow-2xs space-y-1.5">
+  <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+    <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+      <span class="text-base shrink-0">⚙️</span>
+      <span class="font-bold text-xs sm:text-sm text-slate-900">Equipos de Frío, Costos y Simulador 300/600 kg</span>
+      <button type="button" class="erp-info-btn" aria-label="Información sobre equipos" title="Ver detalles" onclick="abrirInfoAyuda('Equipos de Frío y Simulador', 'Gestiona tu máquina de hielo, Congeladora 339L, costos reales por bolsa y simula inversiones de cámara de frío o movilidad refrigerada.', '/ajustes#lineas', 'Ir a Ajustes →')">i</button>
     </div>
-    <div class="hidden sm:flex items-center gap-2 text-slate-600 tabular-nums">
-      <span>Preop.: <strong class="text-amber-800">S/ {{ '%.2f'|format(res.resumen_fases.PREOPERATIVO.flujo_neto) }}</strong></span>
-      <span>· Oper.: <strong class="text-emerald-700">S/ {{ '%.2f'|format(res.resumen_fases.OPERATIVO.flujo_neto) }}</strong></span>
+    <div class="flex items-center gap-1.5 no-print">
+      <a href="/hielo?vista=equipos#equipos" class="btn btn-xs {{ 'btn-primary text-white' if vista != 'simulador' else 'btn-ghost border border-slate-200 bg-white' }}">⚙️ Equipos y Costos</a>
+      <a href="/hielo?vista=simulador#simulador" class="btn btn-xs {{ 'btn-primary text-white' if vista == 'simulador' else 'btn-ghost border border-slate-200 bg-white' }}">📈 Simulador</a>
     </div>
   </div>
 </div>
@@ -127,7 +106,7 @@
 {% set hk30 = res.hoy_kpi.ICE3KG %}
 {% set tot_stk_bol = res.stock.ICE15KG.stock_actual + res.stock.ICE3KG.stock_actual %}
 {% set tot_res_bol = (res.stock.ICE15KG.stock_reservado or 0) + (res.stock.ICE3KG.stock_reservado or 0) %}
-<div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
+<div class="{{ 'hidden' if es_vista_ajustes else '' }} grid grid-cols-2 lg:grid-cols-4 gap-2">
   <button type="button" onclick="abrirHieloKpi('flujo')" class="kpi-card-clickable bg-white border {{ 'border-emerald-200' if res.flujo_neto >= 0 else 'border-red-200' }} rounded-xl p-2.5 sm:p-3 shadow-2xs">
     <div class="flex items-center justify-between gap-1 w-full">
       <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Flujo Neto</span>
@@ -172,8 +151,8 @@
   </button>
 </div>
 
-<!-- Navegación por Pestañas Instantáneas (v6.2) -->
-<nav class="erp-tabs no-print" role="tablist" aria-label="Secciones de Hielo">
+<!-- Navegación por Pestañas Instantáneas (oculta en modo diario Ventas para eliminar saturación) -->
+<nav class="hidden no-print" role="tablist" aria-label="Secciones de Hielo">
   <button type="button" role="tab" data-hielo-tab="operacion" onclick="activarTabHielo('operacion')" class="erp-tab-btn active">
     📋 Ventas y Pedidos
     <span class="pill pill-slate py-0 text-[10px]">{{ res.ventas_activas_count }}</span>
@@ -955,33 +934,42 @@
               </div>
             </td>
           </tr>
-          {% else %}
-          <tr>
-            <td colspan="6" class="text-center text-slate-400 py-6">No hay ventas de hielo registradas en este periodo.</td>
+          {% endfor %}
+          {% for vo in ventas_oficiales_extra %}
+          <tr class="hv-row erp-row-clickable bg-emerald-50/30" data-anulada="0" data-entrega="ENTREGADO" data-saldo="{{ vo.saldo }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleVentaOficialExtra({{ vo.id }})">
+            <td class="whitespace-nowrap tabular-nums text-slate-600">
+              <div class="font-mono text-[10px] text-emerald-700 font-bold">{{ vo.comprobante }}</div>
+              <div class="font-medium">{{ vo.fecha }}</div>
+            </td>
+            <td>
+              <div class="font-semibold text-slate-800">{{ vo.cliente_nombre }}</div>
+              <div class="text-[10px] text-slate-400">{{ vo.zona or '—' }} · <span class="text-emerald-700 font-semibold">Comprobante oficial</span></div>
+            </td>
+            <td class="whitespace-nowrap text-[11px] text-slate-700">{{ vo.resumen_items }}</td>
+            <td class="text-right tabular-nums whitespace-nowrap">
+              <div class="font-bold text-slate-900">S/ {{ '%.2f'|format(vo.total) }}</div>
+              <div class="text-[10px] text-sky-700 font-semibold">Cob: S/ {{ '%.2f'|format(vo.pagado) }}</div>
+            </td>
+            <td>
+              <span class="pill {{ 'pill-green' if vo.estado_pago == 'PAGADO' else 'pill-amber' }} py-0">{{ vo.estado_pago }}</span>
+              <div class="text-[10px] text-emerald-700 font-semibold mt-0.5">🧾 {{ vo.tipo_doc }} · Op.</div>
+            </td>
+            <td class="text-right whitespace-nowrap no-print">
+              <button type="button" onclick="abrirDetalleVentaOficialExtra({{ vo.id }})" class="btn btn-xs btn-ghost border border-slate-200 px-1.5" title="Ver detalle e imprimir">⋯</button>
+            </td>
           </tr>
           {% endfor %}
+          {% if not res.ventas and not ventas_oficiales_extra %}
+          <tr>
+            <td colspan="6" class="text-center text-slate-400 py-6">No hay ventas registradas en este periodo.</td>
+          </tr>
+          {% endif %}
         </tbody>
       </table>
     </div>
   </div>
 </div>
 
-<!-- Resumen único de Gastos (gestión central en Compras y Gastos para evitar duplicados) -->
-<section class="rounded-2xl border border-rose-200 bg-rose-50/40 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-  <div class="min-w-0">
-    <div class="font-bold text-slate-900">
-      💸 Gastos del periodo: <span class="text-rose-700 tabular-nums">S/ {{ '%.2f'|format(res.gastos_total) }}</span>
-      <span class="text-slate-500 font-normal">({{ res.gastos|length }} reg.)</span>
-    </div>
-    <p class="text-[11px] text-slate-600">Todos los gastos y compras se gestionan en un solo lugar para evitar duplicados.</p>
-  </div>
-  <div class="flex flex-wrap items-center gap-1.5 no-print">
-    <button type="button" onclick="openModal('modal-nuevo-gasto-hielo')" class="btn btn-xs btn-outline border-rose-300 text-rose-700 bg-white">+ Gasto rápido</button>
-    {% if can('compras') %}
-    <a href="/compras?fase={{ fase }}" class="btn btn-xs btn-primary text-white">💳 Ver en Compras y Gastos →</a>
-    {% endif %}
-  </div>
-</section>
 </div><!-- /hielo-panel-operacion -->
 
 <div id="hielo-panel-equipos-2" data-hielo-panel="equipos" class="hidden">
@@ -3323,17 +3311,50 @@
     openModal('modal-anular-venta-hielo');
   }
 
+  const VENTAS_OF_EXTRA_MAP = Object.fromEntries(({{ ventas_oficiales_extra | tojson }}).map(x => [x.id, x]));
+  function abrirDetalleVentaOficialExtra(id) {
+    const vo = VENTAS_OF_EXTRA_MAP[id];
+    if (!vo) return;
+    abrirDetalleRegistro({
+      title: `${vo.comprobante} · ${vo.cliente_nombre || ''}`,
+      subtitle: `${vo.fecha || ''} · Comprobante oficial SUNAT`,
+      badges: [
+        { text: '🧾 OFICIAL', cls: 'pill-green' },
+        { text: vo.estado_pago || 'PENDIENTE', cls: vo.estado_pago === 'PAGADO' ? 'pill-green' : 'pill-amber' },
+      ],
+      rows: [
+        ['Comprobante', vo.comprobante],
+        ['Cliente', vo.cliente_nombre || '—'],
+        ['Zona', vo.zona || '—'],
+        ['Detalle', vo.resumen_items || '—'],
+        ['Total', `S/ ${Number(vo.total || 0).toFixed(2)}`],
+        ['Cobrado', `S/ ${Number(vo.pagado || 0).toFixed(2)} (${vo.medio_pago || '—'})`],
+        ['Saldo', Number(vo.saldo || 0) > 0.01 ? `S/ ${Number(vo.saldo).toFixed(2)}` : ''],
+        ['Portal SUNAT', vo.sunat_portal_estado || 'PENDIENTE_PORTAL'],
+      ],
+      actions: [
+        { label: '🖨️ Imprimir / PDF', cls: 'btn-primary text-white', href: `/comprobantes/venta/${vo.id}`, target: '_blank' },
+        { label: '🏛️ Gestionar en Facturación', cls: 'btn-outline border-slate-300 bg-white', href: '/ventas' },
+      ],
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
+    const vistaParam = {{ (vista or '') | tojson }};
+    const autoNueva = {{ 'true' if auto_nueva else 'false' }};
     const h = (window.location.hash || '').replace('#', '');
-    if (h === 'equipos' || h === 'simulador' || h === 'kardex' || h === 'operacion') {
+    if (vistaParam === 'equipos' || vistaParam === 'simulador') {
+      activarTabHielo(vistaParam);
+    } else if (h === 'equipos' || h === 'simulador' || h === 'kardex' || h === 'operacion') {
       activarTabHielo(h);
     } else {
-      let saved = 'operacion';
-      try { saved = localStorage.getItem('acqua_hielo_tab') || 'operacion'; } catch (_e) {}
-      activarTabHielo(saved);
+      activarTabHielo('operacion');
     }
     cotizarHielo();
     renderTendenciaDiaria(14);
+    if (autoNueva) {
+      abrirNuevaVentaHielo('ENTREGADO');
+    }
     const ctx = document.getElementById('chartHieloFlujo');
     if (ctx && typeof Chart !== 'undefined') {
       HIELO_CHART_INST = new Chart(ctx, {

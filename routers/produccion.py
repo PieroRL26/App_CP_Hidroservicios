@@ -9,12 +9,16 @@ from fastapi.responses import HTMLResponse, Response
 
 import security
 from database import db_session, rows
+from hielo_ops import listar_maquinas_hielo, stock_hielo_por_ubicacion
 from models import (
     ENCARGADOS_CALIDAD,
     LIMITES_MICRO,
     LIMITES_VMA,
     PARAMETROS_QC,
+    PRODUCTOS_HIELO,
     PUNTOS_MUESTREO,
+    TIPOS_MOV_HIELO,
+    UBICACIONES_HIELO,
     LavadoIn,
     LineaLote,
     LoteIn,
@@ -46,6 +50,7 @@ from services import (
     liberar_tras_reanalisis,
     listar_insumos_hielo,
     registrar_ingreso_insumo_directo,
+    stock_hielo_actual,
     lotes_listado,
     registrar_descarga,
     registrar_micro,
@@ -244,19 +249,33 @@ def api_crear_lote(request: Request, payload: LoteIn):
 # INVENTARIO
 # =============================================================================
 @router.get("/inventario", response_class=HTMLResponse)
+@router.get("/almacen", response_class=HTMLResponse)
 def inventario_page(request: Request, item_id: Optional[str] = None):
     filtro_id = int(item_id) if (item_id and item_id.isdigit()) else None
     with db_session() as conn:
         user = require_module(request, conn, "inventario")
-        ctx = base_ctx(request, "inventario", "Inventario, Kardex Valorizado y Receta BOM", conn, user)
+        ctx = base_ctx(request, "inventario", "Almacén, Stock y Recetas BOM", conn, user)
+        hielo_ins_data = listar_insumos_hielo(conn, limit_movs=40)
+        hielo_movs = rows(conn.execute(
+            "SELECT m.*, mq.nombre AS maquina_nombre "
+            "FROM hielo_stock_mov m LEFT JOIN hielo_maquinas mq ON mq.id = m.maquina_id "
+            "ORDER BY m.fecha DESC, m.id DESC LIMIT 40"
+        ))
         ctx.update({
             "items": rows(conn.execute("SELECT * FROM items ORDER BY tipo, nombre")),
             "kardex": kardex_insumo(conn, item_id=filtro_id, limit=180),
             "filtro_item_id": filtro_id,
             "bom_lista": bom_listado(conn),
             "capacidad_bom": capacidad_bom_productos(conn),
-            "hielo_insumos_data": (hielo_ins_data := listar_insumos_hielo(conn, limit_movs=40)),
+            "hielo_insumos_data": hielo_ins_data,
             "hielo_stock_map": {x["codigo"]: float(x["stock_actual"] or 0) for x in hielo_ins_data.get("items", [])},
+            "stock_hielo": stock_hielo_actual(conn),
+            "stock_ubicaciones": stock_hielo_por_ubicacion(conn),
+            "hielo_movs": hielo_movs,
+            "maquinas_hielo": listar_maquinas_hielo(conn),
+            "PRODUCTOS_HIELO": PRODUCTOS_HIELO,
+            "TIPOS_MOV_HIELO": TIPOS_MOV_HIELO,
+            "UBICACIONES_HIELO": UBICACIONES_HIELO,
             "todos_productos": rows(conn.execute("SELECT codigo, nombre, sku, categoria FROM productos WHERE activo=1 ORDER BY orden, codigo")),
             "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
             "activos_aux": rows(conn.execute(

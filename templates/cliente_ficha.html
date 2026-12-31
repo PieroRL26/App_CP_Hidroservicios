@@ -4,10 +4,9 @@
 
 <nav aria-label="Hub Clientes y Reparto" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-primary text-white">1. 👥 Clientes</a>{% endif %}
-    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 📡 Radar</a>{% endif %}
-    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🚚 Rutas</a>{% endif %}
-    {% if can('productos') %}<a href="/productos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 🏷️ Catálogo y Web</a>{% endif %}
+    {% if can('clientes') %}<a href="/clientes" class="btn btn-xs btn-primary text-white">👥 Clientes</a>{% endif %}
+    {% if can('logistica') %}<a href="/logistica" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🚚 Hojas de Ruta</a>{% endif %}
+    {% if can('radar') %}<a href="/radar-reposicion" class="btn btn-xs btn-ghost border border-slate-200 bg-white">📡 Radar Reposición</a>{% endif %}
   </div>
   <div class="flex items-center gap-1.5 shrink-0">
     {% if ficha.radar and ficha.radar.whatsapp_url %}

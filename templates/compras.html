@@ -3,43 +3,44 @@
 
 <nav aria-label="Flujo financiero" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-primary text-white">1. 💳 Compras y Gastos</a>{% endif %}
-    {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💵 Flujo y P&amp;L</a>{% endif %}
-    {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🏦 Préstamos y Personal</a>{% endif %}
-    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Costos y Rentabilidad</a>{% endif %}
-    {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-ghost border border-slate-200 bg-white">5. 🏛️ SUNAT</a>{% endif %}
+    {% if can('compras') %}<a href="/caja" class="btn btn-xs btn-primary text-white">💵 Libro de Caja</a>{% endif %}
+    {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-ghost border border-slate-200 bg-white">📈 Flujo y P&amp;L</a>{% endif %}
+    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">📊 Rentabilidad</a>{% endif %}
+    {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🏦 Préstamos y Personal</a>{% endif %}
   </div>
-  <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-    <div class="erp-pill-strip bg-slate-100 border border-slate-200 rounded-xl p-0.5 text-[11px]">
-      <a href="/compras?anio={{ anio }}&fase=TODOS" class="btn btn-xs h-6 min-h-0 {{ 'btn-neutral text-white' if fase == 'TODOS' else 'btn-ghost' }}">Todas</a>
-      <a href="/compras?anio={{ anio }}&fase=PREOPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-warning text-amber-950' if fase == 'PREOPERATIVO' else 'btn-ghost text-amber-800' }}">🟡 Preop.</a>
-      <a href="/compras?anio={{ anio }}&fase=OPERATIVO" class="btn btn-xs h-6 min-h-0 {{ 'btn-success text-white' if fase == 'OPERATIVO' else 'btn-ghost text-emerald-700' }}">🟢 Oper.</a>
+  <div class="flex items-center gap-1.5 shrink-0">
+    <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-primary btn-xs text-white">💸 + Gasto</button>
+    <button type="button" onclick="abrirArqueoCaja()" class="btn btn-outline border-emerald-400 text-emerald-800 bg-white btn-xs">🧮 Arqueo</button>
+    <div class="dropdown dropdown-end">
+      <button type="button" data-dd-trigger="1" aria-haspopup="true" aria-expanded="false" class="btn btn-xs btn-ghost border border-slate-200 bg-white font-semibold" title="Más opciones">⋯</button>
+      <ul class="dropdown-content menu p-2 shadow-xl bg-white border border-slate-200 rounded-xl w-52 text-xs z-50 mt-1 space-y-1">
+        <li><a href="/caja?anio={{ anio }}&fase=TODOS" class="{{ 'font-bold text-sky-700' if fase == 'TODOS' else '' }}">Fase: Todas</a></li>
+        <li><a href="/caja?anio={{ anio }}&fase=PREOPERATIVO" class="{{ 'font-bold text-amber-700' if fase == 'PREOPERATIVO' else '' }}">🟡 Solo Preoperativo</a></li>
+        <li><a href="/caja?anio={{ anio }}&fase=OPERATIVO" class="{{ 'font-bold text-emerald-700' if fase == 'OPERATIVO' else '' }}">🟢 Solo Operativo</a></li>
+        <li class="border-t border-slate-100 pt-1"><button type="button" onclick="openModal('modal-nueva-compra')">🧾 Compra con Factura SUNAT</button></li>
+        <li><button type="button" onclick="openModal('modal-nuevo-capital')">💰 + Aporte Capital</button></li>
+      </ul>
     </div>
-    <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-warning btn-xs text-amber-950">⚡ Gasto sin Factura</button>
-    <button type="button" onclick="openModal('modal-nueva-compra')" class="btn btn-primary btn-xs text-white">🧾 Compra con Factura</button>
-    <button type="button" onclick="openModal('modal-nuevo-capital')" class="hidden sm:inline-flex btn btn-success btn-xs text-white">💰 + Capital</button>
   </div>
 </nav>
 
-{% set def_comp_tab = 'formales' if modo_operacion == 'OPERATIVO' else 'rapidos' %}
-
-<!-- Tira KPI Compacta de Egresos -->
+<!-- Tira KPI Compacta de Caja -->
 <section class="grid grid-cols-3 gap-2">
-  <button type="button" onclick="activarTabCompras('rapidos')" class="kpi-card-clickable bg-white border border-amber-200 rounded-xl p-2.5 shadow-2xs">
-    <div class="text-[10px] font-bold uppercase tracking-wide text-amber-800 truncate">⚡ Gastos Rápidos</div>
+  <button type="button" onclick="filtrarOrigenCaja('SIN_FACTURA')" class="kpi-card-clickable bg-white border border-amber-200 rounded-xl p-2.5 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-amber-800 truncate">⚡ Sin Factura</div>
     <div class="text-base sm:text-xl font-extrabold text-rose-700 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(total_gastos_rapidos) }}</div>
-    <div class="text-[10px] text-slate-500">{{ gastos_rapidos|length }} reg. (sin factura)</div>
+    <div class="text-[10px] text-slate-500">{{ gastos_rapidos|length }} reg.</div>
   </button>
-  <button type="button" onclick="activarTabCompras('formales')" class="kpi-card-clickable bg-white border border-sky-200 rounded-xl p-2.5 shadow-2xs">
-    <div class="text-[10px] font-bold uppercase tracking-wide text-sky-800 truncate">🧾 Compras Formales</div>
+  <button type="button" onclick="filtrarOrigenCaja('CON_FACTURA')" class="kpi-card-clickable bg-white border border-sky-200 rounded-xl p-2.5 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-sky-800 truncate">🧾 Con Factura</div>
     <div class="text-base sm:text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(total_compras_formales) }}</div>
-    <div class="text-[10px] text-slate-500">{{ compras|length }} doc. (SUNAT)</div>
+    <div class="text-[10px] text-slate-500">{{ compras|length }} doc.</div>
   </button>
-  <button type="button" onclick="activarTabCompras('capital')" class="kpi-card-clickable bg-white border border-emerald-200 rounded-xl p-2.5 shadow-2xs">
-    <div class="text-[10px] font-bold uppercase tracking-wide text-emerald-700 truncate">💰 Capital Trabajo</div>
-    <div class="text-base sm:text-xl font-extrabold text-emerald-700 tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(total_capital) }}</div>
-    <div class="text-[10px] text-slate-500">{{ capitales|length }} aporte(s)</div>
-  </button>
+  <div class="bg-white border border-emerald-200 rounded-xl p-2.5 shadow-2xs">
+    <div class="text-[10px] font-bold uppercase tracking-wide text-emerald-700 truncate">💰 Saldo Caja {{ anio }}</div>
+    <div class="text-base sm:text-xl font-extrabold {{ 'text-emerald-700' if flujo_total.saldo >= 0 else 'text-rose-700' }} tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(flujo_total.saldo) }}</div>
+    <div class="text-[10px] text-slate-500">Cap.: S/ {{ "{:,.0f}".format(total_capital) }}</div>
+  </div>
 </section>
 
 {% if posibles_duplicados %}
@@ -57,53 +58,85 @@
   </div>
   <div class="text-[10.5px] text-amber-800 flex flex-wrap items-center justify-between gap-2">
     <span>Tip: Para compras de bolsas o precintos, regístralo <strong>una sola vez</strong> marcando "Ingresar también al Almacén".</span>
-    {% if can('configuracion') %}<a href="/configuracion#salud" class="font-bold underline text-amber-950">🩺 Ver diagnóstico completo →</a>{% endif %}
+    {% if can('configuracion') %}<a href="/ajustes#salud" class="font-bold underline text-amber-950">🩺 Ver diagnóstico completo →</a>{% endif %}
   </div>
 </section>
 {% endif %}
 
-<div class="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[11px] text-slate-600">
-  💡 <strong>Regla rápida:</strong> ¿Sin factura/boleta con RUC? Usa <strong>⚡ Gasto sin Factura</strong>. ¿Con factura/boleta SUNAT? Usa <strong>🧾 Compra con Factura</strong>. Si son bolsas o precintos, marca <em>"Ingresar al Almacén"</em> una sola vez.
-</div>
-
-<!-- Pestañas Instantáneas de Compras y Gastos -->
-<nav class="erp-tabs no-print" role="tablist" aria-label="Secciones de Compras y Gastos">
-  <button type="button" role="tab" data-comp-tab="rapidos" onclick="activarTabCompras('rapidos')" class="erp-tab-btn {{ 'active' if def_comp_tab == 'rapidos' else '' }}">
-    ⚡ Gastos Rápidos <span class="pill pill-amber py-0 text-[10px]">{{ gastos_rapidos|length }}</span>
-  </button>
-  <button type="button" role="tab" data-comp-tab="formales" onclick="activarTabCompras('formales')" class="erp-tab-btn {{ 'active' if def_comp_tab == 'formales' else '' }}">
-    🧾 Compras Formales <span class="pill pill-sky py-0 text-[10px]">{{ compras|length }}</span>
-  </button>
-  <button type="button" role="tab" data-comp-tab="capital" onclick="activarTabCompras('capital')" class="erp-tab-btn {{ 'active' if def_comp_tab == 'capital' else '' }}">
-    💰 Capital <span class="pill pill-green py-0 text-[10px]">{{ capitales|length }}</span>
-  </button>
-</nav>
-
-<!-- Resumen compacto de Capital de Trabajo -->
-<div data-comp-panel="capital" class="{{ '' if def_comp_tab == 'capital' else 'hidden' }}">
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5">
-  <div class="flex flex-wrap justify-between items-center gap-2">
-    <div>
-      <h2 class="text-sm font-bold text-emerald-700">Capital de Trabajo</h2>
-      <p class="text-[11px] text-slate-500">Aportes de socios y ampliaciones ({{ capitales|length }} registros)</p>
+<!-- UN SOLO LIBRO UNIFICADO DE GASTOS Y COMPRAS -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="erp-pill-strip" id="caja-origen-bar">
+      <button type="button" data-orig-flt="TODOS" onclick="filtrarOrigenCaja('TODOS')" class="btn btn-xs btn-primary text-white orig-tab">Todos ({{ egresos_unificados|length }})</button>
+      <button type="button" data-orig-flt="SIN_FACTURA" onclick="filtrarOrigenCaja('SIN_FACTURA')" class="btn btn-xs btn-ghost border border-amber-200 bg-white text-amber-800 orig-tab">⚡ Sin factura ({{ gastos_rapidos|length }})</button>
+      <button type="button" data-orig-flt="CON_FACTURA" onclick="filtrarOrigenCaja('CON_FACTURA')" class="btn btn-xs btn-ghost border border-sky-200 bg-white text-sky-800 orig-tab">🧾 Con factura SUNAT ({{ compras|length }})</button>
     </div>
-    <span class="text-xl font-extrabold text-slate-900 tabular-nums">S/ {{ "{:,.2f}".format(total_capital) }}</span>
+    <input id="buscar-compras" type="search" oninput="aplicarFiltroCaja()" placeholder="Buscar gasto, proveedor, categoría..." class="input input-bordered input-xs w-full sm:w-64 bg-white" />
   </div>
-  {% if capitales %}
-  <div class="flex flex-wrap gap-2 text-[11px] border-t border-slate-100 pt-2">
-    {% for cap in capitales %}
-    <div class="inline-flex items-center gap-1.5 rounded-full bg-slate-50 border border-slate-200 px-3 py-1">
-      <span class="text-slate-600">{{ cap.fecha }} · {{ (cap.concepto or '-')[:24] }}</span>
-      <strong class="text-emerald-700 tabular-nums">S/ {{ "{:,.2f}".format(cap.monto) }}</strong>
-      <form method="post" action="/capital/{{ cap.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este aporte de capital?')">
-        <button type="submit" class="text-red-500 hover:text-red-700 font-bold" title="Eliminar aporte">✕</button>
-      </form>
-    </div>
-    {% endfor %}
-  </div>
-  {% endif %}
+  <table class="table table-xs w-full">
+    <thead><tr class="text-slate-500"><th>Fecha</th><th>Tipo / Doc.</th><th>Descripción / Proveedor</th><th>Almacén</th><th class="text-right">Monto</th><th class="text-right no-print">Acc.</th></tr></thead>
+    <tbody id="tbody-caja-unificada">
+      {% for e in egresos_unificados %}
+      <tr class="caja-row erp-row-clickable hover" data-origen="{{ e.origen }}" onclick="if (!shouldIgnoreRowClick(event)) {{ ('abrirDetalleGastoRapido(' ~ e.idx_rapido ~ ')') if e.origen == 'SIN_FACTURA' else ('abrirDetalleCompra(' ~ e.id ~ ')') }}">
+        <td class="whitespace-nowrap tabular-nums">{{ e.fecha }}</td>
+        <td class="whitespace-nowrap">
+          {% if e.origen == 'SIN_FACTURA' %}
+          <span class="pill pill-amber py-0 text-[10px]">⚡ Sin factura</span>
+          {% else %}
+          <span class="pill pill-sky py-0 text-[10px] font-mono">🧾 {{ e.doc_label }}</span>
+          {% endif %}
+        </td>
+        <td>
+          <div class="font-medium text-slate-900">{{ e.descripcion }}</div>
+          <div class="text-[10px] text-slate-500">{{ e.categoria }}{% if e.proveedor %} · {{ e.proveedor }}{% endif %}{% if e.medio_pago %} · {{ e.medio_pago }}{% endif %}</div>
+        </td>
+        <td class="whitespace-nowrap">
+          {% if e.origen == 'SIN_FACTURA' %}
+            {% if e.item_id %}
+            <span class="pill pill-green py-0 text-[10px]">📦 +{{ '%g'|format(e.item_cantidad or 0) }} {{ e.item_codigo }}</span>
+            {% else %}
+            <button type="button" onclick="abrirVincularAlmacenGasto({{ e.idx_rapido }})" class="btn btn-xs btn-outline border-cyan-400 text-cyan-800 bg-white no-print">+ Almacén</button>
+            {% endif %}
+          {% else %}
+            <span class="text-[10px] text-slate-400">{{ e.tratamiento_renta }}</span>
+          {% endif %}
+        </td>
+        <td class="text-right font-bold tabular-nums text-rose-700 whitespace-nowrap">S/ {{ '%.2f'|format(e.monto) }}</td>
+        <td class="text-right whitespace-nowrap no-print">
+          <button type="button" onclick="{{ ('abrirDetalleGastoRapido(' ~ e.idx_rapido ~ ')') if e.origen == 'SIN_FACTURA' else ('abrirDetalleCompra(' ~ e.id ~ ')') }}" class="btn btn-xs btn-ghost border border-slate-200 text-slate-700 px-1.5" title="Ver detalle, editar o eliminar">⋯</button>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="text-center text-slate-400 py-6">Sin gastos ni compras registrados en este periodo.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </section>
-</div>
+
+<!-- Capital de trabajo (desplegable limpio) -->
+<details class="erp-collapsible bg-white border border-slate-200 rounded-2xl px-4 py-3 shadow-2xs">
+  <summary class="flex flex-wrap justify-between items-center gap-2 text-xs font-bold text-emerald-800">
+    <span>💰 Capital de Trabajo / Aportes ({{ capitales|length }})</span>
+    <span class="tabular-nums flex items-center gap-2">S/ {{ "{:,.2f}".format(total_capital) }} <span class="erp-chevron">▾</span></span>
+  </summary>
+  <div class="pt-3 mt-2 border-t border-slate-100 space-y-2">
+    <div class="flex flex-wrap gap-2 text-[11px]">
+      {% for cap in capitales %}
+      <div class="inline-flex items-center gap-1.5 rounded-full bg-slate-50 border border-slate-200 px-3 py-1">
+        <span class="text-slate-600">{{ cap.fecha }} · {{ (cap.concepto or '-')[:24] }}</span>
+        <strong class="text-emerald-700 tabular-nums">S/ {{ "{:,.2f}".format(cap.monto) }}</strong>
+        <form method="post" action="/capital/{{ cap.id }}/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este aporte de capital?')">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+          <button type="submit" class="text-red-500 hover:text-red-700 font-bold" title="Eliminar aporte">✕</button>
+        </form>
+      </div>
+      {% else %}
+      <span class="text-slate-400">Sin aportes registrados.</span>
+      {% endfor %}
+    </div>
+    <button type="button" onclick="openModal('modal-nuevo-capital')" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700">+ Aporte Capital</button>
+  </div>
+</details>
 
 <!-- Modales de Registro: Compra/Gasto y Capital -->
 <dialog id="modal-nueva-compra" class="modal">
@@ -197,13 +230,51 @@
   </div>
 </dialog>
 
-<div data-comp-panel="formales" class="{{ '' if def_comp_tab == 'formales' else 'hidden' }} space-y-3">
-<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2.5">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h3 class="text-sm font-bold text-slate-900">Registro de Compras, Gastos y Validación Tributaria</h3>
-    <input id="buscar-compras" type="search" oninput="filtrarTabla('buscar-compras', 'tbody-compras')" placeholder="Buscar proveedor, doc., categoría..." class="input input-bordered input-xs w-full sm:w-64 bg-white" />
+<!-- Modal Arqueo / Cierre Diario de Caja -->
+<dialog id="modal-arqueo-caja" class="modal">
+  <div class="modal-box bg-white max-w-lg space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <h3 class="font-bold text-sm text-slate-900">🧮 Arqueo / Cierre de Caja Diario</h3>
+      <button type="button" onclick="closeModal('modal-arqueo-caja')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <div class="flex items-center gap-2 text-xs">
+      <label class="font-semibold text-slate-600">Fecha:</label>
+      <input type="date" id="ac-fecha" value="{{ hoy }}" onchange="cargarArqueoCaja()" class="input input-bordered input-xs bg-white" />
+      <span id="ac-estado" class="pill pill-slate py-0 text-[10px] ml-auto">Sin arqueo</span>
+    </div>
+    <div class="grid grid-cols-3 gap-2 text-[11px]">
+      <div class="rounded-xl bg-slate-50 border border-slate-200 p-2">
+        <div class="text-slate-500">Efectivo <span id="ac-esp-ef" class="text-[10px]"></span></div>
+        <input type="number" step="0.01" id="ac-cont-ef" oninput="recalcArqueoCaja()" class="input input-bordered input-xs w-full bg-white mt-1 tabular-nums" />
+        <div id="ac-dif-ef" class="text-[10px] mt-0.5 text-slate-500">Dif: —</div>
+      </div>
+      <div class="rounded-xl bg-slate-50 border border-slate-200 p-2">
+        <div class="text-slate-500">Yape/Plin <span id="ac-esp-yp" class="text-[10px]"></span></div>
+        <input type="number" step="0.01" id="ac-cont-yp" oninput="recalcArqueoCaja()" class="input input-bordered input-xs w-full bg-white mt-1 tabular-nums" />
+        <div id="ac-dif-yp" class="text-[10px] mt-0.5 text-slate-500">Dif: —</div>
+      </div>
+      <div class="rounded-xl bg-slate-50 border border-slate-200 p-2">
+        <div class="text-slate-500">Transf. <span id="ac-esp-tr" class="text-[10px]"></span></div>
+        <input type="number" step="0.01" id="ac-cont-tr" oninput="recalcArqueoCaja()" class="input input-bordered input-xs w-full bg-white mt-1 tabular-nums" />
+        <div id="ac-dif-tr" class="text-[10px] mt-0.5 text-slate-500">Dif: —</div>
+      </div>
+    </div>
+    <div class="flex gap-2 text-xs">
+      <input type="text" id="ac-obs" maxlength="250" placeholder="Observación (opcional)" class="input input-bordered input-xs flex-1 bg-white" />
+      <button type="button" onclick="guardarArqueoCaja()" class="btn btn-xs btn-primary text-white">💾 Guardar</button>
+    </div>
+    <div id="ac-msg" class="hidden text-[11px] font-semibold"></div>
+    <textarea id="ac-wa" readonly rows="5" class="textarea textarea-bordered textarea-xs w-full bg-slate-50 font-mono text-[10.5px]"></textarea>
+    <div class="flex justify-between">
+      <button type="button" id="ac-copy-btn" onclick="copiarArqueoWA()" class="btn btn-success btn-xs text-white">📋 Copiar WhatsApp</button>
+      <button type="button" onclick="closeModal('modal-arqueo-caja')" class="btn btn-ghost btn-xs">Cerrar</button>
+    </div>
   </div>
-  <div class="text-[10.5px] text-slate-400 -mt-1 no-print">💡 Toca una compra para ver Base, IGV, Retención, Renta, N° operación y observaciones tributarias.</div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+
+<div class="hidden" data-comp-panel="formales">
+<section class="hidden">
   <table class="table table-xs w-full">
     <thead><tr class="text-slate-500"><th>Fecha / Doc.</th><th>Proveedor</th><th>Categoría</th><th class="text-right">Total / IGV</th><th>Renta</th><th class="text-right">Acc.</th></tr></thead>
     <tbody id="tbody-compras">
@@ -233,19 +304,9 @@
 </section>
 </div>
 
-<!-- Gastos Rápidos / Operativos sin factura (Caja Hielo / Preoperativo) -->
-<div data-comp-panel="rapidos" class="{{ '' if def_comp_tab == 'rapidos' else 'hidden' }}">
-<section class="bg-white border border-amber-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2.5">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div>
-      <h3 class="text-sm font-bold text-slate-900">⚡ Gastos Rápidos / Operativos ({{ gastos_rapidos|length }})</h3>
-      <p class="text-[11px] text-slate-500">Gastos sin factura integrados al Flujo de Caja Consolidado y aislados de SUNAT. Puedes ingresarlos directo al almacén sin duplicar el egreso.</p>
-    </div>
-    <div class="flex flex-wrap items-center gap-1.5 no-print">
-      <input id="buscar-gastos-rapidos" type="search" oninput="filtrarTabla('buscar-gastos-rapidos', 'tbody-gastos-rapidos')" placeholder="Buscar gasto..." class="input input-bordered input-xs w-44 bg-white" />
-      <button type="button" onclick="openModal('modal-gasto-rapido-compra')" class="btn btn-xs btn-warning text-amber-950">+ Gasto Rápido</button>
-    </div>
-  </div>
+<!-- Legacy panels removed in v7.0: unified above -->
+<div class="hidden" data-comp-panel="rapidos">
+<section class="hidden">
   <table class="table table-xs w-full">
     <thead><tr class="text-slate-500"><th>Fecha</th><th>Fase</th><th>Categoría / Descripción</th><th>Almacén</th><th class="text-right">Monto</th><th class="text-right no-print">Acc.</th></tr></thead>
     <tbody id="tbody-gastos-rapidos">
@@ -293,9 +354,13 @@
 <!-- Modal Gasto Rápido (sin factura) -->
 <dialog id="modal-gasto-rapido-compra" class="modal">
   <div class="modal-box bg-white max-w-md">
-    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
-      <h3 class="font-bold text-sm text-slate-900">⚡ Registrar Gasto Rápido (sin factura)</h3>
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-2.5">
+      <h3 class="font-bold text-sm text-slate-900">💸 Registrar Gasto</h3>
       <button type="button" onclick="closeModal('modal-gasto-rapido-compra')" class="btn btn-ghost btn-xs">✕</button>
+    </div>
+    <div class="grid grid-cols-2 gap-1.5 mb-3 text-xs bg-slate-100 p-1 rounded-xl">
+      <span class="btn btn-xs btn-warning text-amber-950 pointer-events-none">⚡ Sin factura (rápido)</span>
+      <button type="button" onclick="closeModal('modal-gasto-rapido-compra'); openModal('modal-nueva-compra');" class="btn btn-xs btn-ghost text-slate-700">🧾 Con factura SUNAT</button>
     </div>
     <form method="post" action="/hielo/gastos" class="space-y-2.5 text-xs">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
@@ -625,6 +690,98 @@ function abrirDetalleGastoRapido(idx) {
       ['Observaciones', g.observaciones || ''],
     ],
     actions: acts,
+  });
+}
+let CAJA_ORIG_FLT = 'TODOS';
+function filtrarOrigenCaja(orig) {
+  CAJA_ORIG_FLT = orig;
+  document.querySelectorAll('.orig-tab').forEach((btn) => {
+    const ok = btn.dataset.origFlt === orig;
+    btn.classList.toggle('btn-primary', ok);
+    btn.classList.toggle('text-white', ok);
+    btn.classList.toggle('btn-ghost', !ok);
+  });
+  aplicarFiltroCaja();
+}
+function aplicarFiltroCaja() {
+  const q = normalizarTextoFiltro((document.getElementById('buscar-compras')?.value || '').trim());
+  document.querySelectorAll('#tbody-caja-unificada tr.caja-row').forEach((tr) => {
+    const okOrig = CAJA_ORIG_FLT === 'TODOS' || tr.dataset.origen === CAJA_ORIG_FLT;
+    const okTxt = !q || normalizarTextoFiltro(tr.textContent).includes(q);
+    tr.classList.toggle('hidden', !(okOrig && okTxt));
+  });
+}
+let _acData = null;
+async function abrirArqueoCaja() {
+  openModal('modal-arqueo-caja');
+  await cargarArqueoCaja();
+}
+async function cargarArqueoCaja() {
+  const f = document.getElementById('ac-fecha')?.value || '';
+  try {
+    const r = await fetch(`/api/hielo/cierre-dia?fecha=${encodeURIComponent(f)}`);
+    if (!r.ok) return;
+    const d = await r.json();
+    _acData = d;
+    const ef = Number(d.esperado_efectivo || 0), yp = Number(d.esperado_yape_plin || 0), tr = Number(d.esperado_transferencia || 0);
+    document.getElementById('ac-esp-ef').textContent = `(${ef.toFixed(2)})`;
+    document.getElementById('ac-esp-yp').textContent = `(${yp.toFixed(2)})`;
+    document.getElementById('ac-esp-tr').textContent = `(${tr.toFixed(2)})`;
+    const arq = d.arqueo_guardado;
+    document.getElementById('ac-cont-ef').value = arq ? Number(arq.contado_efectivo || 0).toFixed(2) : ef.toFixed(2);
+    document.getElementById('ac-cont-yp').value = arq ? Number(arq.contado_yape_plin || 0).toFixed(2) : yp.toFixed(2);
+    document.getElementById('ac-cont-tr').value = arq ? Number(arq.contado_transferencia || 0).toFixed(2) : tr.toFixed(2);
+    document.getElementById('ac-obs').value = arq ? (arq.observaciones || '') : '';
+    document.getElementById('ac-wa').value = d.texto_whatsapp || '';
+    document.getElementById('ac-msg').classList.add('hidden');
+    recalcArqueoCaja();
+  } catch (_e) {}
+}
+function recalcArqueoCaja() {
+  if (!_acData) return;
+  const dEf = +((parseFloat(document.getElementById('ac-cont-ef')?.value || '0') || 0) - Number(_acData.esperado_efectivo || 0)).toFixed(2);
+  const dYp = +((parseFloat(document.getElementById('ac-cont-yp')?.value || '0') || 0) - Number(_acData.esperado_yape_plin || 0)).toFixed(2);
+  const dTr = +((parseFloat(document.getElementById('ac-cont-tr')?.value || '0') || 0) - Number(_acData.esperado_transferencia || 0)).toFixed(2);
+  const dTot = +(dEf + dYp + dTr).toFixed(2);
+  const paint = (id, v) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = `Dif: ${v >= 0 ? '+' : ''}S/ ${v.toFixed(2)}`;
+    el.className = 'text-[10px] mt-0.5 font-semibold tabular-nums ' + (Math.abs(v) <= 0.01 ? 'text-emerald-700' : (v > 0 ? 'text-sky-700' : 'text-rose-700'));
+  };
+  paint('ac-dif-ef', dEf); paint('ac-dif-yp', dYp); paint('ac-dif-tr', dTr);
+  const est = document.getElementById('ac-estado');
+  if (est) {
+    est.textContent = Math.abs(dTot) <= 0.01 ? '✅ CUADRADO' : (dTot > 0 ? `SOBRANTE +S/ ${dTot.toFixed(2)}` : `FALTANTE S/ ${dTot.toFixed(2)}`);
+    est.className = 'pill py-0 text-[10px] ml-auto ' + (Math.abs(dTot) <= 0.01 ? 'pill-green' : (dTot > 0 ? 'pill-sky' : 'pill-red'));
+  }
+}
+async function guardarArqueoCaja() {
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const msgEl = document.getElementById('ac-msg');
+  try {
+    const r = await fetch('/api/hielo/cierre-dia/arqueo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({
+        fecha: document.getElementById('ac-fecha')?.value || '',
+        contado_efectivo: parseFloat(document.getElementById('ac-cont-ef')?.value || '0') || 0,
+        contado_yape_plin: parseFloat(document.getElementById('ac-cont-yp')?.value || '0') || 0,
+        contado_transferencia: parseFloat(document.getElementById('ac-cont-tr')?.value || '0') || 0,
+        observaciones: (document.getElementById('ac-obs')?.value || '').trim(),
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) { msgEl.textContent = '⚠️ ' + (d.detail || 'Error'); msgEl.className = 'text-[11px] font-semibold text-rose-700'; return; }
+    _acData = d; recalcArqueoCaja();
+    msgEl.textContent = `✅ Arqueo guardado (${d.arqueo_guardado?.estado || 'OK'}).`;
+    msgEl.className = 'text-[11px] font-semibold text-emerald-700';
+  } catch (_e) {}
+}
+function copiarArqueoWA() {
+  navigator.clipboard.writeText(document.getElementById('ac-wa')?.value || '').then(() => {
+    const b = document.getElementById('ac-copy-btn');
+    if (b) { b.textContent = '✅ Copiado'; setTimeout(() => { b.textContent = '📋 Copiar WhatsApp'; }, 1800); }
   });
 }
 </script>

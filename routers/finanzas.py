@@ -23,6 +23,7 @@ from services import (
     crear_compra,
     crear_prestamo,
     detectar_posibles_duplicados_egresos,
+    egresos_unificados_listado,
     eliminar_capital,
     eliminar_compra,
     eliminar_pago_personal,
@@ -44,6 +45,7 @@ ALLOWED_DOC_EXT = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
 
 
 @router.get("/compras", response_class=HTMLResponse)
+@router.get("/caja", response_class=HTMLResponse)
 def compras_page(request: Request, anio: Optional[int] = None, fase: str = "TODOS"):
     fase_ok = (fase or "TODOS").strip().upper()
     if fase_ok not in ("TODOS", "PREOPERATIVO", "OPERATIVO"):
@@ -51,7 +53,7 @@ def compras_page(request: Request, anio: Optional[int] = None, fase: str = "TODO
     with db_session() as conn:
         user = require_module(request, conn, "compras")
         anio = anio or anio_predeterminado(conn)
-        ctx = base_ctx(request, "compras", "Compras, Gastos y Capital", conn, user)
+        ctx = base_ctx(request, "compras", "Caja, Gastos y Compras", conn, user)
         fin = estado_resultados_y_flujo(conn, anio)
         consolidado = resumen_consolidado_negocio(conn, anio=anio, fase=fase_ok)
         compras_all = compras_listado(conn)
@@ -64,6 +66,7 @@ def compras_page(request: Request, anio: Optional[int] = None, fase: str = "TODO
             "fase": fase_ok,
             "anios": anios_disponibles(conn),
             "compras": compras_filt,
+            "egresos_unificados": egresos_unificados_listado(conn, anio=anio, fase=fase_ok),
             "total_compras_formales": r2(sum(float(c["total"] or 0.0) for c in compras_filt)),
             "consolidado": consolidado,
             "gastos_rapidos": consolidado["gastos_operativos"],

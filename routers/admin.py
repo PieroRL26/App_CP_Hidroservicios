@@ -137,6 +137,7 @@ def logout_get():
 
 
 @router.get("/configuracion", response_class=HTMLResponse)
+@router.get("/ajustes", response_class=HTMLResponse)
 def configuracion_page(request: Request, modulo_filtro: str = "TODOS"):
     with db_session() as conn:
         user = require_module(request, conn, "configuracion")

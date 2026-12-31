@@ -8,9 +8,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 import prediction_engine
-from database import DB_PATH, db_session
+from database import DB_PATH, db_session, rows
 from hielo_ops import calcular_costo_real_bolsa, listar_maquinas_hielo, stock_hielo_por_ubicacion
-from models import APP_VERSION
+from models import APP_VERSION, CATEGORIAS_GASTO_HIELO, UBICACIONES_HIELO
 from routers.deps import base_ctx, get_current_user, require_module, templates
 from services import compute_kpis, periodos_activos, rango_periodo, resumen_consolidado_negocio, resumen_hielo
 
@@ -60,7 +60,7 @@ def dashboard_page(
         costo_hielo_dash = calcular_costo_real_bolsa(conn, mes_ref, fase=fase_ok)
         maquinas_hielo = listar_maquinas_hielo(conn)
         stock_ub = stock_hielo_por_ubicacion(conn)
-        ctx = base_ctx(request, "dashboard", "Dashboard Ejecutivo", conn, user, radar_data=radar_full)
+        ctx = base_ctx(request, "dashboard", "Hoy", conn, user, radar_data=radar_full)
         ctx.update({
             "kpis": kpis,
             "fase": fase_ok,
@@ -75,6 +75,13 @@ def dashboard_page(
             "sel_periodo": sel_periodo,
             "d1": f1,
             "d2": f2,
+            "CATEGORIAS_GASTO_HIELO": CATEGORIAS_GASTO_HIELO,
+            "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
+            "UBICACIONES_HIELO": UBICACIONES_HIELO,
+            "items_almacen": rows(conn.execute(
+                "SELECT id, codigo, nombre, unidad, tipo FROM items "
+                "ORDER BY CASE WHEN tipo='EMPAQUE_HIELO' THEN 0 ELSE 1 END, nombre"
+            )),
         })
         return templates.TemplateResponse(request, "dashboard.html", ctx)
 

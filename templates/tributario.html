@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 {% block content %}
 
-<nav aria-label="Flujo financiero" class="erp-hub-bar no-print">
+<nav aria-label="Hub Sistema" class="erp-hub-bar no-print">
   <div class="erp-hub-links">
-    {% if can('compras') %}<a href="/compras" class="btn btn-xs btn-ghost border border-slate-200 bg-white">1. 💳 Compras y Gastos</a>{% endif %}
-    {% if can('finanzas') %}<a href="/flujo-caja" class="btn btn-xs btn-ghost border border-slate-200 bg-white">2. 💵 Flujo y P&amp;L</a>{% endif %}
-    {% if can('finanzas') %}<a href="/finanzas" class="btn btn-xs btn-ghost border border-slate-200 bg-white">3. 🏦 Préstamos y Personal</a>{% endif %}
-    {% if can('finanzas') %}<a href="/rentabilidad" class="btn btn-xs btn-ghost border border-slate-200 bg-white">4. 📈 Costos y Rentabilidad</a>{% endif %}
-    {% if can('tributario') %}<a href="/tributario" class="btn btn-xs btn-primary text-white">5. 🏛️ SUNAT</a>{% endif %}
+    {% if can('configuracion') %}<a href="/ajustes" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🧭 Empresa y Líneas</a>{% endif %}
+    {% if can('productos') %}<a href="/productos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🏷️ Productos y Web</a>{% endif %}
+    {% if can('hielo') %}<a href="/hielo?vista=equipos#equipos" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🧊 Equipos y Simulador</a>{% endif %}
+    {% if can('backups') %}<a href="/backups" class="btn btn-xs btn-ghost border border-slate-200 bg-white">💾 Backups</a>{% endif %}
+    {% if can('configuracion') %}<a href="/ajustes#salud" class="btn btn-xs btn-ghost border border-slate-200 bg-white">🩺 Salud de Datos</a>{% endif %}
+    <a href="/tributario" class="btn btn-xs btn-primary text-white">🏛️ SUNAT</a>
   </div>
 </nav>
 

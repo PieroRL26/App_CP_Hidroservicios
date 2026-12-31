@@ -50,24 +50,24 @@
       {% set badge_fase = 'RUC Activo' if modo_operacion == 'OPERATIVO' else 'Preop.' %}
       {% set badge_planta = 'En pausa' if not lineas_activas.planta_agua else '' %}
       {% set grupos = [
-        ("Operación Diaria", [
-          ("dashboard", [("dashboard", "/")], "📊", "Dashboard", badge_fase),
-          ("pedidos", [("hielo", "/pedidos"), ("ventas", "/ventas"), ("cotizaciones", "/cotizaciones"), ("comprobantes", "/comprobantes")], "📦", "Pedidos y Ventas", ""),
-          ("clientes", [("clientes", "/clientes"), ("productos", "/productos"), ("radar", "/radar-reposicion"), ("logistica", "/logistica")], "👥", "Clientes y Catálogo", ""),
+        ("Trabajo Diario", [
+          ("dashboard", [("dashboard", "/")], "🏠", "Hoy", badge_fase),
+          ("pedidos", [("hielo", "/pedidos"), ("ventas", "/ventas"), ("cotizaciones", "/cotizaciones")], "🧾", "Ventas", ""),
+          ("produccion", [("inventario", "/almacen"), ("hielo", "/hielo")], "📦", "Almacén", ""),
+          ("flujo_caja", [("compras", "/caja"), ("finanzas", "/flujo-caja")], "💵", "Caja", ""),
+          ("clientes", [("clientes", "/clientes"), ("logistica", "/logistica"), ("radar", "/radar-reposicion")], "👥", "Clientes y Rutas", ""),
         ]),
-        ("Gestión y Control", [
-          ("produccion", [("inventario", "/inventario"), ("produccion", "/produccion"), ("calidad", "/calidad"), ("activos", "/activos")], "🏭", "Producción e Inventario", ""),
-          ("flujo_caja", [("finanzas", "/flujo-caja"), ("compras", "/compras"), ("finanzas", "/rentabilidad"), ("finanzas", "/finanzas"), ("tributario", "/tributario")], "🏦", "Finanzas y SUNAT", ""),
-          ("configuracion", [("configuracion", "/configuracion"), ("backups", "/backups")], "⚙️", "Sistema y Backups", ""),
+        ("Sistema", [
+          ("configuracion", [("configuracion", "/ajustes"), ("productos", "/productos"), ("backups", "/backups"), ("tributario", "/tributario")], "⚙️", "Ajustes", ""),
         ]),
       ] %}
       {% set hub_keys = {
         "dashboard": ["dashboard"],
         "pedidos": ["hielo", "ventas", "cotizaciones", "comprobantes"],
-        "clientes": ["clientes", "productos", "radar", "logistica"],
-        "produccion": ["produccion", "inventario", "calidad", "activos"],
-        "flujo_caja": ["compras", "flujo_caja", "rentabilidad", "finanzas", "tributario"],
-        "configuracion": ["configuracion", "backups"],
+        "produccion": ["inventario", "produccion", "calidad", "activos"],
+        "flujo_caja": ["compras", "flujo_caja", "rentabilidad", "finanzas"],
+        "clientes": ["clientes", "radar", "logistica"],
+        "configuracion": ["configuracion", "productos", "backups", "tributario"],
       } %}
       {% for grupo_nom, links in grupos %}
         {% set visible_links = [] %}
@@ -343,29 +343,26 @@
 
   <script>
     window.ERP_CMD_ITEMS = [
-      {% if can('dashboard') %}{ icon: "📊", label: "Dashboard Ejecutivo Consolidado", hint: "Inicio", url: "/" },{% endif %}
-      {% if can('hielo') %}{ icon: "📦", label: "Pedidos y Entregas (Hielo/Operación)", hint: "Comercial", url: "/pedidos#operacion" },{% endif %}
-      {% if can('hielo') %}{ icon: "🧊", label: "Hielo · Kardex y Congeladora 339L", hint: "Producción", url: "/hielo#kardex" },{% endif %}
-      {% if can('hielo') %}{ icon: "⚙️", label: "Hielo · Máquinas y Costo por Bolsa", hint: "Equipos", url: "/hielo#equipos" },{% endif %}
-      {% if can('hielo') %}{ icon: "📈", label: "Simulador de Inversión 300/600 kg", hint: "ROI / IGV", url: "/hielo#simulador" },{% endif %}
-      {% if can('productos') %}{ icon: "🏷️", label: "Productos, SKU, Fotos y Sync Web", hint: "Catálogo", url: "/productos" },{% endif %}
-      {% if can('ventas') %}{ icon: "🧾", label: "Ventas, Envases y Portal SUNAT", hint: "Oficial", url: "/ventas" },{% endif %}
-      {% if can('cotizaciones') %}{ icon: "📋", label: "Cotizaciones", hint: "Comercial", url: "/cotizaciones" },{% endif %}
-      {% if can('comprobantes') %}{ icon: "🖨️", label: "Boletas, Facturas y Plantilla", hint: "Impresión", url: "/comprobantes" },{% endif %}
-      {% if can('clientes') %}{ icon: "👥", label: "Clientes CRM", hint: "Directorio", url: "/clientes" },{% endif %}
-      {% if can('radar') %}{ icon: "📡", label: "Radar Multi-Producto (Hielo/Agua)", hint: "CRM", url: "/radar-reposicion" },{% endif %}
-      {% if can('logistica') %}{ icon: "🚚", label: "Hoja de Ruta / Reparto", hint: "Logística", url: "/logistica" },{% endif %}
-      {% if can('compras') %}{ icon: "💳", label: "Compras y Capital", hint: "Finanzas", url: "/compras" },{% endif %}
-      {% if can('finanzas') %}{ icon: "💵", label: "Flujo de Caja y P&L", hint: "Finanzas", url: "/flujo-caja" },{% endif %}
-      {% if can('finanzas') %}{ icon: "📈", label: "Rentabilidad y Costos", hint: "Finanzas", url: "/rentabilidad" },{% endif %}
-      {% if can('finanzas') %}{ icon: "🏦", label: "Préstamos, Personal y Documentos", hint: "Finanzas", url: "/finanzas" },{% endif %}
-      {% if can('tributario') %}{ icon: "🏛️", label: "Tributación SUNAT RMT", hint: "Libros PLE", url: "/tributario" },{% endif %}
-      {% if can('produccion') %}{ icon: "🏭", label: "Planta OI · Producción y Lotes", hint: "Planta", url: "/produccion" },{% endif %}
-      {% if can('calidad') %}{ icon: "🧪", label: "Planta OI · Calidad e Inocuidad", hint: "Calidad", url: "/calidad" },{% endif %}
-      {% if can('inventario') %}{ icon: "📦", label: "Inventario Insumos", hint: "Almacén", url: "/inventario" },{% endif %}
-      {% if can('activos') %}{ icon: "⚙️", label: "Equipos y Mantenimiento OI", hint: "Activos", url: "/activos" },{% endif %}
-      {% if can('configuracion') %}{ icon: "🧭", label: "Modo Operativo y Líneas de Negocio", hint: "Config", url: "/configuracion#lineas" },{% endif %}
-      {% if can('backups') %}{ icon: "💾", label: "Gestor de Backups BD", hint: "Sistema", url: "/backups" },{% endif %}
+      {% if can('dashboard') %}{ icon: "🏠", label: "Hoy (Entregas, Stock y Caja del Día)", hint: "Inicio", url: "/" },{% endif %}
+      {% if can('hielo') %}{ icon: "🧾", label: "Ventas y Pedidos (Directa, Prog. y Oficial)", hint: "Ventas", url: "/pedidos" },{% endif %}
+      {% if can('cotizaciones') %}{ icon: "📋", label: "Cotizaciones", hint: "Ventas", url: "/cotizaciones" },{% endif %}
+      {% if can('inventario') %}{ icon: "📦", label: "Almacén (Hielo, Bolsas, Precintos y BOM)", hint: "Almacén", url: "/almacen" },{% endif %}
+      {% if can('compras') %}{ icon: "💵", label: "Caja (Gastos, Compras y Arqueo)", hint: "Caja", url: "/caja" },{% endif %}
+      {% if can('finanzas') %}{ icon: "📈", label: "Flujo de Caja y Rentabilidad", hint: "Caja", url: "/flujo-caja" },{% endif %}
+      {% if can('finanzas') %}{ icon: "🏦", label: "Préstamos, Personal y Documentos", hint: "Caja", url: "/finanzas" },{% endif %}
+      {% if can('clientes') %}{ icon: "👥", label: "Clientes y Rutas", hint: "Clientes", url: "/clientes" },{% endif %}
+      {% if can('logistica') %}{ icon: "🚚", label: "Hojas de Ruta / Reparto", hint: "Rutas", url: "/logistica" },{% endif %}
+      {% if can('radar') %}{ icon: "📡", label: "Radar de Reposición", hint: "Rutas", url: "/radar-reposicion" },{% endif %}
+      {% if can('productos') %}{ icon: "🏷️", label: "Productos, Precios y Sync Web", hint: "Ajustes", url: "/productos" },{% endif %}
+      {% if can('hielo') %}{ icon: "⚙️", label: "Equipos de Frío y Costo por Bolsa", hint: "Ajustes", url: "/hielo?vista=equipos#equipos" },{% endif %}
+      {% if can('hielo') %}{ icon: "📈", label: "Simulador de Inversión 300/600 kg", hint: "Ajustes", url: "/hielo?vista=simulador#simulador" },{% endif %}
+      {% if can('backups') %}{ icon: "💾", label: "Backups y Descargar Base de Datos", hint: "Ajustes", url: "/backups" },{% endif %}
+      {% if can('configuracion') %}{ icon: "🩺", label: "Salud de Datos y Reparación", hint: "Ajustes", url: "/ajustes#salud" },{% endif %}
+      {% if can('configuracion') %}{ icon: "🧭", label: "Empresa, RUC y Líneas de Negocio", hint: "Ajustes", url: "/ajustes#lineas" },{% endif %}
+      {% if can('tributario') %}{ icon: "🏛️", label: "Reportes SUNAT RMT (PLE)", hint: "Ajustes", url: "/tributario" },{% endif %}
+      {% if lineas_activas.planta_agua and can('produccion') %}{ icon: "🏭", label: "Planta OI · Producción y Lotes", hint: "Planta OI", url: "/produccion" },{% endif %}
+      {% if lineas_activas.planta_agua and can('calidad') %}{ icon: "🧪", label: "Planta OI · Calidad e Inocuidad", hint: "Planta OI", url: "/calidad" },{% endif %}
+      {% if lineas_activas.planta_agua and can('activos') %}{ icon: "⚙️", label: "Activos y Mantenimiento OI", hint: "Planta OI", url: "/activos" },{% endif %}
     ];
   </script>
   <script src="/static/app.js?v={{ APP_VERSION }}"></script>

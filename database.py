@@ -1191,6 +1191,7 @@ def init_db(db_path: Path | None = None) -> None:
         _migrar_v60_erp_unificado(conn, db_path)
         _migrar_v61_insumos_y_bom_unificado(conn)
         _migrar_v66_conexiones(conn, db_path)
+        _migrar_v70_fase_a(conn, db_path)
 
 
 def _migrar_tarifario_v29(conn: sqlite3.Connection) -> None:
@@ -1912,6 +1913,38 @@ def _migrar_v66_conexiones(conn: sqlite3.Connection, db_path: Path | None = None
             (backup_name,),
         )
     conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v66_conexiones', '1')")
+
+
+def _migrar_v70_fase_a(conn: sqlite3.Connection, db_path: Path | None = None) -> None:
+    """Migración idempotente v7.0.0 (Fase A): crea punto de restauración automático antes del rediseño."""
+    flag = conn.execute("SELECT valor FROM config WHERE clave='migracion_v70_fase_a'").fetchone()
+    if flag and flag["valor"] == "1":
+        return
+
+    target = Path(db_path or DB_PATH)
+    tiene_datos = False
+    try:
+        for tbl in ("hielo_ventas", "ventas", "compras", "hielo_gastos"):
+            if conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0] > 0:
+                tiene_datos = True
+                break
+    except sqlite3.OperationalError:
+        tiene_datos = False
+
+    backup_name = ""
+    if tiene_datos and target.exists() and target.stat().st_size > 4096:
+        try:
+            bk_path = crear_backup("pre_v70_fase_a", target)
+            backup_name = bk_path.name
+        except Exception:
+            backup_name = ""
+
+    if backup_name:
+        conn.execute(
+            "INSERT OR REPLACE INTO config(clave, valor) VALUES ('punto_restauracion_v70', ?)",
+            (backup_name,),
+        )
+    conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('migracion_v70_fase_a', '1')")
 
 
 def eliminar_backup(filename: str, backups_dir: Path | None = None) -> None:
