@@ -274,7 +274,7 @@ def inventario_page(request: Request, item_id: Optional[str] = None):
             "TIPOS_MOV_HIELO": TIPOS_MOV_HIELO,
             "UBICACIONES_HIELO": UBICACIONES_HIELO,
             "todos_productos": rows(conn.execute("SELECT codigo, nombre, sku, categoria FROM productos WHERE activo=1 ORDER BY orden, codigo")),
-            "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
+            "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE", "PLIN", "TRANSFERENCIA", "TARJETA"],
             "activos_aux": rows(conn.execute(
                 "SELECT * FROM activos WHERE categoria IN ('PALETS','FLOTA_BIDONES','DISPENSADORES') ORDER BY id"
             )),

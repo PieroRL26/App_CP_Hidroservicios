@@ -82,7 +82,7 @@ def compras_page(request: Request, anio: Optional[int] = None, fase: str = "TODO
             "pnl_total": fin["pnl_total"], "flujo_total": fin["flujo_total"],
             "TIPOS_DOC_COMPRA": TIPOS_DOC_COMPRA, "CATEGORIAS_GASTO": CATEGORIAS_GASTO,
             "CATEGORIAS_GASTO_HIELO": CATEGORIAS_GASTO_HIELO,
-            "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
+            "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE", "PLIN", "TRANSFERENCIA", "TARJETA"],
             "CATEGORIAS_ACTIVO": CATEGORIAS_ACTIVO, "MEDIOS_PAGO_COMPRA": MEDIOS_PAGO_COMPRA,
         })
         return templates.TemplateResponse(request, "compras.html", ctx)

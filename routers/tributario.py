@@ -8,11 +8,16 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 
 import excel_exporter
+import pdf_docs
 import security
 import sunat_exporter
 from database import db_session
-from routers.deps import base_ctx, require_module, templates
-from services import anio_predeterminado, liquidacion_621, periodos_activos, r2, regularizacion_anual
+from routers.deps import AuthRequiredRedirect, base_ctx, get_current_user, require_module, templates
+from services import (
+    anio_predeterminado, datos_resumen_mensual, liquidacion_621,
+    periodos_activos, r2, regularizacion_anual,
+)
+from fastapi import HTTPException
 
 router = APIRouter()
 
@@ -93,4 +98,54 @@ def download_excel(request: Request, anio: Optional[int] = None):
         content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="Control_Financiero_Planta_Agua_RMT_{anio}.xlsx"'},
+    )
+
+
+def _require_report_access(request: Request, conn):
+    user = get_current_user(request, conn)
+    if not user:
+        raise AuthRequiredRedirect()
+    if not any(security.can_access(user["rol"], m) for m in ("hielo", "finanzas", "compras", "tributario")):
+        raise HTTPException(
+            status_code=403,
+            detail=f"El rol '{user['rol']}' no tiene permiso para exportar reportes ejecutivos.",
+        )
+    return user
+
+
+@router.get("/export/resumen-mensual/pdf")
+def download_resumen_mensual_pdf(request: Request, periodo: Optional[str] = None, fase: str = "TODOS"):
+    per = (periodo or "").strip() or date.today().strftime("%Y-%m")
+    with db_session() as conn:
+        user = _require_report_access(request, conn)
+        datos = datos_resumen_mensual(conn, periodo=per, fase=fase)
+        pdf_bytes = pdf_docs.generar_pdf_resumen_mensual(datos)
+        security.log_audit(
+            conn, user, "tributario", "EXPORTAR", "resumen_mensual_pdf", datos["periodo"],
+            f"Descargó resumen mensual PDF {datos['periodo']} ({datos['fase']})",
+        )
+    fname = f"Resumen_Ejecutivo_{datos['periodo']}_{datos['fase']}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@router.get("/export/resumen-mensual/excel")
+def download_resumen_mensual_excel(request: Request, periodo: Optional[str] = None, fase: str = "TODOS"):
+    per = (periodo or "").strip() or date.today().strftime("%Y-%m")
+    with db_session() as conn:
+        user = _require_report_access(request, conn)
+        datos = datos_resumen_mensual(conn, periodo=per, fase=fase)
+        xlsx_bytes = excel_exporter.export_resumen_mensual_workbook(conn, periodo=datos["periodo"], fase=datos["fase"])
+        security.log_audit(
+            conn, user, "tributario", "EXPORTAR", "resumen_mensual_xlsx", datos["periodo"],
+            f"Descargó Excel consolidado mensual {datos['periodo']} ({datos['fase']})",
+        )
+    fname = f"Consolidado_Mensual_{datos['periodo']}_{datos['fase']}.xlsx"
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )

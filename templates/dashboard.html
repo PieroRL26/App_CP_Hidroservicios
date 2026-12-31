@@ -86,7 +86,10 @@
   {% for al_s in res_hielo.alertas_stock_programado %}
   <div class="rounded-xl border {{ 'border-red-300 bg-red-50 text-red-900' if al_s.nivel == 'rojo' else 'border-amber-300 bg-amber-50 text-amber-900' }} px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
     <span><strong>{{ '🚨 Déficit de Hielo:' if al_s.nivel == 'rojo' else '⚠️ Stock Ajustado:' }}</strong> {{ al_s.mensaje }}</span>
-    <a href="/almacen" class="btn btn-xs {{ 'btn-error text-white' if al_s.nivel == 'rojo' else 'btn-warning text-amber-950' }}">Ir a Almacén →</a>
+    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+      <button type="button" onclick="abrirProduccionHielo('{{ al_s.producto }}', {tipo:'PRODUCCION'})" class="btn btn-xs {{ 'btn-error text-white' if al_s.nivel == 'rojo' else 'btn-warning text-amber-950' }}">🧊 + Registrar Producción</button>
+      <a href="/almacen" class="btn btn-xs btn-outline {{ 'border-red-400 text-red-900 bg-white' if al_s.nivel == 'rojo' else 'border-amber-400 text-amber-950 bg-white' }}">Ver / Gestionar →</a>
+    </div>
   </div>
   {% endfor %}
 </section>

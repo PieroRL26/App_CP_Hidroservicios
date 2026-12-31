@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "8.1.0"
+APP_VERSION = "8.2.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 ENCARGADOS_CALIDAD = (
@@ -65,6 +65,7 @@ TIPOS_EQUIPO_HIELO: Tuple[Tuple[str, str], ...] = (
     ("CONGELADORA", "Congeladora / Freezer"),
     ("CAMARA_FRIO", "Cámara de Frío"),
     ("MOVILIDAD_FRIO", "Movilidad Refrigerada"),
+    ("FILTRACION_AGUA", "Sistema de Filtración / Pretratamiento"),
     ("OTRO", "Otro equipo de frío"),
 )
 TIPOS_ADQ_EQUIPO: Tuple[Tuple[str, str], ...] = (
@@ -126,9 +127,9 @@ ZONAS_ENTREGA_DEFAULT: List[Tuple[int, str, str, float, float, float]] = [
 
 ZONAS = [d for _, _, d, _, _, _ in ZONAS_ENTREGA_DEFAULT] + ["General"]
 TURNOS = ["Mañana", "Tarde", "Noche"]
-MEDIOS_PAGO_VENTA = ["EFECTIVO", "TRANSFERENCIA", "YAPE_PLIN", "CREDITO"]
-MEDIOS_PAGO_COMPRA = ["TRANSFERENCIA", "DEPOSITO", "YAPE_PLIN", "TARJETA", "CHEQUE", "EFECTIVO"]
-MEDIOS_BANCARIZADOS = {"TRANSFERENCIA", "DEPOSITO", "YAPE_PLIN", "TARJETA", "CHEQUE"}
+MEDIOS_PAGO_VENTA = ["EFECTIVO", "YAPE", "PLIN", "TRANSFERENCIA", "CREDITO"]
+MEDIOS_PAGO_COMPRA = ["TRANSFERENCIA", "DEPOSITO", "YAPE", "PLIN", "TARJETA", "CHEQUE", "EFECTIVO"]
+MEDIOS_BANCARIZADOS = {"TRANSFERENCIA", "DEPOSITO", "YAPE", "PLIN", "YAPE_PLIN", "TARJETA", "CHEQUE"}
 
 # =============================================================================
 # PRODUCTOS / PRESENTACIONES

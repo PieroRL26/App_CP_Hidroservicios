@@ -249,8 +249,8 @@ def hielo_page(
             "UBICACIONES_HIELO": UBICACIONES_HIELO,
             "TIPOS_EQUIPO_HIELO": TIPOS_EQUIPO_HIELO,
             "TIPOS_ADQ_EQUIPO": TIPOS_ADQ_EQUIPO,
-            "MEDIOS_PAGO_HIELO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "CREDITO"],
-            "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
+            "MEDIOS_PAGO_HIELO": ["EFECTIVO", "YAPE", "PLIN", "TRANSFERENCIA", "CREDITO"],
+            "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE", "PLIN", "TRANSFERENCIA", "TARJETA"],
             "MEDIOS_PAGO_VENTA": MEDIOS_PAGO_VENTA,
             "items_almacen": rows(conn.execute(
                 "SELECT id, codigo, nombre, unidad, tipo FROM items "

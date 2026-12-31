@@ -604,3 +604,235 @@ def export_erp_workbook(conn: sqlite3.Connection, anio: Optional[int] = None) ->
     wb.save(buf)
     buf.seek(0)
     return buf.getvalue()
+
+
+def export_resumen_mensual_workbook(
+    conn: sqlite3.Connection,
+    periodo: str = "",
+    fase: str = "TODOS",
+) -> bytes:
+    """Genera el Excel consolidado mensual (6 hojas) incluyendo Preoperativo y Operativo."""
+    from services import datos_resumen_mensual
+
+    datos = datos_resumen_mensual(conn, periodo=periodo, fase=fase)
+    per = datos["periodo"]
+    fase_lbl = datos["fase"]
+    emp = datos["empresa"]
+    kp = datos["kpis"]
+    cob = datos["cobros_por_medio"]
+    subtitle = (
+        f"{emp['razon_social']} | RUC {emp['ruc']} | Periodo: {per} | "
+        f"Fase: {fase_lbl} | Generado: {datos['generado_en']}"
+    )
+
+    wb = openpyxl.Workbook()
+
+    # 1. Resumen Ejecutivo
+    ws_res = wb.active
+    ws_res.title = "Resumen Ejecutivo"
+    _banner(ws_res, f"RESUMEN EJECUTIVO MENSUAL - {emp['nombre_comercial']}", subtitle, 4)
+    _headers(ws_res, 4, ["Indicador", "Valor", "Unidad / Nota", "Detalle"], TEAL_FILL)
+    kpi_rows = [
+        ("Ventas Hielo (Pedidos)", kp["ventas_hielo_total"], FMT_SOLES, f"{kp['pedidos_count']} pedido(s)"),
+        ("Ingresos Hielo Cobrados", kp["cobrado_hielo"], FMT_SOLES, "Incluye adelantos y saldos"),
+        ("Gastos Directos Hielo", kp["gastos_hielo"], FMT_SOLES, "Sin factura / recibos / boletas"),
+        ("Flujo Neto Hielo", kp["flujo_neto_hielo"], FMT_SOLES, "Cobrado - Gastos"),
+        ("Por Cobrar Hielo (CxC)", kp["por_cobrar_hielo"], FMT_SOLES, f"{len(datos['por_cobrar'])} pedido(s) con saldo"),
+        ("Ventas Oficiales SUNAT", kp["ventas_oficiales_total"], FMT_SOLES, f"{len(datos['ventas_oficiales'])} comprobante(s)"),
+        ("Compras Oficiales SUNAT", kp["compras_oficiales"], FMT_SOLES, "Registro de compras"),
+        ("Total Ingresos Consolidado", kp["total_ingresos_consolidado"], FMT_SOLES, "Preop. + Oper. según filtro"),
+        ("Total Egresos Consolidado", kp["total_egresos_consolidado"], FMT_SOLES, "Gastos directos + Compras SUNAT"),
+        ("Flujo Neto Consolidado", kp["flujo_neto_consolidado"], FMT_SOLES, "Resultado efectivo del mes"),
+        ("Saldo Caja Acumulado Año", kp["saldo_caja_anual"], FMT_SOLES, f"Año {datos['anio']}"),
+        ("Bolsas 1.5 kg Vendidas", kp["bolsas_15kg_vend"], FMT_INT, f"Producidas: {kp['bolsas_15kg_prod']}"),
+        ("Bolsas 3 kg Vendidas", kp["bolsas_3kg_vend"], FMT_INT, f"Producidas: {kp['bolsas_3kg_prod']}"),
+        ("Costo Técnico Bolsa 1.5 kg", kp["costo_tec_15"], FMT_SOLES, "Energía + agua + empaque + MO + depr."),
+        ("Costo Técnico Bolsa 3 kg", kp["costo_tec_30"], FMT_SOLES, "Energía + agua + empaque + MO + depr."),
+        ("Uso Capacidad Real", kp["uso_capacidad_pct"] / 100.0, FMT_PCT, f"Base {kp['cap_real_kg_dia']} kg/día"),
+    ]
+    r = 5
+    for lbl, val, fmt, det in kpi_rows:
+        ws_res.cell(r, 1, lbl).font = BOLD_FONT
+        c_v = ws_res.cell(r, 2, val)
+        c_v.number_format = fmt
+        c_v.font = REG_FONT
+        ws_res.cell(r, 3, "S/" if fmt == FMT_SOLES else ("%" if fmt == FMT_PCT else "und")).font = REG_FONT
+        ws_res.cell(r, 4, _xls_safe(det)).font = REG_FONT
+        for c in range(1, 5):
+            ws_res.cell(r, c).border = THIN_BORDER
+            if r % 2 == 0:
+                ws_res.cell(r, c).fill = ZEBRA_FILL
+        r += 1
+
+    r += 1
+    ws_res.cell(r, 1, "COBROS POR MEDIO DE PAGO").font = SECTION_FONT
+    r += 1
+    _headers(ws_res, r, ["Medio de Pago", "Monto (S/)", "Participación", "Nota"], NAVY_FILL)
+    r += 1
+    tot_cob = sum(float(cob.get(k) or 0.0) for k in ("EFECTIVO", "YAPE", "PLIN", "YAPE_PLIN", "TRANSFERENCIA"))
+    for k, lbl_m in (("EFECTIVO", "Efectivo"), ("YAPE", "Yape"), ("PLIN", "Plin"), ("TRANSFERENCIA", "Transferencia"), ("YAPE_PLIN", "Yape/Plin (hist.)")):
+        mv = float(cob.get(k) or 0.0)
+        if k == "YAPE_PLIN" and mv <= 0:
+            continue
+        ws_res.cell(r, 1, lbl_m).font = BOLD_FONT
+        ws_res.cell(r, 2, mv).number_format = FMT_SOLES
+        ws_res.cell(r, 3, (mv / tot_cob) if tot_cob > 0 else 0.0).number_format = FMT_PCT
+        ws_res.cell(r, 4, "Registrado en cobros del mes").font = REG_FONT
+        for c in range(1, 5):
+            ws_res.cell(r, c).border = THIN_BORDER
+        r += 1
+
+    # 2. Ventas y Pedidos
+    ws_ven = wb.create_sheet("Ventas y Pedidos")
+    _banner(ws_ven, "VENTAS Y PEDIDOS DE HIELO DEL MES", subtitle, 12)
+    _headers(
+        ws_ven, 4,
+        ["ID", "Fecha", "Fase", "Cliente", "Producto", "Cant.", "Bono", "Total (S/)", "Pagado (S/)", "Saldo (S/)", "Medio Pago", "Estado Entrega"],
+    )
+    r = 5
+    for v in datos["ventas"]:
+        anulada = int(v.get("anulada") or 0)
+        tot = float(v.get("total") or 0.0)
+        pag = float(v.get("pagado") or 0.0)
+        saldo = 0.0 if anulada else max(0.0, tot - pag)
+        ws_ven.cell(r, 1, int(v["id"]))
+        ws_ven.cell(r, 2, _excel_date(v.get("fecha"))).number_format = FMT_DATE
+        ws_ven.cell(r, 3, _xls_safe(v.get("periodo_contable") or "PREOPERATIVO"))
+        ws_ven.cell(r, 4, _xls_safe(v.get("cliente_nombre") or ""))
+        ws_ven.cell(r, 5, _xls_safe(v.get("producto") or ""))
+        ws_ven.cell(r, 6, int(v.get("cantidad") or 0)).number_format = FMT_INT
+        ws_ven.cell(r, 7, int(v.get("bonificacion") or 0)).number_format = FMT_INT
+        ws_ven.cell(r, 8, tot).number_format = FMT_SOLES
+        ws_ven.cell(r, 9, pag).number_format = FMT_SOLES
+        ws_ven.cell(r, 10, saldo).number_format = FMT_SOLES
+        ws_ven.cell(r, 11, _xls_safe(v.get("medio_pago") or ""))
+        ws_ven.cell(r, 12, "ANULADA" if anulada else _xls_safe(v.get("estado_entrega") or "ENTREGADO"))
+        for c in range(1, 13):
+            cell = ws_ven.cell(r, c)
+            cell.border = THIN_BORDER
+            if anulada:
+                cell.fill = WARN_FILL
+        r += 1
+    if r > 5:
+        ws_ven.cell(r, 1, "TOTALES").font = BOLD_FONT
+        ws_ven.merge_cells(start_row=r, start_column=1, end_row=r, end_column=5)
+        for ci, cl in ((6, "F"), (7, "G"), (8, "H"), (9, "I"), (10, "J")):
+            cc = ws_ven.cell(r, ci, f"=SUM({cl}5:{cl}{r - 1})")
+            cc.number_format = FMT_INT if ci in (6, 7) else FMT_SOLES
+        for c in range(1, 13):
+            ws_ven.cell(r, c).fill = TOTAL_FILL
+            ws_ven.cell(r, c).border = TOTAL_BORDER
+            ws_ven.cell(r, c).font = BOLD_FONT
+
+    # 3. Producciones
+    ws_prd = wb.create_sheet("Producciones")
+    _banner(ws_prd, "PRODUCCIONES DE HIELO CON FECHA Y HORA", subtitle, 9)
+    _headers(
+        ws_prd, 4,
+        ["Fecha", "Producto", "Cantidad (bol.)", "Inicio", "Fin", "Duración", "Bol./Hora", "Ubicación", "Notas"],
+    )
+    r = 5
+    for pm in datos["producciones"]:
+        ini_txt = f"{pm.get('fecha_inicio') or ''} {pm.get('hora_inicio') or ''}".strip()
+        fin_txt = f"{pm.get('fecha_fin') or ''} {pm.get('hora_fin') or ''}".strip()
+        ws_prd.cell(r, 1, _excel_date(pm.get("fecha"))).number_format = FMT_DATE
+        ws_prd.cell(r, 2, _xls_safe(pm.get("producto") or ""))
+        ws_prd.cell(r, 3, int(pm.get("cantidad") or 0)).number_format = FMT_INT
+        ws_prd.cell(r, 4, _xls_safe(ini_txt))
+        ws_prd.cell(r, 5, _xls_safe(fin_txt))
+        ws_prd.cell(r, 6, _xls_safe(pm.get("duracion_texto") or ""))
+        ws_prd.cell(r, 7, float(pm.get("bolsas_por_hora") or 0.0)).number_format = FMT_DEC
+        ws_prd.cell(r, 8, _xls_safe(pm.get("ubicacion") or "CONGELADORA"))
+        ws_prd.cell(r, 9, _xls_safe(pm.get("notas") or ""))
+        for c in range(1, 10):
+            ws_prd.cell(r, c).border = THIN_BORDER
+        r += 1
+    if r > 5:
+        ws_prd.cell(r, 1, "TOTAL PRODUCIDO").font = BOLD_FONT
+        ws_prd.merge_cells(start_row=r, start_column=1, end_row=r, end_column=2)
+        ws_prd.cell(r, 3, f"=SUM(C5:C{r - 1})").number_format = FMT_INT
+        for c in range(1, 10):
+            ws_prd.cell(r, c).fill = TOTAL_FILL
+            ws_prd.cell(r, c).border = TOTAL_BORDER
+            ws_prd.cell(r, c).font = BOLD_FONT
+
+    # 4. Caja y Gastos
+    ws_gas = wb.create_sheet("Caja y Gastos")
+    _banner(ws_gas, "EGRESOS CONSOLIDADOS (GASTOS DIRECTOS + COMPRAS SUNAT)", subtitle, 8)
+    _headers(ws_gas, 4, ["Fecha", "Origen", "Documento", "Fase", "Categoría", "Descripción / Proveedor", "Medio", "Monto (S/)"])
+    r = 5
+    for e in datos["egresos"]:
+        ws_gas.cell(r, 1, _excel_date(e["fecha"])).number_format = FMT_DATE
+        ws_gas.cell(r, 2, _xls_safe(e["origen"]))
+        ws_gas.cell(r, 3, _xls_safe(e["documento"]))
+        ws_gas.cell(r, 4, _xls_safe(e["fase"]))
+        ws_gas.cell(r, 5, _xls_safe(e["categoria"]))
+        desc_p = f"{e['descripcion']}" + (f" ({e['proveedor']})" if e["proveedor"] else "")
+        ws_gas.cell(r, 6, _xls_safe(desc_p))
+        ws_gas.cell(r, 7, _xls_safe(e["medio_pago"]))
+        ws_gas.cell(r, 8, float(e["monto"] or 0.0)).number_format = FMT_SOLES
+        for c in range(1, 9):
+            ws_gas.cell(r, c).border = THIN_BORDER
+        r += 1
+    if r > 5:
+        ws_gas.cell(r, 1, "TOTAL EGRESOS").font = BOLD_FONT
+        ws_gas.merge_cells(start_row=r, start_column=1, end_row=r, end_column=7)
+        ws_gas.cell(r, 8, f"=SUM(H5:H{r - 1})").number_format = FMT_SOLES
+        for c in range(1, 9):
+            ws_gas.cell(r, c).fill = TOTAL_FILL
+            ws_gas.cell(r, c).border = TOTAL_BORDER
+            ws_gas.cell(r, c).font = BOLD_FONT
+
+    # 5. Stock e Insumos
+    ws_stk = wb.create_sheet("Stock e Insumos")
+    _banner(ws_stk, "STOCK ACTUAL DE HIELO E INSUMOS DE EMPAQUE", subtitle, 6)
+    _headers(ws_stk, 4, ["Código", "Descripción", "Tipo", "Stock Actual", "Reservado / Mín.", "Disponible / Unidad"])
+    r = 5
+    for cod_h, nom_h in (("ICE15KG", "Hielo Bolsa 1.5 kg"), ("ICE3KG", "Hielo Bolsa 3 kg")):
+        sh = datos["stock_hielo"].get(cod_h, {})
+        ws_stk.cell(r, 1, cod_h)
+        ws_stk.cell(r, 2, nom_h)
+        ws_stk.cell(r, 3, "HIELO_TERMINADO")
+        ws_stk.cell(r, 4, int(sh.get("stock_actual") or 0)).number_format = FMT_INT
+        ws_stk.cell(r, 5, int(sh.get("stock_reservado") or 0)).number_format = FMT_INT
+        ws_stk.cell(r, 6, int(sh.get("stock_disponible") or 0)).number_format = FMT_INT
+        for c in range(1, 7):
+            ws_stk.cell(r, c).border = THIN_BORDER
+            ws_stk.cell(r, c).fill = SUBHEADER_FILL
+        r += 1
+    for ins in datos["insumos"]:
+        ws_stk.cell(r, 1, _xls_safe(ins.get("codigo") or ""))
+        ws_stk.cell(r, 2, _xls_safe(ins.get("nombre") or ""))
+        ws_stk.cell(r, 3, "INSUMO")
+        ws_stk.cell(r, 4, float(ins.get("stock_actual") or 0.0)).number_format = FMT_DEC
+        ws_stk.cell(r, 5, float(ins.get("stock_minimo") or 0.0)).number_format = FMT_DEC
+        ws_stk.cell(r, 6, _xls_safe(ins.get("unidad") or "und"))
+        for c in range(1, 7):
+            ws_stk.cell(r, c).border = THIN_BORDER
+        r += 1
+
+    # 6. Por Cobrar y Clientes
+    ws_cxc = wb.create_sheet("Por Cobrar y Clientes")
+    _banner(ws_cxc, "CLIENTES DEL MES Y CUENTAS POR COBRAR", subtitle, 7)
+    _headers(ws_cxc, 4, ["Cliente", "Distrito", "Teléfono", "Pedidos", "Bolsas", "Total (S/)", "Saldo Pend. (S/)"])
+    r = 5
+    for cl in datos["top_clientes"]:
+        ws_cxc.cell(r, 1, _xls_safe(cl["cliente"]))
+        ws_cxc.cell(r, 2, _xls_safe(cl["distrito"]))
+        ws_cxc.cell(r, 3, _xls_safe(cl["telefono"]))
+        ws_cxc.cell(r, 4, int(cl["pedidos"])).number_format = FMT_INT
+        ws_cxc.cell(r, 5, int(cl["bolsas"])).number_format = FMT_INT
+        ws_cxc.cell(r, 6, float(cl["total"])).number_format = FMT_SOLES
+        ws_cxc.cell(r, 7, float(cl["saldo"])).number_format = FMT_SOLES
+        for c in range(1, 8):
+            ws_cxc.cell(r, c).border = THIN_BORDER
+        r += 1
+
+    for ws in wb.worksheets:
+        _autofit(ws)
+        ws.views.sheetView[0].showGridLines = True
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()

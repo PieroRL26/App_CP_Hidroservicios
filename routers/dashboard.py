@@ -76,7 +76,7 @@ def dashboard_page(
             "d1": f1,
             "d2": f2,
             "CATEGORIAS_GASTO_HIELO": CATEGORIAS_GASTO_HIELO,
-            "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
+            "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE", "PLIN", "TRANSFERENCIA", "TARJETA"],
             "UBICACIONES_HIELO": UBICACIONES_HIELO,
             "items_almacen": rows(conn.execute(
                 "SELECT id, codigo, nombre, unidad, tipo FROM items "

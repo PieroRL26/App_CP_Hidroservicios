@@ -373,7 +373,7 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
     activas = [v for v in ventas_all if not int(v.get("anulada") or 0)]
     anuladas = [v for v in ventas_all if int(v.get("anulada") or 0)]
 
-    ingresos_medio = {"EFECTIVO": 0.0, "YAPE_PLIN": 0.0, "TRANSFERENCIA": 0.0, "CREDITO": 0.0}
+    ingresos_medio = {"EFECTIVO": 0.0, "YAPE": 0.0, "PLIN": 0.0, "YAPE_PLIN": 0.0, "TRANSFERENCIA": 0.0, "CREDITO": 0.0}
     cobrado_por_cobros = 0.0
     # 1) Cobros trazados por fecha exacta en hielo_cobros (adelantos, contados y saldos)
     try:
@@ -407,7 +407,7 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
         ingresos_medio[mp] = _r2(ingresos_medio.get(mp, 0.0) + float(v.get("pagado") or 0.0))
         cobrado_legacy = _r2(cobrado_legacy + float(v.get("pagado") or 0.0))
 
-    gastos_medio = {"EFECTIVO": 0.0, "YAPE_PLIN": 0.0, "TRANSFERENCIA": 0.0, "TARJETA": 0.0}
+    gastos_medio = {"EFECTIVO": 0.0, "YAPE": 0.0, "PLIN": 0.0, "YAPE_PLIN": 0.0, "TRANSFERENCIA": 0.0, "TARJETA": 0.0}
     for g in gastos_all:
         mp = (g.get("medio_pago") or "EFECTIVO").strip().upper()
         if mp not in gastos_medio:
@@ -457,7 +457,9 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
         "",
         "*Ingresos cobrados en la fecha:*",
         f"  - Efectivo: S/ {ingresos_medio['EFECTIVO']:.2f}",
-        f"  - Yape/Plin: S/ {ingresos_medio['YAPE_PLIN']:.2f}",
+        f"  - Yape: S/ {ingresos_medio['YAPE']:.2f}",
+        f"  - Plin: S/ {ingresos_medio['PLIN']:.2f}",
+        *([f"  - Yape/Plin (hist.): S/ {ingresos_medio['YAPE_PLIN']:.2f}"] if ingresos_medio.get("YAPE_PLIN", 0.0) > 0 else []),
         f"  - Transferencia: S/ {ingresos_medio['TRANSFERENCIA']:.2f}",
         f"• Total vendido (pedidos del día): S/ {vendido_total:.2f}",
         f"• Total cobrado (incl. adelantos/saldos): S/ {cobrado_total:.2f}",
@@ -473,7 +475,11 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
     ])
 
     esperado_efectivo = _r2(ingresos_medio.get("EFECTIVO", 0.0) - gastos_medio.get("EFECTIVO", 0.0) - reembolsos_total)
-    esperado_yape_plin = _r2(ingresos_medio.get("YAPE_PLIN", 0.0) - gastos_medio.get("YAPE_PLIN", 0.0))
+    esperado_yape = _r2(ingresos_medio.get("YAPE", 0.0) - gastos_medio.get("YAPE", 0.0))
+    esperado_plin = _r2(ingresos_medio.get("PLIN", 0.0) - gastos_medio.get("PLIN", 0.0))
+    esperado_yape_plin = _r2(
+        esperado_yape + esperado_plin + ingresos_medio.get("YAPE_PLIN", 0.0) - gastos_medio.get("YAPE_PLIN", 0.0)
+    )
     esperado_transferencia = _r2(ingresos_medio.get("TRANSFERENCIA", 0.0) - gastos_medio.get("TRANSFERENCIA", 0.0))
 
     arqueo_guardado = None
@@ -509,6 +515,8 @@ def cierre_caja_diario_hielo(conn, fecha_iso: str = "") -> Dict[str, Any]:
         "caja_neta_dia": caja_neta,
         "efectivo_en_mano": efectivo_en_mano,
         "esperado_efectivo": esperado_efectivo,
+        "esperado_yape": esperado_yape,
+        "esperado_plin": esperado_plin,
         "esperado_yape_plin": esperado_yape_plin,
         "esperado_transferencia": esperado_transferencia,
         "ingresos_por_medio": ingresos_medio,

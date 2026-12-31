@@ -20,6 +20,61 @@
   <a href="/backups/descargar-actual" class="btn btn-success btn-sm text-white shrink-0">📥 Descargar .db</a>
 </section>
 
+<section class="bg-white border border-indigo-200 rounded-2xl p-4 shadow-sm space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 class="text-sm font-bold text-slate-900">📊 Reportes Mensuales (PDF Ejecutivo + Excel Consolidado)</h2>
+      <p class="text-[11px] text-slate-500">Descarga o guarda un respaldo mensual completo (ventas, producciones con horario, gastos, stock y clientes CxC, incluyendo Preoperativo y Operativo).</p>
+    </div>
+  </div>
+  <form method="post" action="/backups/guardar-resumen-mensual" class="flex flex-wrap items-end gap-2 text-xs">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+    <input type="hidden" name="next_url" value="/backups" />
+    <div>
+      <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Mes</label>
+      <input type="month" id="rep-periodo" name="periodo" value="{{ periodo_actual }}" class="input input-bordered input-xs bg-white" />
+    </div>
+    <div>
+      <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Fase</label>
+      <select id="rep-fase" name="fase" class="select select-bordered select-xs bg-white">
+        <option value="TODOS">Todas (Preop. + Oper.)</option>
+        <option value="PREOPERATIVO">🟡 Preoperativo</option>
+        <option value="OPERATIVO">🟢 Operativo</option>
+      </select>
+    </div>
+    <button type="button" onclick="window.location='/export/resumen-mensual/pdf?periodo='+encodeURIComponent(document.getElementById('rep-periodo').value)+'&fase='+encodeURIComponent(document.getElementById('rep-fase').value)" class="btn btn-xs btn-outline border-rose-300 text-rose-800 bg-white">📄 Descargar PDF</button>
+    <button type="button" onclick="window.location='/export/resumen-mensual/excel?periodo='+encodeURIComponent(document.getElementById('rep-periodo').value)+'&fase='+encodeURIComponent(document.getElementById('rep-fase').value)" class="btn btn-xs btn-outline border-emerald-400 text-emerald-800 bg-white">📊 Descargar Excel</button>
+    <button type="submit" class="btn btn-xs btn-primary text-white">💾 Guardar respaldo mensual</button>
+  </form>
+  {% if reportes_respaldo %}
+  <div class="overflow-x-auto border-t border-slate-100 pt-2">
+    <table class="table table-xs w-full">
+      <thead><tr class="text-slate-500"><th>Archivo</th><th>Tipo</th><th class="text-right">Tamaño</th><th>Fecha</th><th class="text-right">Acciones</th></tr></thead>
+      <tbody>
+        {% for rep in reportes_respaldo %}
+        <tr class="hover">
+          <td class="font-mono text-[11px]">{{ rep.filename }}</td>
+          <td><span class="pill {{ 'pill-red' if rep.tipo == 'PDF' else 'pill-green' }} py-0 text-[9.5px]">{{ rep.tipo }}</span></td>
+          <td class="text-right tabular-nums text-[11px]">{{ rep.size_kb }} KB</td>
+          <td class="tabular-nums text-[11px] text-slate-500">{{ rep.modified }}</td>
+          <td class="text-right whitespace-nowrap space-x-1">
+            <a href="/backups/reportes/descargar/{{ rep.filename }}" class="btn btn-xs btn-ghost border border-slate-200">⬇️</a>
+            <form method="post" action="/backups/reportes/eliminar" class="inline" onsubmit="return confirm('¿Eliminar este reporte guardado?')">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+              <input type="hidden" name="filename" value="{{ rep.filename }}" />
+              <button type="submit" class="btn btn-xs btn-ghost text-rose-600">🗑️</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="text-[11px] text-slate-400 border-t border-slate-100 pt-2">Aún no has guardado respaldos PDF/Excel mensuales en el servidor.</div>
+  {% endif %}
+</section>
+
 {% if punto_restauracion_v80 %}
 <section class="rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
   <div class="space-y-0.5 text-xs text-emerald-950">

@@ -19,6 +19,18 @@
         <li><a href="/caja?anio={{ anio }}&fase=OPERATIVO" class="{{ 'font-bold text-emerald-700' if fase == 'OPERATIVO' else '' }}">🟢 Solo Operativo</a></li>
         <li class="border-t border-slate-100 pt-1"><button type="button" onclick="openModal('modal-nueva-compra')">🧾 Compra con Factura SUNAT</button></li>
         <li><button type="button" onclick="openModal('modal-nuevo-capital')">💰 + Aporte Capital</button></li>
+        <li class="border-t border-slate-100 pt-1"><a href="/export/resumen-mensual/pdf?fase={{ fase }}">📄 Resumen Mensual (PDF)</a></li>
+        <li><a href="/export/resumen-mensual/excel?fase={{ fase }}">📊 Excel Mensual (.xlsx)</a></li>
+        {% if can('backups') %}
+        <li>
+          <form method="post" action="/backups/guardar-resumen-mensual" class="p-0">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+            <input type="hidden" name="fase" value="{{ fase }}" />
+            <input type="hidden" name="next_url" value="/caja?anio={{ anio }}&fase={{ fase }}" />
+            <button type="submit" class="w-full text-left px-3 py-1.5 text-emerald-700 font-semibold">💾 Guardar respaldo mensual</button>
+          </form>
+        </li>
+        {% endif %}
       </ul>
     </div>
   </div>
@@ -44,8 +56,6 @@
     <div class="text-base sm:text-xl font-extrabold {{ 'text-emerald-700' if flujo_total.saldo >= 0 else 'text-rose-700' }} tabular-nums mt-0.5">S/ {{ "{:,.2f}".format(flujo_total.saldo) }}</div>
     <div class="text-[10px] text-slate-500">Cap.: S/ {{ "{:,.0f}".format(total_capital) }} · Ver día/mes</div>
   </button>
-    <div class="text-[10px] text-slate-500">Cap.: S/ {{ "{:,.0f}".format(total_capital) }}</div>
-  </div>
 </section>
 
 {% if posibles_duplicados %}

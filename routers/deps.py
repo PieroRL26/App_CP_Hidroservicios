@@ -279,7 +279,7 @@ def base_ctx(
         "HS_PRODUCTOS": hs_productos,
         "HS_MAQUINAS": hs_maquinas,
         "GU_CATEGORIAS": list(CATEGORIAS_GASTO_HIELO),
-        "GU_MEDIOS": ["EFECTIVO", "YAPE_PLIN", "TRANSFERENCIA", "TARJETA"],
+        "GU_MEDIOS": ["EFECTIVO", "YAPE", "PLIN", "TRANSFERENCIA", "TARJETA"],
         "GU_ITEMS": gu_items,
         "TIPOS_EQUIPO_HIELO": TIPOS_EQUIPO_HIELO,
         "TIPOS_ADQ_EQUIPO": TIPOS_ADQ_EQUIPO,

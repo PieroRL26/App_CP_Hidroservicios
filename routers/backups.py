@@ -12,10 +12,17 @@ from starlette.background import BackgroundTask
 
 import backup_cloud
 import database
+import excel_exporter
+import pdf_docs
 import security
-from datetime import datetime
-from database import crear_backup, db_session, eliminar_backup, listar_backups, reiniciar_datos_operativos, restaurar_backup
-from routers.deps import base_ctx, read_upload_limited, redir, require_module, templates
+from datetime import date, datetime
+from database import (
+    crear_backup, db_session, eliminar_backup, eliminar_reporte_respaldo,
+    guardar_respaldo_reportes_mensual, listar_backups, listar_reportes_respaldo,
+    reiniciar_datos_operativos, resolver_reporte_respaldo, restaurar_backup,
+)
+from routers.deps import base_ctx, read_upload_limited, redir, require_module, safe_next_url, templates
+from services import datos_resumen_mensual
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -62,6 +69,8 @@ def backups_page(request: Request):
         pr_v80_info = next((b for b in backups_list if b["filename"] == pr_v80), None) if pr_v80 else None
         ctx.update({
             "backups": backups_list,
+            "reportes_respaldo": listar_reportes_respaldo(),
+            "periodo_actual": date.today().strftime("%Y-%m"),
             "punto_restauracion_v60": pr_v60_info,
             "punto_restauracion_v70": pr_v70_info,
             "punto_restauracion_v80": pr_v80_info,
@@ -369,3 +378,60 @@ def post_reiniciar_bd(request: Request, modo: str = Form(...), confirmacion: str
     except Exception:
         logger.exception("Error interno al reiniciar BD")
         return redir("/backups", err="No se pudo completar el reinicio de datos.")
+
+
+@router.post("/backups/guardar-resumen-mensual")
+def post_guardar_resumen_mensual(
+    request: Request,
+    periodo: str = Form(""),
+    fase: str = Form("TODOS"),
+    next_url: str = Form("/backups"),
+):
+    dest = safe_next_url(next_url, fallback="/backups")
+    per = (periodo or "").strip() or date.today().strftime("%Y-%m")
+    with db_session() as conn:
+        user = require_module(request, conn, "backups")
+        datos = datos_resumen_mensual(conn, periodo=per, fase=fase)
+        pdf_bytes = pdf_docs.generar_pdf_resumen_mensual(datos)
+        xlsx_bytes = excel_exporter.export_resumen_mensual_workbook(conn, periodo=datos["periodo"], fase=datos["fase"])
+        info = guardar_respaldo_reportes_mensual(datos["periodo"], datos["fase"], pdf_bytes, xlsx_bytes)
+        security.log_audit(
+            conn, user, "backups", "BACKUP_REPORTE", "reportes_mensuales", datos["periodo"],
+            f"Guardó respaldo mensual {info['pdf_filename']} y {info['xlsx_filename']}",
+        )
+    return redir(
+        dest,
+        msg=f"Respaldo mensual {info['periodo']} guardado ({info['pdf_filename']} y {info['xlsx_filename']}).",
+    )
+
+
+@router.get("/backups/reportes/descargar/{filename}")
+def download_reporte_respaldo(request: Request, filename: str):
+    with db_session() as conn:
+        user = require_module(request, conn, "backups")
+        try:
+            src = resolver_reporte_respaldo(filename)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        security.log_audit(conn, user, "backups", "DESCARGAR", "reporte_respaldo", src.name, f"Descargó {src.name}")
+    media = (
+        "application/pdf"
+        if src.suffix.lower() == ".pdf"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return FileResponse(path=src, filename=src.name, media_type=media)
+
+
+@router.post("/backups/reportes/eliminar")
+def post_eliminar_reporte_respaldo(request: Request, filename: str = Form(...)):
+    with db_session() as conn:
+        user = require_module(request, conn, "backups")
+        try:
+            eliminar_reporte_respaldo(filename)
+        except ValueError as e:
+            return redir("/backups", err=str(e))
+        security.log_audit(
+            conn, user, "backups", "ELIMINAR", "reporte_respaldo", Path(filename).name,
+            f"Eliminó reporte respaldo {Path(filename).name}",
+        )
+    return redir("/backups", msg=f"Reporte {Path(filename).name} eliminado.")

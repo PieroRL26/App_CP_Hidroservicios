@@ -555,7 +555,10 @@
   {% for al_s in res.alertas_stock_programado %}
   <div class="rounded-xl border {{ 'border-red-300 bg-red-50 text-red-900' if al_s.nivel == 'rojo' else 'border-amber-300 bg-amber-50 text-amber-900' }} px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
     <span><strong>{{ '🚨 Déficit de Stock vs Pedidos:' if al_s.nivel == 'rojo' else '⚠️ Stock Ajustado:' }}</strong> {{ al_s.mensaje }}</span>
-    <button type="button" onclick="abrirNuevoStockHielo()" class="btn btn-xs {{ 'btn-error text-white' if al_s.nivel == 'rojo' else 'btn-warning text-amber-950' }}">+ Registrar Producción</button>
+    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+      <button type="button" onclick="abrirProduccionHielo('{{ al_s.producto }}', {tipo:'PRODUCCION'})" class="btn btn-xs {{ 'btn-error text-white' if al_s.nivel == 'rojo' else 'btn-warning text-amber-950' }}">🧊 + Registrar Producción</button>
+      <a href="/almacen" class="btn btn-xs btn-outline {{ 'border-red-400 text-red-900 bg-white' if al_s.nivel == 'rojo' else 'border-amber-400 text-amber-950 bg-white' }}">Ver / Gestionar →</a>
+    </div>
   </div>
   {% endfor %}
 </div>
@@ -586,50 +589,36 @@
         {% endif %}
       </div>
     </div>
-    <!-- Vista móvil en tarjetas táctiles para Pedidos Programados -->
-    <div id="cards-hielo-programados" class="md:hidden space-y-2.5">
+    <div class="text-[10.5px] text-indigo-800/80 -mt-1 no-print">💡 Toca cualquier pedido para ver detalle completo y acciones (Entregar, Maps, WhatsApp, Boleta/Nota, Editar).</div>
+    <!-- Vista móvil en tarjetas táctiles para Pedidos Programados (solo datos clave) -->
+    <div id="cards-hielo-programados" class="md:hidden space-y-2">
       {% for p in res.pedidos_programados %}
       {% set prod_lbl_p = '1.5 kg' if p.producto == 'ICE15KG' else ('3 kg' if p.producto == 'ICE3KG' else p.producto) %}
-      <article class="hielo-mobile-card erp-row-clickable space-y-2 {{ 'border-red-300 bg-red-50/40' if p.urgencia == 'ATRASADO' else ('border-amber-300 bg-amber-50/40' if p.urgencia == 'HOY' else '') }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleVentaHielo({{ p.id }})">
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0 space-y-0.5">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              {% if p.urgencia == 'ATRASADO' %}<span class="pill pill-red">Atrasado</span>
-              {% elif p.urgencia == 'HOY' %}<span class="pill pill-amber">HOY</span>
-              {% else %}<span class="pill pill-sky">Próximo</span>{% endif %}
-              <strong class="text-xs text-slate-900 tabular-nums">{{ p.fecha_ent_eff }}{% if p.hora_entrega_programada %} · {{ p.hora_entrega_programada }}{% endif %}</strong>
-            </div>
-            <div class="text-sm font-extrabold text-slate-900 leading-snug">{{ p.cliente_nombre }}</div>
-            {% if p.sede_nombre %}<div class="text-[11px] font-semibold text-cyan-800">📍 {{ p.sede_nombre }}</div>{% endif %}
-            <div class="text-[11px] text-slate-500">{{ p.distrito }}{% if p.telefono %} · 📱 {{ p.telefono }}{% endif %}</div>
+      <article class="hielo-mobile-card erp-row-clickable flex items-center justify-between gap-3 {{ 'border-red-300 bg-red-50/40' if p.urgencia == 'ATRASADO' else ('border-amber-300 bg-amber-50/40' if p.urgencia == 'HOY' else '') }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleVentaHielo({{ p.id }})">
+        <div class="min-w-0 space-y-0.5">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            {% if p.urgencia == 'ATRASADO' %}<span class="pill pill-red py-0 text-[9.5px]">Atrasado</span>
+            {% elif p.urgencia == 'HOY' %}<span class="pill pill-amber py-0 text-[9.5px]">HOY</span>
+            {% else %}<span class="pill pill-sky py-0 text-[9.5px]">Próximo</span>{% endif %}
+            <strong class="text-xs text-slate-900 tabular-nums">{{ p.fecha_ent_eff }}{% if p.hora_entrega_programada %} · {{ p.hora_entrega_programada }}{% endif %}</strong>
           </div>
-          <div class="text-right shrink-0 tabular-nums">
+          <div class="text-sm font-extrabold text-slate-900 leading-snug truncate">{{ p.cliente_nombre }}{% if p.sede_nombre %} <span class="text-[11px] font-semibold text-cyan-800">· {{ p.sede_nombre }}</span>{% endif %}</div>
+          <div class="text-[11px] text-slate-600 tabular-nums flex flex-wrap items-center gap-1.5">
+            <span><strong>{{ p.cantidad }}×</strong> {{ prod_lbl_p }}{% if p.bonificacion > 0 %} <span class="text-emerald-700 font-bold">+{{ p.bonificacion }}</span>{% endif %}</span>
+            {% if p.estado_pago == 'PAGADO' %}
+            <span class="pill pill-green py-0 text-[9.5px]">PAGADO</span>
+            {% elif p.estado_pago == 'PARCIAL' %}
+            <span class="pill pill-amber py-0 text-[9.5px]">Adel. S/ {{ '%.2f'|format(p.pagado) }} · Falta S/ {{ '%.2f'|format(p.saldo) }}</span>
+            {% else %}
+            <span class="pill pill-slate py-0 text-[9.5px]">No pagado</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0 tabular-nums">
+          <div class="text-right">
             <div class="text-sm font-extrabold text-slate-900">S/ {{ '%.2f'|format(p.total) }}</div>
-            <div class="text-[11px] font-bold text-slate-700">{{ p.cantidad }}x {{ prod_lbl_p }}{% if p.bonificacion > 0 %} <span class="text-emerald-700">+{{ p.bonificacion }}</span>{% endif %}</div>
           </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          {% if p.estado_pago == 'PAGADO' %}
-          <span class="pill pill-green">✅ PAGADO</span>
-          {% elif p.estado_pago == 'PARCIAL' %}
-          <span class="pill pill-amber">Adel. S/ {{ '%.2f'|format(p.pagado) }} · Falta S/ {{ '%.2f'|format(p.saldo) }}</span>
-          {% else %}
-          <span class="pill pill-slate">Contra entrega: S/ {{ '%.2f'|format(p.saldo) }}</span>
-          {% endif %}
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 no-print">
-          <button type="button" onclick="abrirModalEntregarHielo({{ p.id }})" class="btn btn-sm btn-success text-white flex-1 min-w-[110px]">✅ Entregar</button>
-          {% if p.maps_link %}
-          <a href="{{ p.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700 bg-white">🗺️ Maps</a>
-          {% endif %}
-          {% if p.telefono %}
-          {% set tel_d = p.telefono|replace(' ','')|replace('-','')|replace('+','') %}
-          {% if tel_d.startswith('51') and tel_d|length >= 11 %}{% set wa_num = tel_d %}{% else %}{% set wa_num = '51' ~ tel_d %}{% endif %}
-          <a href="https://wa.me/{{ wa_num }}?text={{ ('Hola ' ~ p.cliente_nombre ~ ', confirmamos tu pedido de ' ~ p.cantidad ~ ' bolsa(s) de hielo (' ~ prod_lbl_p ~ ') programado para el ' ~ p.fecha_ent_eff ~ (', ' ~ p.hora_entrega_programada if p.hora_entrega_programada else '') ~ '.')|urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline border-emerald-400 text-emerald-700">💬</a>
-          {% endif %}
-          <a href="/hielo/ventas/{{ p.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost border border-slate-200">🧾</a>
-          <button type="button" onclick="abrirEditarVentaHielo({{ p.id }})" class="btn btn-sm btn-ghost border border-slate-200 text-sky-700">✏️</button>
-          <button type="button" onclick="abrirAnularVentaHielo({{ p.id }})" class="btn btn-sm btn-ghost border border-slate-200 text-amber-700">🚫</button>
+          <span class="text-slate-300 text-base">›</span>
         </div>
       </article>
       {% endfor %}
@@ -639,12 +628,12 @@
       <table class="table table-xs w-full">
         <thead>
           <tr class="text-slate-500">
-            <th>Entrega Prog.</th>
-            <th>Cliente / Contacto</th>
+            <th>Fecha</th>
+            <th>Cliente</th>
             <th>Pedido</th>
-            <th class="text-right">Total</th>
-            <th>Pago / Adelanto</th>
-            <th class="no-print"></th>
+            <th class="text-right">Monto</th>
+            <th>Pago</th>
+            <th class="w-6"></th>
           </tr>
         </thead>
         <tbody>
@@ -652,27 +641,18 @@
           <tr class="erp-row-clickable {{ 'bg-red-50/50' if p.urgencia == 'ATRASADO' else ('bg-amber-50/50' if p.urgencia == 'HOY' else 'hover') }}" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleVentaHielo({{ p.id }})">
             <td class="whitespace-nowrap tabular-nums">
               <div class="flex items-center gap-1.5">
-                {% if p.urgencia == 'ATRASADO' %}<span class="pill pill-red">Atrasado</span>
-                {% elif p.urgencia == 'HOY' %}<span class="pill pill-amber">HOY</span>
-                {% else %}<span class="pill pill-sky">Próximo</span>{% endif %}
+                {% if p.urgencia == 'ATRASADO' %}<span class="pill pill-red py-0 text-[9.5px]">Atrasado</span>
+                {% elif p.urgencia == 'HOY' %}<span class="pill pill-amber py-0 text-[9.5px]">HOY</span>
+                {% else %}<span class="pill pill-sky py-0 text-[9.5px]">Próximo</span>{% endif %}
                 <strong>{{ p.fecha_ent_eff }}</strong>
               </div>
-              <div class="text-[10px] text-slate-500">{% if p.hora_entrega_programada %}⏰ {{ p.hora_entrega_programada }} · {% endif %}Pedido: {{ p.fecha }}</div>
+              {% if p.hora_entrega_programada %}<div class="text-[10px] text-slate-500">⏰ {{ p.hora_entrega_programada }}</div>{% endif %}
             </td>
             <td>
-              <div class="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
-                <span>{{ p.cliente_nombre }}</span>
-                {% if p.sede_nombre %}<span class="pill bg-cyan-50 text-cyan-800 border border-cyan-200 text-[10px] py-0">📍 {{ p.sede_nombre }}</span>{% endif %}
-              </div>
-              <div class="text-[10px] text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
-                <span>{{ p.distrito }}{% if p.telefono %} · 📱 {{ p.telefono }}{% endif %}</span>
-                {% if p.maps_link %}
-                <a href="{{ p.maps_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs h-5 min-h-0 px-1.5 btn-outline border-emerald-400 text-emerald-700 bg-white no-print" title="Abrir ubicación en Google Maps">🗺️ Maps</a>
-                {% endif %}
-              </div>
+              <div class="font-bold text-slate-900">{{ p.cliente_nombre }}{% if p.sede_nombre %} <span class="text-[10px] font-semibold text-cyan-800">· 📍 {{ p.sede_nombre }}</span>{% endif %}</div>
             </td>
             <td class="whitespace-nowrap">
-              <span class="font-bold text-slate-800">{{ p.cantidad }}x</span>
+              <span class="font-bold text-slate-800">{{ p.cantidad }}×</span>
               <span class="pill {{ 'pill-sky' if p.producto == 'ICE15KG' else ('pill-purple' if p.producto == 'ICE3KG' else 'pill-slate') }}">{{ '1.5 kg' if p.producto == 'ICE15KG' else ('3 kg' if p.producto == 'ICE3KG' else p.producto) }}</span>
               {% if p.bonificacion > 0 %}<span class="text-[10px] font-bold text-emerald-700">+{{ p.bonificacion }}</span>{% endif %}
             </td>
@@ -683,20 +663,10 @@
               {% elif p.estado_pago == 'PARCIAL' %}
               <span class="pill pill-amber">Adel. S/ {{ '%.2f'|format(p.pagado) }} · Falta S/ {{ '%.2f'|format(p.saldo) }}</span>
               {% else %}
-              <span class="pill pill-slate">Contra entrega (S/ {{ '%.2f'|format(p.saldo) }})</span>
+              <span class="pill pill-slate">No pagado (S/ {{ '%.2f'|format(p.saldo) }})</span>
               {% endif %}
             </td>
-            <td class="text-right whitespace-nowrap no-print">
-              {% if p.telefono %}
-              {% set tel_d = p.telefono|replace(' ','')|replace('-','')|replace('+','') %}
-              {% if tel_d.startswith('51') and tel_d|length >= 11 %}{% set wa_num = tel_d %}{% else %}{% set wa_num = '51' ~ tel_d %}{% endif %}
-              <a href="https://wa.me/{{ wa_num }}?text={{ ('Hola ' ~ p.cliente_nombre ~ ', confirmamos tu pedido de ' ~ p.cantidad ~ ' bolsa(s) de hielo (' ~ ('1.5 kg' if p.producto == 'ICE15KG' else ('3 kg' if p.producto == 'ICE3KG' else p.producto)) ~ ') programado para el ' ~ p.fecha_ent_eff ~ (', ' ~ p.hora_entrega_programada if p.hora_entrega_programada else '') ~ '.')|urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline border-emerald-400 text-emerald-700" title="Confirmar entrega por WhatsApp">💬 WA</a>
-              {% endif %}
-              <a href="/hielo/ventas/{{ p.id }}/ticket" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-ghost border border-slate-200" title="Ticket / Nota de Pedido">🧾</a>
-              <button type="button" onclick="abrirModalEntregarHielo({{ p.id }})" class="btn btn-xs btn-success text-white">✅ Entregar</button>
-              <button type="button" onclick="abrirEditarVentaHielo({{ p.id }})" class="btn btn-xs btn-ghost text-sky-700" title="Editar pedido">✏️</button>
-              <button type="button" onclick="abrirAnularVentaHielo({{ p.id }})" class="btn btn-xs btn-ghost text-amber-700" title="Cancelar pedido">🚫</button>
-            </td>
+            <td class="text-right text-slate-300">›</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -728,54 +698,6 @@
     </div>
   </div>
 </details>
-
-{% set prod_con_hora = [] %}
-{% for pm in res.kardex %}
-  {% if pm.tipo == 'PRODUCCION' and not pm.venta_id and (prod_con_hora|length) < 10 %}
-    {% set _ = prod_con_hora.append(pm) %}
-  {% endif %}
-{% endfor %}
-{% if not es_vista_ajustes %}
-<details class="erp-collapsible bg-white border border-cyan-200 rounded-2xl px-4 py-2.5 shadow-2xs no-print">
-  <summary class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800">
-    <span>⏱️ Producciones Registradas con Fecha y Hora ({{ prod_con_hora|length }})</span>
-    <span class="flex items-center gap-2 text-[11px] font-semibold text-cyan-800">
-      {% if prod_con_hora and prod_con_hora[0].tiene_horario %}
-      <span class="hidden sm:inline tabular-nums">Última: {{ prod_con_hora[0].fecha_inicio or prod_con_hora[0].fecha }} {{ prod_con_hora[0].hora_inicio }} → {{ prod_con_hora[0].hora_fin }} (+{{ prod_con_hora[0].cantidad }} bol.)</span>
-      {% endif %}
-      <span class="erp-chevron">▾</span>
-    </span>
-  </summary>
-  <div class="pt-2.5 mt-2 border-t border-slate-100 space-y-2">
-    <div class="flex items-center justify-between gap-2">
-      <span class="text-[11px] text-slate-500">Toca una tanda para ver detalles, editar horario o eliminar.</span>
-      <button type="button" onclick="abrirProduccionHielo(null, {tipo:'PRODUCCION'})" class="btn btn-xs bg-cyan-600 hover:bg-cyan-700 border-cyan-600 text-white">🧊 + Producción</button>
-    </div>
-    <div class="overflow-x-auto">
-      <table class="table table-xs w-full">
-        <thead><tr class="text-slate-500"><th>Prod.</th><th class="text-right">Cant.</th><th>Inicio → Fin</th><th>Duración / Rend.</th><th class="w-6"></th></tr></thead>
-        <tbody>
-          {% for pm in prod_con_hora %}
-          <tr class="hover erp-row-clickable" onclick="if (!shouldIgnoreRowClick(event)) abrirDetalleStockHielo({{ pm.id }})">
-            <td class="whitespace-nowrap font-semibold">{{ '1.5 kg' if pm.producto == 'ICE15KG' else ('3 kg' if pm.producto == 'ICE3KG' else pm.producto) }}</td>
-            <td class="text-right font-bold text-emerald-700 tabular-nums whitespace-nowrap">+{{ pm.cantidad }} bol.</td>
-            <td class="whitespace-nowrap tabular-nums text-[11px]">
-              {% if pm.tiene_horario %}{{ pm.fecha_inicio or pm.fecha }} {{ pm.hora_inicio or '--:--' }} → {{ pm.fecha_fin or pm.fecha }} {{ pm.hora_fin or '--:--' }}{% else %}{{ pm.fecha }} <span class="text-slate-400">(sin horario)</span>{% endif %}
-            </td>
-            <td class="whitespace-nowrap text-[11px]">
-              {% if pm.es_madrugada %}<span class="pill pill-purple py-0 text-[9px]">🌙</span> {% endif %}{{ pm.duracion_texto or '—' }}{% if pm.bolsas_por_hora > 0 %} · {{ pm.bolsas_por_hora }} b/h{% endif %}
-            </td>
-            <td class="text-right text-slate-300">›</td>
-          </tr>
-          {% else %}
-          <tr><td colspan="5" class="text-center text-slate-400 py-3">Sin producciones en este periodo.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
-</details>
-{% endif %}
 
 <!-- Tabla Ventas de Hielo -->
 <div class="card bg-white border border-slate-200 shadow-2xs">
@@ -1087,8 +1009,9 @@
       <div class="flex flex-wrap gap-1.5 no-print">
         <button type="button" onclick="aplicarPresetSim(300, 18000, 0, 0)" class="btn btn-xs btn-outline border-slate-300">Solo 300 kg</button>
         <button type="button" onclick="aplicarPresetSim(600, 32000, 0, 0)" class="btn btn-xs btn-outline border-slate-300">Solo 600 kg</button>
-        <button type="button" onclick="aplicarPresetSim(300, 18000, 8000, 6000)" class="btn btn-xs btn-primary text-white">300 kg + Cám. + Mov.</button>
-        <button type="button" onclick="aplicarPresetSim(600, 32000, 12000, 8000)" class="btn btn-xs bg-cyan-700 hover:bg-cyan-800 border-cyan-700 text-white">600 kg + Cám. + Mov.</button>
+        <button type="button" onclick="aplicarPresetSim(300, 18000, 8000, 6000, 74.2)" class="btn btn-xs btn-primary text-white">300 kg + Cám. + Mov.</button>
+        <button type="button" onclick="aplicarPresetSim(450, 26000, 10000, 7000, 75)" class="btn btn-xs bg-indigo-600 hover:bg-indigo-700 border-indigo-600 text-white">450 kg + Cám. + Mov. + Filt.</button>
+        <button type="button" onclick="aplicarPresetSim(600, 32000, 12000, 8000, 75)" class="btn btn-xs bg-cyan-700 hover:bg-cyan-800 border-cyan-700 text-white">600 kg + Cám. + Mov.</button>
       </div>
     </div>
 
@@ -1322,7 +1245,7 @@
         </div>
         <div>
           <label class="label py-0.5 text-[11px] font-semibold text-slate-600">Monto cobrado / Adelanto (S/)</label>
-          <input type="number" id="hv-pagado" name="pagado" min="0" step="0.01" placeholder="Auto = Total" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+          <input type="number" id="hv-pagado" name="pagado" min="0" step="0.01" placeholder="Auto = Total" oninput="recalcVueltoHielo('hv')" class="input input-bordered input-sm w-full bg-white tabular-nums" />
           <div class="flex flex-wrap gap-1 mt-1">
             <button type="button" onclick="setAdelantoRapido(0)" class="btn btn-ghost btn-xs h-5 min-h-0 px-1.5 text-[10px] border border-slate-200">S/ 0</button>
             <button type="button" onclick="setAdelantoRapido(0.5)" class="btn btn-ghost btn-xs h-5 min-h-0 px-1.5 text-[10px] border border-amber-300 text-amber-800">50%</button>
@@ -1330,6 +1253,13 @@
           </div>
         </div>
         <div class="col-span-2 sm:col-span-1"><label class="label py-0.5 text-[11px] font-semibold text-slate-600">Notas</label><input type="text" name="observaciones" placeholder="Opcional" class="input input-bordered input-sm w-full bg-white" /></div>
+      </div>
+      <div class="rounded-xl bg-emerald-50/70 border border-emerald-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2">
+          <label class="font-semibold text-emerald-900 whitespace-nowrap">💵 Recibido (S/):</label>
+          <input type="number" id="hv-recibido" min="0" step="0.01" placeholder="Ej. 50.00" oninput="recalcVueltoHielo('hv')" class="input input-bordered input-xs w-28 bg-white tabular-nums" />
+        </div>
+        <span id="hv-vuelto-lbl" class="font-extrabold text-slate-500 tabular-nums">Vuelto: —</span>
       </div>
       <div class="rounded-xl bg-sky-50 border border-sky-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
         <div class="text-[11px] text-slate-600">Subtotal: <strong id="hv-subtotal-lbl" class="tabular-nums text-slate-800">S/ 25.00</strong> · Delivery: <strong id="hv-delivery-lbl" class="tabular-nums text-slate-800">S/ 0.00</strong></div>
@@ -1352,15 +1282,23 @@
       <input type="hidden" name="periodo" value="{{ periodo }}" />
       <div>
         <label class="label py-0.5 font-semibold text-slate-600">Monto a cobrar (S/)</label>
-        <input type="number" id="mh-monto" name="monto" step="0.01" min="0.01" required class="input input-bordered input-sm w-full bg-white tabular-nums" />
+        <input type="number" id="mh-monto" name="monto" step="0.01" min="0.01" required oninput="recalcVueltoHielo('mh')" class="input input-bordered input-sm w-full bg-white tabular-nums" />
       </div>
       <div>
         <label class="label py-0.5 font-semibold text-slate-600">Medio de pago</label>
-        <select name="medio_pago" class="select select-bordered select-sm w-full bg-white">
-          <option value="YAPE_PLIN">YAPE_PLIN</option>
+        <select id="mh-medio" name="medio_pago" class="select select-bordered select-sm w-full bg-white">
+          <option value="YAPE">YAPE</option>
+          <option value="PLIN">PLIN</option>
           <option value="EFECTIVO">EFECTIVO</option>
           <option value="TRANSFERENCIA">TRANSFERENCIA</option>
         </select>
+      </div>
+      <div class="rounded-xl bg-emerald-50/70 border border-emerald-200 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-1.5">
+          <label class="font-semibold text-emerald-900">💵 Recibido:</label>
+          <input type="number" id="mh-recibido" min="0" step="0.01" placeholder="Ej. 50" oninput="recalcVueltoHielo('mh')" class="input input-bordered input-xs w-24 bg-white tabular-nums" />
+        </div>
+        <span id="mh-vuelto-lbl" class="font-extrabold text-slate-500 tabular-nums">Vuelto: —</span>
       </div>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-cobro-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
@@ -1445,8 +1383,15 @@
             {% for m in MEDIOS_PAGO_HIELO %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
           </select>
         </div>
-        <div><label class="label py-0.5 font-semibold text-slate-600">Pagado (S/)</label><input type="number" id="ev-pagado" name="pagado" min="0" step="0.01" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
+        <div><label class="label py-0.5 font-semibold text-slate-600">Pagado (S/)</label><input type="number" id="ev-pagado" name="pagado" min="0" step="0.01" oninput="recalcVueltoHielo('ev')" class="input input-bordered input-sm w-full bg-white tabular-nums" /></div>
         <div class="col-span-2 sm:col-span-1"><label class="label py-0.5 font-semibold text-slate-600">Notas</label><input type="text" id="ev-obs" name="observaciones" class="input input-bordered input-sm w-full bg-white" /></div>
+      </div>
+      <div class="rounded-xl bg-emerald-50/70 border border-emerald-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2">
+          <label class="font-semibold text-emerald-900 whitespace-nowrap">💵 Recibido (S/):</label>
+          <input type="number" id="ev-recibido" min="0" step="0.01" placeholder="Ej. 50.00" oninput="recalcVueltoHielo('ev')" class="input input-bordered input-xs w-28 bg-white tabular-nums" />
+        </div>
+        <span id="ev-vuelto-lbl" class="font-extrabold text-slate-500 tabular-nums">Vuelto: —</span>
       </div>
       <div class="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 flex items-center justify-between text-xs">
         <span class="text-slate-600">Recálculo automático de caja y Kardex</span>
@@ -1482,7 +1427,7 @@
         </div>
         <div>
           <label class="label py-0.5 font-semibold text-slate-600">Cobrar saldo hoy (S/)</label>
-          <input type="number" id="ent-monto" name="monto_cobrar" min="0" step="0.01" value="0.00" class="input input-bordered input-sm w-full bg-white tabular-nums" />
+          <input type="number" id="ent-monto" name="monto_cobrar" min="0" step="0.01" value="0.00" oninput="recalcVueltoHielo('ent')" class="input input-bordered input-sm w-full bg-white tabular-nums" />
         </div>
       </div>
       <div class="grid grid-cols-2 gap-2.5">
@@ -1496,6 +1441,13 @@
           <label class="label py-0.5 font-semibold text-slate-600">Nota de entrega (opc.)</label>
           <input type="text" id="ent-obs" name="observaciones" maxlength="120" placeholder="Ej. Recibió titular" class="input input-bordered input-sm w-full bg-white" />
         </div>
+      </div>
+      <div class="rounded-xl bg-emerald-50/70 border border-emerald-200 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-1.5">
+          <label class="font-semibold text-emerald-900">💵 Recibido:</label>
+          <input type="number" id="ent-recibido" min="0" step="0.01" placeholder="Ej. 50" oninput="recalcVueltoHielo('ent')" class="input input-bordered input-xs w-24 bg-white tabular-nums" />
+        </div>
+        <span id="ent-vuelto-lbl" class="font-extrabold text-slate-500 tabular-nums">Vuelto: —</span>
       </div>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-entregar-hielo')" class="btn btn-ghost btn-sm">Cancelar</button>
@@ -2246,6 +2198,12 @@
     if (!esAnul) {
       if (esProg) actions.push({ label: '✅ Entregar', cls: 'btn-success text-white', onclick: () => abrirModalEntregarHielo(id) });
       if (saldo > 0.01) actions.push({ label: '💵 Cobrar', cls: 'btn-outline border-emerald-400 text-emerald-700', onclick: () => abrirModalCobroHielo(id) });
+      if (esProg && waNum) {
+        const fProgTxt = v.fecha_entrega_programada || v.fecha || '';
+        const hProgTxt = v.hora_entrega_programada ? `, ${v.hora_entrega_programada}` : '';
+        const waConfMsg = `Hola ${v.cliente_nombre || ''}, confirmamos tu pedido de ${v.cantidad} bolsa(s) de hielo (${prodTxt}) programado para el ${fProgTxt}${hProgTxt}. Total: S/ ${Number(v.total || 0).toFixed(2)}.`;
+        actions.push({ label: '💬 Confirmar WA', cls: 'btn-outline border-emerald-500 text-emerald-800 bg-emerald-50', href: `https://wa.me/${waNum}?text=${encodeURIComponent(waConfMsg)}`, target: '_blank' });
+      }
       actions.push({ label: '📲 PDF WA', cls: 'btn-success text-white', keepOpen: true, onclick: (b) => compartirPdfWhatsApp(pdfUrl, `nota_pedido_${codNp}.pdf`, waUrl, b) });
       actions.push({ label: '🖼️ Imagen WA', cls: 'bg-emerald-600 text-white border-emerald-600', keepOpen: true, onclick: (b) => compartirImagenWhatsApp(docDataUrl, `nota_pedido_${codNp}.png`, waUrl, b) });
       actions.push({ label: '🧾 Nota', cls: 'btn-outline border-slate-300 bg-white', href: `/hielo/ventas/${v.id}/ticket`, target: '_blank' });
@@ -2522,11 +2480,12 @@
     openModal('modal-maquina-hielo');
   }
 
-  function aplicarPresetSim(capNom, invMaq, invCam, invMov) {
+  function aplicarPresetSim(capNom, invMaq, invCam, invMov, efiPct) {
     document.getElementById('sim-cap').value = capNom;
     document.getElementById('sim-maq').value = invMaq;
     document.getElementById('sim-cam').value = invCam;
     document.getElementById('sim-mov').value = invMov;
+    if (efiPct && document.getElementById('sim-efi')) document.getElementById('sim-efi').value = efiPct;
     recalcSimuladorHielo();
   }
 
@@ -2583,6 +2542,54 @@
     recalcHieloTotal();
   }
 
+  function asegurarOpcionMedio(sel, val) {
+    if (!sel || !val) return;
+    if (!Array.from(sel.options).some(o => o.value === val)) {
+      sel.add(new Option(val === 'YAPE_PLIN' ? 'YAPE_PLIN (Hist.)' : val, val));
+    }
+    sel.value = val;
+  }
+
+  function recalcVueltoHielo(prefix) {
+    const recEl = document.getElementById(`${prefix}-recibido`);
+    const lblEl = document.getElementById(`${prefix}-vuelto-lbl`);
+    if (!recEl || !lblEl) return;
+    const rawRec = String(recEl.value || '').trim();
+    const rec = parseFloat(rawRec);
+    if (!rawRec || isNaN(rec) || rec <= 0) {
+      lblEl.textContent = 'Vuelto: —';
+      lblEl.className = 'font-extrabold text-slate-500 tabular-nums';
+      return;
+    }
+    let monto = 0;
+    if (prefix === 'hv') {
+      const qty = Math.max(0, parseInt(document.getElementById('hv-cantidad')?.value || '0', 10));
+      const p = Math.max(0, parseFloat(document.getElementById('hv-precio')?.value || '0'));
+      const del = Math.max(0, parseFloat(document.getElementById('hv-delivery')?.value || '0'));
+      const tot = qty * p + del;
+      const pagRaw = String(document.getElementById('hv-pagado')?.value || '').trim();
+      monto = pagRaw === '' ? tot : Math.max(0, parseFloat(pagRaw) || 0);
+    } else if (prefix === 'ev') {
+      const pagRaw = String(document.getElementById('ev-pagado')?.value || '').trim();
+      const qty = Math.max(0, parseInt(document.getElementById('ev-cantidad')?.value || '0', 10));
+      const p = Math.max(0, parseFloat(document.getElementById('ev-precio')?.value || '0'));
+      const del = Math.max(0, parseFloat(document.getElementById('ev-delivery')?.value || '0'));
+      monto = pagRaw === '' ? (qty * p + del) : Math.max(0, parseFloat(pagRaw) || 0);
+    } else if (prefix === 'ent') {
+      monto = Math.max(0, parseFloat(document.getElementById('ent-monto')?.value || '0'));
+    } else if (prefix === 'mh') {
+      monto = Math.max(0, parseFloat(document.getElementById('mh-monto')?.value || '0'));
+    }
+    const dif = +(rec - monto).toFixed(2);
+    if (dif >= 0) {
+      lblEl.textContent = `Vuelto: S/ ${dif.toFixed(2)}`;
+      lblEl.className = 'font-extrabold text-emerald-700 tabular-nums';
+    } else {
+      lblEl.textContent = `Falta: S/ ${Math.abs(dif).toFixed(2)}`;
+      lblEl.className = 'font-extrabold text-amber-700 tabular-nums';
+    }
+  }
+
   function recalcHieloTotal() {
     const qty = Math.max(0, parseInt(document.getElementById('hv-cantidad').value || '0', 10));
     const p = Math.max(0, parseFloat(document.getElementById('hv-precio').value || '0'));
@@ -2592,6 +2599,7 @@
     document.getElementById('hv-subtotal-lbl').textContent = `S/ ${sub.toFixed(2)}`;
     document.getElementById('hv-delivery-lbl').textContent = `S/ ${del.toFixed(2)}`;
     document.getElementById('hv-total-lbl').textContent = `S/ ${tot.toFixed(2)}`;
+    recalcVueltoHielo('hv');
   }
 
   function recalcEditVenta() {
@@ -2599,6 +2607,7 @@
     const p = Math.max(0, parseFloat(document.getElementById('ev-precio').value || '0'));
     const del = Math.max(0, parseFloat(document.getElementById('ev-delivery').value || '0'));
     document.getElementById('ev-total-lbl').textContent = `S/ ${(qty * p + del).toFixed(2)}`;
+    recalcVueltoHielo('ev');
   }
 
   function abrirNuevaVentaHielo(modoEntrega) {
@@ -2634,6 +2643,7 @@
     const tot = qty * p + del;
     const inp = document.getElementById('hv-pagado');
     if (inp) inp.value = (tot * ratio).toFixed(2);
+    recalcVueltoHielo('hv');
   }
 
   function abrirModalEntregarHielo(id) {
@@ -2647,8 +2657,11 @@
     document.getElementById('ent-pago-info').textContent =
       `Total: S/ ${Number(v.total || 0).toFixed(2)} · Adelantado: S/ ${Number(v.pagado || 0).toFixed(2)} · Saldo pendiente: S/ ${saldo.toFixed(2)}`;
     document.getElementById('ent-monto').value = saldo.toFixed(2);
-    document.getElementById('ent-medio').value = v.medio_pago || 'EFECTIVO';
+    asegurarOpcionMedio(document.getElementById('ent-medio'), v.medio_pago || 'EFECTIVO');
     document.getElementById('ent-obs').value = '';
+    const entRec = document.getElementById('ent-recibido');
+    if (entRec) entRec.value = '';
+    recalcVueltoHielo('ent');
     openModal('modal-entregar-hielo');
   }
 
@@ -2656,6 +2669,7 @@
     const medio = document.getElementById('hv-medio').value;
     const input = document.getElementById('hv-pagado');
     input.value = medio === 'CREDITO' ? '0.00' : '';
+    recalcVueltoHielo('hv');
   }
 
   function abrirModalCobroHielo(id) {
@@ -2665,6 +2679,9 @@
     document.getElementById('mh-cliente').textContent = v.cliente_nombre;
     document.getElementById('mh-monto').value = saldo.toFixed(2);
     document.getElementById('mh-form').action = `/hielo/ventas/${id}/cobrar`;
+    const mhRec = document.getElementById('mh-recibido');
+    if (mhRec) mhRec.value = '';
+    recalcVueltoHielo('mh');
     openModal('modal-cobro-hielo');
   }
 
@@ -2695,8 +2712,10 @@
     if (v.sede_nombre && document.getElementById('ev-sede-nombre') && !document.getElementById('ev-sede-nombre').value) {
       document.getElementById('ev-sede-nombre').value = v.sede_nombre;
     }
-    document.getElementById('ev-medio').value = v.medio_pago || 'EFECTIVO';
+    asegurarOpcionMedio(document.getElementById('ev-medio'), v.medio_pago || 'EFECTIVO');
     document.getElementById('ev-pagado').value = Number(v.pagado || 0).toFixed(2);
+    const evRec = document.getElementById('ev-recibido');
+    if (evRec) evRec.value = '';
     const evEnt = document.getElementById('ev-estado-entrega');
     if (evEnt) evEnt.value = v.estado_entrega || 'ENTREGADO';
     const evFe = document.getElementById('ev-fecha-entrega');
@@ -2722,7 +2741,7 @@
     }
     catSel.value = g.categoria || 'Otros';
     document.getElementById('eg-monto').value = Number(g.monto || 0).toFixed(2);
-    document.getElementById('eg-medio').value = g.medio_pago || 'EFECTIVO';
+    asegurarOpcionMedio(document.getElementById('eg-medio'), g.medio_pago || 'EFECTIVO');
     document.getElementById('eg-desc').value = g.descripcion || '';
     document.getElementById('eg-prov').value = g.proveedor || '';
     document.getElementById('eg-obs').value = g.observaciones || '';

@@ -184,6 +184,10 @@
               </a>
             </li>
             {% endif %}
+            {% if can('hielo') or can('finanzas') or can('compras') or can('tributario') %}
+            <li><a href="/export/resumen-mensual/pdf">📄 Resumen Mensual (PDF)</a></li>
+            <li><a href="/export/resumen-mensual/excel">📊 Excel Mensual (.xlsx)</a></li>
+            {% endif %}
             {% if can('tributario') %}
             <li><a href="/tributario">🏛️ TXT SUNAT (PLE)</a></li>
             <li><a href="/export/excel">📥 Excel RMT (.xlsx)</a></li>

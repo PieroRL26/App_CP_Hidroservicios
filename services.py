@@ -2500,7 +2500,7 @@ def crear_venta(conn, v: VentaIn) -> int:
         raise BusinessError("Tipo de comprobante inválido (01 Factura / 03 Boleta).")
     if v.tipo_doc == "01" and (cli["doc_tipo"] != "6" or len(cli["doc_num"] or "") != 11):
         raise BusinessError("La Factura (01) exige cliente con RUC de 11 dígitos. Use Boleta (03) o actualice el cliente.")
-    if v.medio_pago not in MEDIOS_PAGO_VENTA:
+    if v.medio_pago not in MEDIOS_PAGO_VENTA and v.medio_pago != "YAPE_PLIN":
         raise BusinessError("Medio de pago inválido.")
     if not v.items:
         raise BusinessError("Agregue al menos un producto.")
@@ -3455,7 +3455,7 @@ def alertas_sistema(conn, radar_data: Optional[Dict[str, Any]] = None) -> List[D
                 "nivel": "rojo" if n_atr > 0 else "ambar",
                 "modulo": "Hielo · Entregas", "icono": "📅",
                 "texto": f"{n_prog} pedido(s) de hielo por entregar hoy/atrasados ({n_atr} atrasado(s)).",
-                "url": "/hielo", "accion": "Ver Entregas",
+                "url": "/pedidos", "accion": "Ver Entregas",
             })
         # Alerta si el stock físico en cámara no alcanza para cubrir los pedidos programados
         st_h = stock_hielo_actual(conn)
@@ -3466,7 +3466,7 @@ def alertas_sistema(conn, radar_data: Optional[Dict[str, Any]] = None) -> List[D
                 al.append({
                     "nivel": "rojo", "modulo": "Hielo · Stock", "icono": "❄️",
                     "texto": f"Déficit de {deficit_h} bol. de hielo {lbl_h} para cubrir pedidos programados.",
-                    "url": "/hielo", "accion": "Producir Hielo",
+                    "url": "/almacen", "accion": "Gestionar / Producir",
                 })
         cfg_al = get_config(conn)
         err_cloud = (cfg_al.get("backup_cloud_ultimo_error") or "").strip()
@@ -7912,7 +7912,7 @@ def pasar_venta_hielo_a_oficial(conn, venta_id: int, tipo_doc: str = "03") -> in
     if td == "01" and (not cli or cli["doc_tipo"] != "6" or len(cli["doc_num"] or "") != 11):
         raise BusinessError("Para Factura (01) el cliente debe tener RUC de 11 dígitos. Usa Boleta (03) o actualiza el cliente.")
     medio = (hv["medio_pago"] or "EFECTIVO").strip().upper()
-    if medio not in MEDIOS_PAGO_VENTA:
+    if medio not in MEDIOS_PAGO_VENTA and medio != "YAPE_PLIN":
         medio = "EFECTIVO"
     total_hv = float(hv["total"] or 0.0)
     pagado_hv = float(hv["pagado"] or 0.0)
@@ -8679,5 +8679,242 @@ def resumen_consolidado_negocio(
         "totales_periodo": tp,
         "serie_anual_12m": serie_anual_12m,
         "gastos_operativos": gastos_operativos,
+    }
+
+
+def datos_resumen_mensual(conn: sqlite3.Connection, periodo: str = "", fase: str = "TODOS") -> Dict[str, Any]:
+    """Consolida KPIs, ventas, producciones, gastos, stock y CxC de un mes para PDF y Excel."""
+    from hielo_ops import calcular_costo_real_bolsa
+
+    raw_per = (periodo or "").strip()
+    if len(raw_per) == 7 and raw_per[4] == "-" and raw_per[:4].isdigit() and raw_per[5:7].isdigit():
+        per = raw_per
+    elif len(raw_per) == 6 and raw_per.isdigit():
+        per = f"{raw_per[:4]}-{raw_per[4:6]}"
+    else:
+        per = date.today().strftime("%Y-%m")
+    anio_i = int(per[:4])
+    fase_norm = (fase or "TODOS").strip().upper()
+    if fase_norm not in ("TODOS", "PREOPERATIVO", "OPERATIVO"):
+        fase_norm = "TODOS"
+
+    cfg = get_config(conn)
+    res_h = resumen_hielo(conn, periodo=per, fase=fase_norm)
+    costo_h = calcular_costo_real_bolsa(conn, periodo=per, fase=fase_norm)
+    flujo_anual = estado_resultados_y_flujo(conn, anio_i)
+
+    # Cobros del mes desglosados por medio de pago (YAPE, PLIN, EFECTIVO, TRANSFERENCIA, legacy YAPE_PLIN)
+    cobros_medio: Dict[str, float] = {
+        "EFECTIVO": 0.0, "YAPE": 0.0, "PLIN": 0.0, "YAPE_PLIN": 0.0, "TRANSFERENCIA": 0.0, "CREDITO": 0.0,
+    }
+    wh_v_fase = ""
+    pr_fase: List[Any] = []
+    if fase_norm in ("PREOPERATIVO", "OPERATIVO"):
+        wh_v_fase = " AND COALESCE(hv.periodo_contable, 'PREOPERATIVO')=?"
+        pr_fase.append(fase_norm)
+
+    ids_con_cobro: set[int] = set()
+    try:
+        for rc in conn.execute(
+            "SELECT hc.venta_id, hc.medio_pago, hc.monto FROM hielo_cobros hc "
+            "JOIN hielo_ventas hv ON hv.id = hc.venta_id "
+            f"WHERE substr(hc.fecha,1,7)=? AND COALESCE(hv.anulada,0)=0{wh_v_fase}",
+            [per, *pr_fase],
+        ):
+            ids_con_cobro.add(int(rc["venta_id"]))
+            mp = (rc["medio_pago"] or "EFECTIVO").strip().upper()
+            cobros_medio[mp] = r2(cobros_medio.get(mp, 0.0) + float(rc["monto"] or 0.0))
+    except sqlite3.OperationalError:
+        pass
+
+    ventas_mes = [v for v in res_h.get("ventas", [])]
+    for v in ventas_mes:
+        if int(v.get("anulada") or 0):
+            continue
+        vid = int(v["id"])
+        if vid not in ids_con_cobro:
+            pag = float(v.get("pagado") or 0.0)
+            if pag > 0:
+                mp = (v.get("medio_pago") or "EFECTIVO").strip().upper()
+                cobros_medio[mp] = r2(cobros_medio.get(mp, 0.0) + pag)
+
+    # Gastos del mes: hielo_gastos + compras oficiales SUNAT
+    gastos_h = list(res_h.get("gastos", []))
+    wh_c = ["substr(fecha,1,7)=?"]
+    pr_c: List[Any] = [per]
+    if fase_norm in ("PREOPERATIVO", "OPERATIVO"):
+        wh_c.append("COALESCE(periodo_contable,'OPERATIVO')=?")
+        pr_c.append(fase_norm)
+    compras_mes = rows(conn.execute(
+        "SELECT id, fecha, tipo_doc, serie, numero, prov_nombre AS proveedor, prov_doc_num AS ruc_proveedor, categoria, "
+        "grupo, total, medio_pago, COALESCE(periodo_contable,'OPERATIVO') AS periodo_contable, descripcion AS observaciones "
+        f"FROM compras WHERE {' AND '.join(wh_c)} ORDER BY fecha DESC, id DESC",
+        pr_c,
+    ))
+    gastos_por_categoria: Dict[str, float] = defaultdict(float)
+    egresos_detalle: List[Dict[str, Any]] = []
+    for g in gastos_h:
+        cat = str(g.get("categoria") or "Otros")
+        monto = float(g.get("monto") or 0.0)
+        gastos_por_categoria[cat] = r2(gastos_por_categoria[cat] + monto)
+        egresos_detalle.append({
+            "fecha": str(g.get("fecha") or ""),
+            "origen": "GASTO_DIRECTO",
+            "documento": (
+                f"{g.get('tipo_comprobante') or 'COMP'} {g.get('serie_comprobante') or ''}-{g.get('numero_comprobante') or ''}".strip(" -")
+                if int(g.get("tiene_comprobante") or 0) else "Sin comprobante"
+            ),
+            "categoria": cat,
+            "descripcion": str(g.get("descripcion") or ""),
+            "proveedor": str(g.get("proveedor") or ""),
+            "medio_pago": str(g.get("medio_pago") or ""),
+            "fase": str(g.get("periodo_contable") or "PREOPERATIVO"),
+            "monto": r2(monto),
+        })
+    for c in compras_mes:
+        cat = str(c.get("categoria") or c.get("grupo") or "Compra Oficial")
+        monto = float(c.get("total") or 0.0)
+        gastos_por_categoria[cat] = r2(gastos_por_categoria[cat] + monto)
+        doc_lbl = f"{c.get('tipo_doc') or ''} {c.get('serie') or ''}-{c.get('numero') or ''}".strip(" -")
+        egresos_detalle.append({
+            "fecha": str(c.get("fecha") or ""),
+            "origen": "COMPRA_SUNAT",
+            "documento": doc_lbl or "Doc. SUNAT",
+            "categoria": cat,
+            "descripcion": str(c.get("observaciones") or cat),
+            "proveedor": str(c.get("proveedor") or ""),
+            "medio_pago": str(c.get("medio_pago") or ""),
+            "fase": str(c.get("periodo_contable") or "OPERATIVO"),
+            "monto": r2(monto),
+        })
+    egresos_detalle.sort(key=lambda x: x["fecha"], reverse=True)
+    top_categorias_gasto = sorted(
+        [{"categoria": k, "monto": r2(v)} for k, v in gastos_por_categoria.items()],
+        key=lambda x: x["monto"],
+        reverse=True,
+    )
+
+    # Producciones del mes con horario
+    producciones_mes = [
+        m for m in res_h.get("kardex", [])
+        if m.get("tipo") == "PRODUCCION" and not m.get("venta_id") and str(m.get("fecha") or "").startswith(per)
+    ]
+
+    # Ventas oficiales (agua/facturación SUNAT) del mes si aplica
+    ventas_oficiales_mes = rows(conn.execute(
+        "SELECT v.id, v.fecha, v.tipo_doc, v.serie, v.numero, COALESCE(c.nombre, 'Clientes varios') AS cliente_nombre, "
+        "v.total, v.pagado, v.medio_pago, v.estado_pago "
+        "FROM ventas v LEFT JOIN clientes c ON c.id = v.cliente_id "
+        "WHERE substr(v.fecha,1,7)=? ORDER BY v.fecha DESC, v.id DESC",
+        (per,),
+    ))
+    total_ventas_of = r2(sum(float(x.get("total") or 0.0) for x in ventas_oficiales_mes))
+    total_cobrado_of = r2(sum(float(x.get("pagado") or 0.0) for x in ventas_oficiales_mes))
+    total_compras_of = r2(sum(float(x.get("total") or 0.0) for x in compras_mes))
+
+    # Cartera por cobrar y resumen de clientes del mes
+    por_cobrar_lista: List[Dict[str, Any]] = []
+    clientes_agg: Dict[str, Dict[str, Any]] = {}
+    for v in ventas_mes:
+        if int(v.get("anulada") or 0):
+            continue
+        cli_nom = str(v.get("cliente_nombre") or "Clientes varios")
+        tot = float(v.get("total") or 0.0)
+        pag = float(v.get("pagado") or 0.0)
+        saldo = r2(max(0.0, tot - pag))
+        ent = clientes_agg.setdefault(cli_nom, {
+            "cliente": cli_nom,
+            "distrito": str(v.get("distrito") or ""),
+            "telefono": str(v.get("telefono") or ""),
+            "pedidos": 0,
+            "bolsas": 0,
+            "total": 0.0,
+            "pagado": 0.0,
+            "saldo": 0.0,
+        })
+        ent["pedidos"] += 1
+        ent["bolsas"] += int(v.get("cantidad") or 0)
+        ent["total"] = r2(ent["total"] + tot)
+        ent["pagado"] = r2(ent["pagado"] + pag)
+        ent["saldo"] = r2(ent["saldo"] + saldo)
+        if saldo > 0.01:
+            por_cobrar_lista.append({
+                "id": int(v["id"]),
+                "fecha": str(v.get("fecha") or ""),
+                "cliente": cli_nom,
+                "producto": str(v.get("producto") or ""),
+                "cantidad": int(v.get("cantidad") or 0),
+                "estado_entrega": str(v.get("estado_entrega") or "ENTREGADO"),
+                "total": r2(tot),
+                "pagado": r2(pag),
+                "saldo": saldo,
+                "telefono": str(v.get("telefono") or ""),
+            })
+    top_clientes = sorted(clientes_agg.values(), key=lambda x: x["total"], reverse=True)
+    por_cobrar_lista.sort(key=lambda x: x["saldo"], reverse=True)
+
+    # Stock consolidado de hielo e insumos
+    stock_hielo = res_h.get("stock", {})
+    insumos_data = res_h.get("insumos", {})
+    insumos_items = insumos_data.get("items", []) if isinstance(insumos_data, dict) else []
+
+    por_prod = res_h.get("por_producto", {})
+    ventas_h_total = r2(float(res_h.get("ventas_total") or 0.0))
+    cobrado_h = r2(float(res_h.get("cobrado_total") or 0.0))
+    gastos_h_tot = r2(float(res_h.get("gastos_total") or 0.0))
+    flujo_h_neto = r2(float(res_h.get("flujo_neto") or 0.0))
+    por_cobrar_h = r2(float(res_h.get("por_cobrar") or 0.0))
+    total_ingresos_cobrado = r2(cobrado_h + (total_cobrado_of if fase_norm != "PREOPERATIVO" else 0.0))
+    total_egresos = r2(gastos_h_tot + total_compras_of)
+    flujo_neto_consolidado = r2(total_ingresos_cobrado - total_egresos)
+
+    return {
+        "periodo": per,
+        "anio": anio_i,
+        "fase": fase_norm,
+        "generado_en": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "empresa": {
+            "nombre_comercial": str(cfg.get("nombre_comercial") or "ACQUA Nova"),
+            "razon_social": str(cfg.get("razon_social") or "C&P HIDROSERVICIOS S.A.C."),
+            "ruc": str(cfg.get("ruc") or ""),
+            "direccion": str(cfg.get("direccion") or ""),
+            "modo_operacion": str(cfg.get("modo_operacion") or "PREOPERATIVO").upper(),
+        },
+        "kpis": {
+            "ventas_hielo_total": ventas_h_total,
+            "cobrado_hielo": cobrado_h,
+            "gastos_hielo": gastos_h_tot,
+            "flujo_neto_hielo": flujo_h_neto,
+            "por_cobrar_hielo": por_cobrar_h,
+            "ventas_oficiales_total": total_ventas_of,
+            "cobrado_oficial": total_cobrado_of,
+            "compras_oficiales": total_compras_of,
+            "total_ingresos_consolidado": total_ingresos_cobrado,
+            "total_egresos_consolidado": total_egresos,
+            "flujo_neto_consolidado": flujo_neto_consolidado,
+            "saldo_caja_anual": r2(float(flujo_anual.get("flujo_total", {}).get("saldo") or 0.0)),
+            "bolsas_15kg_vend": int(por_prod.get("ICE15KG", {}).get("unidades") or 0),
+            "bolsas_3kg_vend": int(por_prod.get("ICE3KG", {}).get("unidades") or 0),
+            "bolsas_15kg_prod": int(sum(int(m.get("cantidad") or 0) for m in producciones_mes if m.get("producto") == "ICE15KG")),
+            "bolsas_3kg_prod": int(sum(int(m.get("cantidad") or 0) for m in producciones_mes if m.get("producto") == "ICE3KG")),
+            "pedidos_count": int(res_h.get("ventas_activas_count") or 0),
+            "producciones_count": len(producciones_mes),
+            "costo_tec_15": float(costo_h.get("bolsa_15kg", {}).get("costo_tecnico") or 0.0),
+            "costo_tec_30": float(costo_h.get("bolsa_3kg", {}).get("costo_tecnico") or 0.0),
+            "uso_capacidad_pct": float(costo_h.get("capacidad", {}).get("uso_capacidad_pct") or 0.0),
+            "cap_real_kg_dia": float(costo_h.get("capacidad", {}).get("real_kg_dia") or 89.0),
+        },
+        "cobros_por_medio": cobros_medio,
+        "top_categorias_gasto": top_categorias_gasto,
+        "ventas": ventas_mes,
+        "ventas_oficiales": ventas_oficiales_mes,
+        "producciones": producciones_mes,
+        "egresos": egresos_detalle,
+        "stock_hielo": stock_hielo,
+        "insumos": insumos_items,
+        "por_cobrar": por_cobrar_lista,
+        "top_clientes": top_clientes,
+        "alertas_stock": res_h.get("alertas_stock_programado", []),
+        "programados_resumen": res_h.get("programados_resumen", {}),
     }
 

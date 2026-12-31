@@ -22,6 +22,7 @@ DOCS_DIR = BASE_DIR / "uploads" / "documentos"
 PRODUCTOS_IMG_DIR = BASE_DIR / "uploads" / "productos"
 PRODUCTOS_SDS_DIR = BASE_DIR / "uploads" / "sds"
 BACKUPS_DIR = BASE_DIR / "backups"
+REPORTES_BACKUP_DIR = BACKUPS_DIR / "reportes"
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -2360,6 +2361,76 @@ def listar_backups(backups_dir: Path | None = None) -> List[Dict[str, Any]]:
             "modified": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
         })
     return res
+
+
+def _reportes_dir(backups_dir: Path | None = None) -> Path:
+    if backups_dir is not None:
+        return Path(backups_dir) / "reportes"
+    return Path(REPORTES_BACKUP_DIR)
+
+
+def guardar_respaldo_reportes_mensual(
+    periodo: str,
+    fase: str,
+    pdf_bytes: bytes,
+    xlsx_bytes: bytes,
+    backups_dir: Path | None = None,
+) -> Dict[str, Any]:
+    """Guarda en disco copias de respaldo del Resumen Ejecutivo PDF y Excel mensual."""
+    rdir = _reportes_dir(backups_dir)
+    rdir.mkdir(parents=True, exist_ok=True)
+    per_safe = "".join(c for c in (periodo or "") if c.isdigit() or c == "-")[:7]
+    if len(per_safe) != 7:
+        per_safe = datetime.now().strftime("%Y-%m")
+    fase_safe = (fase or "TODOS").strip().upper()
+    if fase_safe not in ("TODOS", "PREOPERATIVO", "OPERATIVO"):
+        fase_safe = "TODOS"
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    pdf_name = f"resumen_{per_safe}_{fase_safe}_{stamp}.pdf"
+    xlsx_name = f"consolidado_{per_safe}_{fase_safe}_{stamp}.xlsx"
+    (rdir / pdf_name).write_bytes(pdf_bytes)
+    (rdir / xlsx_name).write_bytes(xlsx_bytes)
+    return {
+        "pdf_filename": pdf_name,
+        "xlsx_filename": xlsx_name,
+        "pdf_size_kb": round(len(pdf_bytes) / 1024, 1),
+        "xlsx_size_kb": round(len(xlsx_bytes) / 1024, 1),
+        "periodo": per_safe,
+        "fase": fase_safe,
+    }
+
+
+def listar_reportes_respaldo(backups_dir: Path | None = None) -> List[Dict[str, Any]]:
+    rdir = _reportes_dir(backups_dir)
+    if not rdir.exists():
+        return []
+    out: List[Dict[str, Any]] = []
+    files = [p for p in rdir.iterdir() if p.is_file() and p.suffix.lower() in (".pdf", ".xlsx")]
+    for p in sorted(files, key=lambda x: x.stat().st_mtime, reverse=True):
+        st = p.stat()
+        out.append({
+            "filename": p.name,
+            "tipo": "PDF" if p.suffix.lower() == ".pdf" else "EXCEL",
+            "size_kb": round(st.st_size / 1024, 1),
+            "modified": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+        })
+    return out
+
+
+def resolver_reporte_respaldo(filename: str, backups_dir: Path | None = None) -> Path:
+    rdir = _reportes_dir(backups_dir).resolve()
+    safe = Path(filename or "").name
+    if not safe or safe != filename or Path(safe).suffix.lower() not in (".pdf", ".xlsx"):
+        raise ValueError("Nombre de reporte inválido.")
+    target = (rdir / safe).resolve()
+    if not target.is_relative_to(rdir) or not target.exists():
+        raise ValueError("Reporte no encontrado.")
+    return target
+
+
+def eliminar_reporte_respaldo(filename: str, backups_dir: Path | None = None) -> None:
+    target = resolver_reporte_respaldo(filename, backups_dir=backups_dir)
+    target.unlink()
 
 
 def restaurar_backup(src_path: Path, db_path: Path | None = None, backups_dir: Path | None = None) -> Path:

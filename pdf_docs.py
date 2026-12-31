@@ -968,3 +968,210 @@ def construir_doc_data_comercial(cfg: Dict[str, Any], det: Dict[str, Any]) -> Di
         "metodos_pago": mp_list,
         "pie_pagina": str(cfg.get("doc_pie_pagina") or "Gracias por su preferencia.").strip(),
     }
+
+
+def generar_pdf_resumen_mensual(datos: Dict[str, Any]) -> bytes:
+    """Genera un Resumen Ejecutivo Mensual en PDF A4 (puro Python, cero dependencias)."""
+    pdf = SimplePDF()
+    emp = datos.get("empresa") or {}
+    kp = datos.get("kpis") or {}
+    cob = datos.get("cobros_por_medio") or {}
+    st_h = datos.get("stock_hielo") or {}
+    per = str(datos.get("periodo") or "")
+    fase = str(datos.get("fase") or "TODOS")
+    generado = str(datos.get("generado_en") or "")
+
+    navy = (0.059, 0.161, 0.259)
+    teal = (0.055, 0.455, 0.565)
+    sky_bg = (0.941, 0.976, 1.000)
+    slate_bg = (0.973, 0.980, 0.988)
+    border = (0.800, 0.840, 0.880)
+    green = (0.020, 0.588, 0.412)
+    red = (0.741, 0.110, 0.110)
+    amber = (0.706, 0.325, 0.035)
+    muted = (0.392, 0.455, 0.545)
+    dark = (0.060, 0.090, 0.160)
+
+    x0 = pdf.MARGIN_X
+    cw = pdf.PAGE_W - 2 * x0
+
+    # Encabezado ejecutivo
+    pdf.rect(x0, pdf.PAGE_H - 96, cw, 62, fill_rgb=navy)
+    pdf.text(x0 + 14, pdf.PAGE_H - 54, f"RESUMEN EJECUTIVO MENSUAL  |  {emp.get('nombre_comercial', 'ACQUA Nova')}", size=13, bold=True, rgb=(1, 1, 1))
+    pdf.text(
+        x0 + 14, pdf.PAGE_H - 70,
+        f"{emp.get('razon_social', '')}  ·  RUC {emp.get('ruc', '-')}  ·  Periodo: {per}  ·  Fase: {fase}",
+        size=8.3, rgb=(0.82, 0.91, 0.99),
+    )
+    pdf.text(x0 + 14, pdf.PAGE_H - 83, f"Emitido: {generado}  ·  Modo actual: {emp.get('modo_operacion', 'PREOPERATIVO')}", size=7.5, rgb=(0.70, 0.84, 0.96))
+    pdf.y = pdf.PAGE_H - 110
+
+    # KPI Cards (2 filas x 3)
+    pdf.text(x0, pdf.y, "1. INDICADORES PRINCIPALES DEL MES", size=9.5, bold=True, rgb=teal)
+    pdf.y -= 10
+    card_w = (cw - 16) / 3.0
+    card_h = 42.0
+    cards_row1 = [
+        ("VENTAS HIELO (PEDIDOS)", _fmt_soles(kp.get("ventas_hielo_total", 0)), f"{kp.get('pedidos_count', 0)} pedido(s) activos", dark, sky_bg),
+        ("INGRESOS COBRADOS", _fmt_soles(kp.get("total_ingresos_consolidado", 0)), f"Hielo: {_fmt_soles(kp.get('cobrado_hielo', 0))}", green, slate_bg),
+        ("EGRESOS TOTALES", _fmt_soles(kp.get("total_egresos_consolidado", 0)), f"Hielo: {_fmt_soles(kp.get('gastos_hielo', 0))} · SUNAT: {_fmt_soles(kp.get('compras_oficiales', 0))}", red, slate_bg),
+    ]
+    neto = float(kp.get("flujo_neto_consolidado") or 0.0)
+    cards_row2 = [
+        ("FLUJO NETO DEL MES", _fmt_soles(neto), "Ingresos cobrados - Egresos", green if neto >= 0 else red, sky_bg),
+        ("POR COBRAR (HIELO)", _fmt_soles(kp.get("por_cobrar_hielo", 0)), f"Saldo caja anual: {_fmt_soles(kp.get('saldo_caja_anual', 0))}", amber, slate_bg),
+        ("BOLSAS VEND. / PROD.", f"{kp.get('bolsas_15kg_vend', 0)} / {kp.get('bolsas_15kg_prod', 0)} (1.5k)", f"3kg: {kp.get('bolsas_3kg_vend', 0)} vend. / {kp.get('bolsas_3kg_prod', 0)} prod.", teal, slate_bg),
+    ]
+    for row_cards in (cards_row1, cards_row2):
+        y_top = pdf.y
+        for i, (lbl, val, sub, col_rgb, bg_rgb) in enumerate(row_cards):
+            cx = x0 + i * (card_w + 8)
+            pdf.rect(cx, y_top - card_h, card_w, card_h, fill_rgb=bg_rgb, stroke_rgb=border, line_w=0.6)
+            pdf.text(cx + 8, y_top - 12, lbl, size=6.6, bold=True, rgb=muted)
+            pdf.text(cx + 8, y_top - 26, val, size=11.0, bold=True, rgb=col_rgb)
+            pdf.text(cx + 8, y_top - 36.5, sub, size=6.5, rgb=muted)
+        pdf.y -= (card_h + 7)
+
+    # 2. Cobros por medio de pago
+    pdf.y -= 6
+    pdf.text(x0, pdf.y, "2. DESGLOSE DE COBROS POR MEDIO DE PAGO", size=9.5, bold=True, rgb=teal)
+    pdf.y -= 8
+    y_tb = pdf.y
+    pdf.rect(x0, y_tb - 16, cw, 16, fill_rgb=navy)
+    pdf.text(x0 + 8, y_tb - 11, "Medio de Pago", size=7.8, bold=True, rgb=(1, 1, 1))
+    pdf.text(x0 + cw - 8, y_tb - 11, "Monto Cobrado (S/)", size=7.8, bold=True, rgb=(1, 1, 1), align="right")
+    pdf.y -= 16
+    medios_rows = [
+        ("Efectivo", float(cob.get("EFECTIVO") or 0.0)),
+        ("Yape", float(cob.get("YAPE") or 0.0)),
+        ("Plin", float(cob.get("PLIN") or 0.0)),
+        ("Transferencia Bancaria", float(cob.get("TRANSFERENCIA") or 0.0)),
+    ]
+    if float(cob.get("YAPE_PLIN") or 0.0) > 0:
+        medios_rows.append(("Yape / Plin (histórico)", float(cob.get("YAPE_PLIN") or 0.0)))
+    for idx, (m_lbl, m_val) in enumerate(medios_rows):
+        pdf.ensure_space(16)
+        bg = slate_bg if idx % 2 == 0 else (1, 1, 1)
+        pdf.rect(x0, pdf.y - 14, cw, 14, fill_rgb=bg, stroke_rgb=border, line_w=0.4)
+        pdf.text(x0 + 8, pdf.y - 10, m_lbl, size=8.0, rgb=dark)
+        pdf.text(x0 + cw - 8, pdf.y - 10, _fmt_soles(m_val), size=8.0, bold=True, rgb=dark, align="right")
+        pdf.y -= 14
+
+    # 3. Stock actual y costos de producción
+    pdf.y -= 14
+    pdf.ensure_space(80)
+    pdf.text(x0, pdf.y, "3. STOCK ACTUAL, CAPACIDAD Y COSTO TÉCNICO POR BOLSA", size=9.5, bold=True, rgb=teal)
+    pdf.y -= 10
+    s15 = st_h.get("ICE15KG") or {}
+    s30 = st_h.get("ICE3KG") or {}
+    info_lines = [
+        f"Hielo 1.5 kg: {s15.get('stock_actual', 0)} físico  |  {s15.get('stock_reservado', 0)} reserv.  |  {s15.get('stock_disponible', 0)} libre  |  Costo est.: {_fmt_soles(kp.get('costo_tec_15', 0))}/bol.",
+        f"Hielo 3.0 kg: {s30.get('stock_actual', 0)} físico  |  {s30.get('stock_reservado', 0)} reserv.  |  {s30.get('stock_disponible', 0)} libre  |  Costo est.: {_fmt_soles(kp.get('costo_tec_30', 0))}/bol.",
+        f"Capacidad operativa: {kp.get('cap_real_kg_dia', 89)} kg/día  |  Uso estimado del mes: {kp.get('uso_capacidad_pct', 0):.1f}%  |  Tandas registradas: {kp.get('producciones_count', 0)}",
+    ]
+    for ln in info_lines:
+        pdf.text(x0 + 4, pdf.y, f"- {ln}", size=8.0, rgb=dark)
+        pdf.y -= 12
+
+    alertas = datos.get("alertas_stock") or []
+    if alertas:
+        pdf.y -= 2
+        for al in alertas[:3]:
+            pdf.ensure_space(16)
+            pdf.rect(x0, pdf.y - 14, cw, 14, fill_rgb=(0.996, 0.949, 0.949), stroke_rgb=red, line_w=0.4)
+            pdf.text(x0 + 6, pdf.y - 10, f"ALERTA: {al.get('mensaje', '')[:95]}", size=7.5, bold=True, rgb=red)
+            pdf.y -= 16
+
+    # 4. Gastos por categoría (Top 8)
+    top_g = (datos.get("top_categorias_gasto") or [])[:8]
+    pdf.y -= 12
+    pdf.ensure_space(50)
+    pdf.text(x0, pdf.y, "4. PRINCIPALES CATEGORÍAS DE GASTO", size=9.5, bold=True, rgb=teal)
+    pdf.y -= 8
+    pdf.rect(x0, pdf.y - 15, cw, 15, fill_rgb=navy)
+    pdf.text(x0 + 8, pdf.y - 10.5, "Categoría", size=7.8, bold=True, rgb=(1, 1, 1))
+    pdf.text(x0 + cw - 8, pdf.y - 10.5, "Total (S/)", size=7.8, bold=True, rgb=(1, 1, 1), align="right")
+    pdf.y -= 15
+    if not top_g:
+        pdf.rect(x0, pdf.y - 14, cw, 14, fill_rgb=(1, 1, 1), stroke_rgb=border, line_w=0.4)
+        pdf.text(x0 + 8, pdf.y - 10, "Sin gastos registrados en este periodo.", size=7.8, rgb=muted)
+        pdf.y -= 14
+    else:
+        for idx, cg in enumerate(top_g):
+            pdf.ensure_space(15)
+            bg = slate_bg if idx % 2 == 0 else (1, 1, 1)
+            pdf.rect(x0, pdf.y - 14, cw, 14, fill_rgb=bg, stroke_rgb=border, line_w=0.4)
+            pdf.text(x0 + 8, pdf.y - 10, str(cg.get("categoria") or "")[:65], size=7.8, rgb=dark)
+            pdf.text(x0 + cw - 8, pdf.y - 10, _fmt_soles(cg.get("monto") or 0), size=7.8, bold=True, rgb=red, align="right")
+            pdf.y -= 14
+
+    # 5. Producciones con horario (últimas 10)
+    prods = (datos.get("producciones") or [])[:10]
+    pdf.y -= 12
+    pdf.ensure_space(55)
+    pdf.text(x0, pdf.y, f"5. PRODUCCIONES REGISTRADAS ({len(datos.get('producciones') or [])})", size=9.5, bold=True, rgb=teal)
+    pdf.y -= 8
+    pdf.rect(x0, pdf.y - 15, cw, 15, fill_rgb=navy)
+    pdf.text(x0 + 6, pdf.y - 10.5, "Fecha", size=7.5, bold=True, rgb=(1, 1, 1))
+    pdf.text(x0 + 68, pdf.y - 10.5, "Producto", size=7.5, bold=True, rgb=(1, 1, 1))
+    pdf.text(x0 + 135, pdf.y - 10.5, "Cant.", size=7.5, bold=True, rgb=(1, 1, 1))
+    pdf.text(x0 + 185, pdf.y - 10.5, "Horario (Inicio -> Fin)", size=7.5, bold=True, rgb=(1, 1, 1))
+    pdf.text(x0 + cw - 6, pdf.y - 10.5, "Duración / Rend.", size=7.5, bold=True, rgb=(1, 1, 1), align="right")
+    pdf.y -= 15
+    if not prods:
+        pdf.rect(x0, pdf.y - 14, cw, 14, fill_rgb=(1, 1, 1), stroke_rgb=border, line_w=0.4)
+        pdf.text(x0 + 8, pdf.y - 10, "Sin tandas de producción registradas en este mes.", size=7.8, rgb=muted)
+        pdf.y -= 14
+    else:
+        for idx, pm in enumerate(prods):
+            pdf.ensure_space(15)
+            bg = slate_bg if idx % 2 == 0 else (1, 1, 1)
+            pdf.rect(x0, pdf.y - 14, cw, 14, fill_rgb=bg, stroke_rgb=border, line_w=0.4)
+            prod_lbl = "1.5 kg" if pm.get("producto") == "ICE15KG" else ("3 kg" if pm.get("producto") == "ICE3KG" else str(pm.get("producto") or ""))
+            if pm.get("tiene_horario"):
+                hor = f"{pm.get('fecha_inicio') or pm.get('fecha')} {pm.get('hora_inicio') or '--:--'} -> {pm.get('fecha_fin') or pm.get('fecha')} {pm.get('hora_fin') or '--:--'}"
+            else:
+                hor = "Sin horario"
+            rend = str(pm.get("duracion_texto") or "-")
+            bph = float(pm.get("bolsas_por_hora") or 0.0)
+            if bph > 0:
+                rend = f"{rend} ({bph:.1f} b/h)"
+            pdf.text(x0 + 6, pdf.y - 10, str(pm.get("fecha") or ""), size=7.4, rgb=dark)
+            pdf.text(x0 + 68, pdf.y - 10, prod_lbl, size=7.4, rgb=dark)
+            pdf.text(x0 + 135, pdf.y - 10, f"+{pm.get('cantidad', 0)}", size=7.4, bold=True, rgb=green)
+            pdf.text(x0 + 185, pdf.y - 10, hor[:42], size=7.2, rgb=dark)
+            pdf.text(x0 + cw - 6, pdf.y - 10, rend, size=7.2, rgb=muted, align="right")
+            pdf.y -= 14
+
+    # 6. Top pendientes de cobro
+    cxc = (datos.get("por_cobrar") or [])[:10]
+    if cxc:
+        pdf.y -= 12
+        pdf.ensure_space(55)
+        pdf.text(x0, pdf.y, f"6. PENDIENTES DE COBRO ({len(datos.get('por_cobrar') or [])})", size=9.5, bold=True, rgb=teal)
+        pdf.y -= 8
+        pdf.rect(x0, pdf.y - 15, cw, 15, fill_rgb=navy)
+        pdf.text(x0 + 6, pdf.y - 10.5, "Fecha", size=7.5, bold=True, rgb=(1, 1, 1))
+        pdf.text(x0 + 68, pdf.y - 10.5, "Cliente", size=7.5, bold=True, rgb=(1, 1, 1))
+        pdf.text(x0 + 250, pdf.y - 10.5, "Estado", size=7.5, bold=True, rgb=(1, 1, 1))
+        pdf.text(x0 + cw - 6, pdf.y - 10.5, "Saldo (S/)", size=7.5, bold=True, rgb=(1, 1, 1), align="right")
+        pdf.y -= 15
+        for idx, item in enumerate(cxc):
+            pdf.ensure_space(15)
+            bg = slate_bg if idx % 2 == 0 else (1, 1, 1)
+            pdf.rect(x0, pdf.y - 14, cw, 14, fill_rgb=bg, stroke_rgb=border, line_w=0.4)
+            pdf.text(x0 + 6, pdf.y - 10, str(item.get("fecha") or ""), size=7.4, rgb=dark)
+            pdf.text(x0 + 68, pdf.y - 10, str(item.get("cliente") or "")[:36], size=7.4, rgb=dark)
+            pdf.text(x0 + 250, pdf.y - 10, str(item.get("estado_entrega") or ""), size=7.2, rgb=muted)
+            pdf.text(x0 + cw - 6, pdf.y - 10, _fmt_soles(item.get("saldo") or 0), size=7.4, bold=True, rgb=amber, align="right")
+            pdf.y -= 14
+
+    # Pie de página en todas las páginas
+    for idx_p, cmds in enumerate(pdf._pages, start=1):
+        cmds.append(
+            f"q 0.5 w 0.80 0.84 0.88 RG {x0:.2f} 28 m {x0 + cw:.2f} 28 l S Q"
+        )
+        foot = _pdf_text(f"ACQUA Nova ERP · Resumen Mensual {per} ({fase}) · Página {idx_p} de {len(pdf._pages)}")
+        cmds.append(f"q 0.39 0.46 0.55 rg BT /F1 7.2 Tf 1 0 0 1 {x0:.2f} 17 Tm ({foot}) Tj ET Q")
+
+    return pdf.to_bytes()
