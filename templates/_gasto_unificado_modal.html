@@ -27,7 +27,17 @@
         </div>
         <div><label class="block text-[10px] text-sky-800 mb-0.5">RUC / DNI Proveedor (opc.)</label><input type="text" name="ruc_proveedor" placeholder="20xxxxxxxxx" class="input input-bordered input-xs w-full bg-white" /></div>
       </div>
-      <div><label class="block text-[11px] text-slate-600 mb-0.5">Categoría</label><select name="categoria" id="gu-cat" onchange="guAutoAlmacen()" class="select select-bordered select-xs w-full bg-white">{% for cat in GU_CATEGORIAS %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select></div>
+      <div>
+        <label class="block text-[11px] text-slate-600 mb-0.5">Categoría (clasificada por grupo gerencial)</label>
+        <select name="categoria" id="gu-cat" onchange="guAutoAlmacen()" class="select select-bordered select-xs w-full bg-white">
+          {% for g_cod, cats in GU_CATEGORIAS_GRUPOS %}
+          {% set g_meta = GRUPOS_EGRESO_MAP[g_cod] %}
+          <optgroup label="{{ g_meta.icono }} {{ g_meta.nombre }}">
+            {% for cat in cats %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </div>
       <div><label class="block text-[11px] text-slate-600 mb-0.5">Descripción *</label><input type="text" name="descripcion" required placeholder="Ej. Compra 1000 precintos, luz, movilidad..." class="input input-bordered input-xs w-full bg-white" /></div>
       <div class="grid grid-cols-2 gap-2">
         <div><label class="block text-[11px] text-slate-600 mb-0.5">Proveedor (opc.)</label><input type="text" name="proveedor" class="input input-bordered input-xs w-full bg-white" /></div>

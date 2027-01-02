@@ -2626,7 +2626,7 @@ def test_v30_multilinea_sku_stock_sync_direccion_y_paralelo(seeded_env, monkeypa
     from routers import productos as prod_router
     from services import estado_resultados_y_flujo, estado_sync_web, resumen_hielo
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -2758,7 +2758,7 @@ def test_v31_fotos_seguras_y_gestor_productos(seeded_env, monkeypatch, tmp_path)
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     img_dir = tmp_path / "productos_img"
     img_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_IMG_DIR", img_dir)
@@ -2890,7 +2890,7 @@ def test_v40_fase1_hielo_preoperativo_maquinas_maquila_y_portal(seeded_env):
     from models import APP_VERSION
     from services import estado_resultados_y_flujo, resumen_hielo
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3066,7 +3066,7 @@ def test_v41_anulacion_devolucion_hielo_y_ui_compacta(seeded_env):
     from models import APP_VERSION
     from services import resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today()
     per = f"{hoy.year:04d}-{hoy.month:02d}"
 
@@ -3183,7 +3183,7 @@ def test_v42_cierre_csv_reembolso_sds_y_ux(seeded_env, monkeypatch, tmp_path):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     sds_dir = tmp_path / "sds_files"
     sds_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(database, "PRODUCTOS_SDS_DIR", sds_dir)
@@ -3312,7 +3312,7 @@ def test_v43_radar_multiproducto_hielo_plantillas_y_hubs(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
 
     # Insertar cliente recurrente de hielo + venta anulada + Clientes varios
     with database.db_session(seeded_env) as conn:
@@ -3456,7 +3456,7 @@ def test_v44_pedidos_programados_hielo_adelantos_y_entrega(seeded_env):
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today()
     ayer = hoy - timedelta(days=1)
     per = hoy.strftime("%Y-%m")
@@ -3636,7 +3636,7 @@ def test_v45_optimizacion_global_rendimiento_y_ux(seeded_env):
     from models import APP_VERSION
     from services import crear_venta_hielo
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
 
     with database.db_session(seeded_env) as conn:
@@ -3715,7 +3715,7 @@ def test_v46_correccion_programados_tendencia_ticket_y_gdrive(seeded_env, monkey
     from models import APP_VERSION
     from services import alertas_sistema, crear_mov_stock_hielo, resumen_hielo, stock_hielo_actual
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today()
     per = hoy.strftime("%Y-%m")
 
@@ -3876,7 +3876,7 @@ def test_v47_backup_github_privado_cifrado_y_retencion_antiguedad(seeded_env, mo
     import backup_cloud
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
 
     # Fake Fernet reversible (determinista, sin requerir librería externa en venv local)
     class _FakeFernet:
@@ -4028,7 +4028,7 @@ def test_v48_reconciliacion_programados_sedes_maps_y_congeladora339(seeded_env):
     from models import APP_VERSION
     from services import stock_hielo_actual
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
     per = hoy[:7]
 
@@ -4232,7 +4232,7 @@ def test_v49_ui_ejecutiva_kpis_clickables_tabs_config_y_skins(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4284,7 +4284,7 @@ def test_v50_mobile_anti_overflow_compacto_y_rendimiento(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     with database.db_session(seeded_env) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert int(conn.execute("PRAGMA busy_timeout").fetchone()[0]) >= 15000
@@ -4331,7 +4331,7 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
     import routers.deps as deps
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     base_dir = Path(__file__).resolve().parent
     pkg = json.loads((base_dir / "package.json").read_text(encoding="utf-8"))
     assert "tailwindcss" in pkg["devDependencies"] and "daisyui" in pkg["devDependencies"]
@@ -4353,10 +4353,10 @@ def test_v51_tailwind_compilado_tarjetas_moviles_y_skin_shadcn(seeded_env, monke
         # Modo compilado (producción Docker): usa /static/tailwind.min.css sin cdn.tailwindcss.com
         monkeypatch.setitem(deps.templates.env.globals, "has_compiled_css", lambda: True)
         html_prod = client.get("/").text
-        assert "/static/tailwind.min.css?v=8.2.0" in html_prod
+        assert "/static/tailwind.min.css?v=8.3.0" in html_prod
         assert "cdn.tailwindcss.com" not in html_prod
         html_login = client.get("/login").text
-        assert "/static/tailwind.min.css?v=8.2.0" in html_login
+        assert "/static/tailwind.min.css?v=8.3.0" in html_login
         assert "cdn.tailwindcss.com" not in html_login
 
         # Crear pedido PROGRAMADO y venta ENTREGADA para comprobar tarjetas móviles + tablas escritorio
@@ -4399,7 +4399,7 @@ def test_v52_fix_pills_movil_y_botones_info_compactos(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
             conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
@@ -4446,7 +4446,7 @@ def test_v53_pdf_whatsapp_boleta_factura_ruc_y_insumos_hielo(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4693,7 +4693,7 @@ def test_v60_erp_unificado_fases_consolidado_y_punto_restauracion(seeded_env):
     import sunat_exporter
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
     anio = int(hoy[:4])
     per_iso = hoy[:7]
@@ -4797,7 +4797,7 @@ def test_v61_menu_unico_y_bom_insumos_multiproducto(seeded_env):
     import services
     from models import APP_VERSION, VentaIn, VentaItemIn
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -4908,7 +4908,7 @@ def test_v62_modulos_compactos_tarjetas_y_detalle_ampliable(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         from datetime import date as _d
@@ -4998,7 +4998,7 @@ def test_v63_detalle_universal_y_bom_bidireccional(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5071,7 +5071,7 @@ def test_v631_acceso_produccion_y_dropdowns_movil(seeded_env):
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
@@ -5129,7 +5129,7 @@ def test_v64_separacion_gastos_y_costos_profesional(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5195,7 +5195,7 @@ def test_v65_gasto_rapido_almacen_duplicados_y_tabs_compras(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5283,7 +5283,7 @@ def test_v66_conexiones_completas_y_backup_migracion(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5452,7 +5452,7 @@ def test_v67_prioridades_altas_admin_y_tablas_limpias(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     assert "REPARTIDOR" in security.ROLES
     hoy = date.today().isoformat()
 
@@ -5567,7 +5567,7 @@ def test_v68_simplificacion_y_salud_datos(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5648,7 +5648,7 @@ def test_v70_fase_a_cinco_pantallas_y_backup(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5787,7 +5787,7 @@ def test_v80_fase_b_datos_unificados_y_apariencia(seeded_env):
     import services
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
 
     with TestClient(erp_app.app, base_url="https://testserver") as client:
@@ -5951,7 +5951,7 @@ def test_v81_produccion_hielo_unificada_horario_visible_y_tablas_limpias(seeded_
     import database
     from models import APP_VERSION
 
-    assert APP_VERSION == "8.2.0"
+    assert APP_VERSION == "8.3.0"
     hoy = date.today().isoformat()
     with TestClient(erp_app.app, base_url="https://testserver") as client:
         with database.db_session(seeded_env) as conn:
@@ -6193,3 +6193,138 @@ def test_v82_pedidos_vuelto_yape_plin_caja_y_reportes(seeded_env, tmp_path, monk
         assert r_log.status_code in (302, 303)
         assert client.get(f"/export/resumen-mensual/pdf?periodo={per}").status_code == 403
         assert client.get(f"/export/resumen-mensual/excel?periodo={per}").status_code == 403
+
+
+def test_v83_egresos_gerenciales_flujo_anual_y_crm_consumo(seeded_env):
+    """Valida v8.3.0:
+    1. Balance <div> y <section> en templates modificados.
+    2. Egresos unificados en 5 grupos gerenciales (COGS, OPEX, INVENTARIO, ACTIVO, OTROS) en /caja.
+    3. Flujo Neto en /pedidos separa periodo mensual, acumulado anual y saldo histórico respetando fase.
+    4. Edición de clientes soporta zona personalizada, maps_url flexible y sedes integradas.
+    5. Ficha 360 muestra Control Interno de Consumo por Producto (prom/pedido, prom/mes, semáforo).
+    """
+    from datetime import date, timedelta
+    import pathlib
+    import re
+    import app as erp_app
+    import database
+    import models
+    import services
+
+    base_tpl = pathlib.Path(__file__).resolve().parent / "templates"
+    for name in ("compras.html", "hielo.html", "clientes.html", "cliente_ficha.html", "base.html", "_gasto_unificado_modal.html"):
+        s = (base_tpl / name).read_text(encoding="utf-8")
+        s = re.sub(r"<script\b.*?</script>", "", s, flags=re.S | re.I)
+        s = re.sub(r"<style\b.*?</style>", "", s, flags=re.S | re.I)
+        s = re.sub(r"\{#.*?#\}", "", s, flags=re.S)
+        s = re.sub(r"<!--.*?-->", "", s, flags=re.S)
+        for tag in ("div", "section"):
+            op = len(re.findall(rf"<{tag}\b", s, flags=re.I))
+            cl = len(re.findall(rf"</{tag}\s*>", s, flags=re.I))
+            assert op == cl, f"Desbalance <{tag}> en {name}: open={op}, close={cl}"
+
+    # Clasificación gerencial (incluye alias histórico)
+    assert models.clasificar_grupo_egreso("Energía / Congeladora") == "COGS"
+    assert models.clasificar_grupo_egreso("Publicidad y Otros") == "OPEX"
+    assert models.clasificar_grupo_egreso("Bolsas y Precintos") == "INVENTARIO"
+    assert models.clasificar_grupo_egreso("Equipos / Maquinaria / Filtración") == "ACTIVO"
+    assert models.clasificar_grupo_egreso("Misceláneos varios") == "OTROS"
+
+    hoy = date.today()
+    per_actual = hoy.strftime("%Y-%m")
+    anio_actual = hoy.year
+    anio_prev = anio_actual - 1
+    fecha_prev = f"{anio_prev}-12-20"
+    fecha_vieja_cli = (hoy - timedelta(days=25)).isoformat()
+
+    with TestClient(erp_app.app, base_url="https://testserver") as client:
+        with database.db_session(seeded_env) as conn:
+            conn.execute("INSERT OR REPLACE INTO config(clave, valor) VALUES ('auth_requerida', '0')")
+
+        # Gasto rápido histórico + compra SUNAT -> /caja muestra los 5 grupos gerenciales
+        assert client.post("/caja/gasto", data={
+            "fecha": hoy.isoformat(), "categoria": "Publicidad y Otros",
+            "descripcion": "Volantes verano", "monto": "120.00", "medio_pago": "YAPE",
+        }, follow_redirects=False).status_code == 303
+        assert client.post("/caja/gasto", data={
+            "fecha": hoy.isoformat(), "categoria": "Energía / Congeladora",
+            "descripcion": "Luz máquina", "monto": "45.00", "medio_pago": "EFECTIVO",
+        }, follow_redirects=False).status_code == 303
+
+        caja_html = client.get("/caja").text
+        for g in ("COGS", "OPEX", "INVENTARIO", "ACTIVO", "OTROS"):
+            assert f'data-grp-flt="{g}"' in caja_html
+
+        # Flujo Neto Opción A: mes vs año actual vs histórico total (respetando fase)
+        with database.db_session(seeded_env) as conn:
+            conn.execute(
+                "INSERT INTO hielo_ventas(fecha, cliente_nombre, producto, cantidad, precio_unit, subtotal, total, medio_pago, pagado, estado_pago, periodo_contable) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (fecha_prev, "Venta 2026", "ICE15KG", 10, 3.0, 30.0, 30.0, "EFECTIVO", 30.0, "PAGADO", "PREOPERATIVO"),
+            )
+            conn.execute(
+                "INSERT INTO hielo_gastos(fecha, categoria, descripcion, monto, medio_pago, periodo_contable) "
+                "VALUES (?,?,?,?,?,?)",
+                (fecha_prev, "Bolsas y Precintos", "Compra previa", 200.0, "EFECTIVO", "PREOPERATIVO"),
+            )
+            conn.execute(
+                "INSERT INTO hielo_ventas(fecha, cliente_nombre, producto, cantidad, precio_unit, subtotal, total, medio_pago, pagado, estado_pago, periodo_contable) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (hoy.isoformat(), "Venta Actual", "ICE15KG", 20, 3.0, 60.0, 60.0, "YAPE", 60.0, "PAGADO", "PREOPERATIVO"),
+            )
+            res_mes = services.resumen_hielo(conn, periodo=per_actual, fase="PREOPERATIVO")
+            res_todos = services.resumen_hielo(conn, periodo="TODOS", fase="PREOPERATIVO")
+            assert res_mes["anio_ref"] == anio_actual
+            # Año actual = +60 - 165 = -105 (NO mezcla los -170 del año anterior)
+            assert res_mes["flujo_neto_anual"] == pytest.approx(-105.00)
+            # Saldo acumulado histórico sí incluye año anterior (-170) + año actual (-105) = -275
+            assert res_mes["saldo_acumulado_caja"] == pytest.approx(-275.00)
+            assert res_todos["flujo_neto"] == pytest.approx(-275.00)
+
+        ped_html = client.get(f"/pedidos?periodo={per_actual}&fase=PREOPERATIVO").text
+        assert f"Flujo Neto ({per_actual})" in ped_html
+        assert f"Año {anio_actual}:" in ped_html
+
+        # Clientes: zona personalizada + maps_url sin https:// + meta_mensual decimal + sede integrada
+        r_cli = client.post("/clientes/guardar", data={
+            "nombre": "Licorería El Hielo Feliz",
+            "doc_tipo": "6", "doc_num": "20555444333",
+            "telefono": "988777666", "zona": "Zona Personalizada Norte",
+            "maps_url": "Av. Grau 123, Ancón", "meta_mensual": "10.0",
+            "sede_nombre": "Local Playa", "sede_distrito": "Ancón",
+            "sede_direccion": "Malecón Ferreyros 45", "sede_maps": "Malecón Ferreyros 45, Ancón",
+        }, follow_redirects=False)
+        assert r_cli.status_code == 303
+
+        with database.db_session(seeded_env) as conn:
+            cli_row = conn.execute("SELECT id, zona, meta_mensual FROM clientes WHERE nombre='Licorería El Hielo Feliz'").fetchone()
+            assert cli_row is not None
+            cid = int(cli_row["id"])
+            assert cli_row["zona"] == "Zona Personalizada Norte"
+            assert int(cli_row["meta_mensual"]) == 10
+            sedes = services.listar_sedes_cliente(conn, cid)
+            assert len(sedes) == 1 and sedes[0]["nombre_sede"] == "Local Playa"
+            # Simular compra entregada hace 25 días -> semáforo ROJO (sin frecuencia manual, default 15d)
+            conn.execute(
+                "INSERT INTO hielo_ventas(fecha, cliente_id, cliente_nombre, producto, cantidad, precio_unit, subtotal, total, medio_pago, pagado, estado_pago, estado_entrega) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (fecha_vieja_cli, cid, "Licorería El Hielo Feliz", "ICE15KG", 12, 2.5, 30.0, 30.0, "YAPE", 30.0, "PAGADO", "ENTREGADO"),
+            )
+            ficha = services.ficha_cliente(conn, cid)
+            assert len(ficha["consumo_por_producto"]) == 1
+            cp = ficha["consumo_por_producto"][0]
+            assert cp["codigo"] == "ICE15KG"
+            assert cp["prom_por_pedido"] == pytest.approx(12.0)
+            assert cp["semaforo"] == "ROJO"
+            assert len(ficha["consumo_mensual"]) >= 1
+
+        ficha_html = client.get(f"/clientes/{cid}").text
+        assert "Control Interno de Consumo y Semáforo por Producto" in ficha_html
+        assert "ROJO" in ficha_html
+        assert "Historial Mensual de Consumo" in ficha_html
+        assert 'type="text" name="maps_url"' in ficha_html
+
+        cli_html = client.get("/clientes").text
+        assert 'type="text" name="maps_url"' in cli_html
+        assert "cli-sedes-panel" in cli_html
+        assert "ROJO" in cli_html

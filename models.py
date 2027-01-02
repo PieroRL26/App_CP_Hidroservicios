@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 # =============================================================================
 # PARÁMETROS TRIBUTARIOS GENERALES Y VERSIÓN
 # =============================================================================
-APP_VERSION = "8.2.0"
+APP_VERSION = "8.3.0"
 IGV_RATE = 0.18
 CAPACIDAD_LPH = 300.0                 # Capacidad nominal planta OI
 ENCARGADOS_CALIDAD = (
@@ -84,18 +84,83 @@ SKU_DEFAULT_MAP: Dict[str, str] = {
     "ACC": "AQN-ACC-001",
 }
 PRODUCTOS_HIELO = ("ICE15KG", "ICE3KG")
+GRUPOS_EGRESO: Tuple[Tuple[str, str, str], ...] = (
+    ("COGS", "Costos Directos (Producción)", "⚙️"),
+    ("OPEX", "Gastos Operativos (Reparto y Admin.)", "🏢"),
+    ("INVENTARIO", "Insumos y Almacén", "📦"),
+    ("ACTIVO", "Inversiones / Equipos", "🏗️"),
+    ("OTROS", "Otros / No Deducible", "📌"),
+)
+GRUPOS_EGRESO_MAP: Dict[str, Dict[str, str]] = {
+    cod: {"nombre": nom, "icono": ic} for cod, nom, ic in GRUPOS_EGRESO
+}
+CATEGORIAS_GASTO_HIELO_GRUPOS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ("COGS", (
+        "Energía / Congeladora",
+        "Agua / Insumos Producción",
+        "Compra de Hielo",
+        "Reparto / Mano de Obra",
+    )),
+    ("OPEX", (
+        "Combustible / Movilidad",
+        "Publicidad y Marketing",
+        "Alquiler / Local",
+        "Mantenimiento / Repuestos",
+        "Administración / Contabilidad",
+    )),
+    ("INVENTARIO", (
+        "Bolsas y Precintos",
+    )),
+    ("ACTIVO", (
+        "Equipos / Maquinaria / Filtración",
+    )),
+    ("OTROS", (
+        "Otros",
+    )),
+)
 CATEGORIAS_GASTO_HIELO = (
-    "Compra de Hielo",
-    "Bolsas y Precintos",
-    "Agua / Insumos Producción",
     "Energía / Congeladora",
-    "Combustible / Movilidad",
+    "Agua / Insumos Producción",
+    "Compra de Hielo",
     "Reparto / Mano de Obra",
-    "Mantenimiento / Repuestos",
+    "Combustible / Movilidad",
     "Publicidad y Marketing",
     "Alquiler / Local",
+    "Mantenimiento / Repuestos",
+    "Administración / Contabilidad",
+    "Bolsas y Precintos",
+    "Equipos / Maquinaria / Filtración",
     "Otros",
 )
+
+
+def clasificar_grupo_egreso(
+    categoria: str = "",
+    grupo_compra: str = "",
+    item_id: Optional[int] = None,
+) -> str:
+    """Clasifica cualquier gasto rápido o compra SUNAT en los 5 grupos gerenciales estándar."""
+    g_raw = (grupo_compra or "").strip().upper()
+    if g_raw:
+        if g_raw == "NO_DEDUCIBLE":
+            return "OTROS"
+        if g_raw in GRUPOS_EGRESO_MAP:
+            return g_raw
+    if item_id:
+        return "INVENTARIO"
+    cat = (categoria or "").strip().lower()
+    if any(k in cat for k in ("bolsa", "precinto", "envase", "empaque", "inventario", "almac")):
+        return "INVENTARIO"
+    if any(k in cat for k in ("energ", "luz", "agua / insumo", "compra de hielo", "cogs", "producci", "mano de obra")):
+        if "publicidad" not in cat and "admin" not in cat and "planilla administrativa" not in cat:
+            return "COGS"
+    if any(k in cat for k in ("equipo", "maquin", "cámara", "camara", "congeladora", "activo", "filtraci")):
+        return "ACTIVO"
+    if any(k in cat for k in ("combustible", "movilidad", "publicidad", "marketing", "alquiler", "local", "mantenimiento", "repuesto", "admin", "contab", "honorario", "licencia", "opex", "seguro", "banco", "servicio")):
+        if "publicidad y otros" in cat:
+            return "OPEX"
+        return "OPEX"
+    return "OTROS"
 TIPOS_MOV_HIELO = (
     "PRODUCCION",
     "COMPRA_STOCK",

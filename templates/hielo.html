@@ -109,11 +109,11 @@
 <div class="{{ 'hidden' if es_vista_ajustes else '' }} grid grid-cols-2 lg:grid-cols-4 gap-2">
   <button type="button" onclick="abrirHieloKpi('flujo')" class="kpi-card-clickable bg-white border {{ 'border-emerald-200' if res.flujo_neto >= 0 else 'border-red-200' }} rounded-xl p-2.5 sm:p-3 shadow-2xs">
     <div class="flex items-center justify-between gap-1 w-full">
-      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Flujo Neto</span>
-      <span class="text-[10px] font-bold {{ 'text-emerald-700' if res.flujo_neto >= 0 else 'text-rose-700' }}">{{ res.margen_caja_pct }}% <span class="kpi-hint text-sky-600">↗</span></span>
+      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">Flujo Neto ({{ 'Histórico' if periodo == 'TODOS' else periodo }})</span>
+      <span class="text-[10px] font-bold {{ 'text-emerald-700' if res.flujo_neto >= 0 else 'text-rose-700' }} shrink-0">{{ res.margen_caja_pct }}% <span class="kpi-hint text-sky-600">↗</span></span>
     </div>
     <div class="text-base sm:text-xl font-extrabold tabular-nums mt-0.5 {{ 'text-emerald-700' if res.flujo_neto >= 0 else 'text-red-700' }}">S/ {{ '%.2f'|format(res.flujo_neto) }}</div>
-    <div class="text-[10px] text-slate-500 tabular-nums leading-tight truncate">Cob: S/ {{ '%.0f'|format(res.cobrado_total) }} · Gas: S/ {{ '%.0f'|format(res.gastos_total) }} · Acum: S/ {{ '%.0f'|format(res.saldo_acumulado_caja) }}</div>
+    <div class="text-[10px] text-slate-500 tabular-nums leading-tight truncate">Cob: S/ {{ '%.0f'|format(res.cobrado_total) }} · Gas: S/ {{ '%.0f'|format(res.gastos_total) }} · Año {{ res.anio_ref }}: S/ {{ '%.0f'|format(res.flujo_neto_anual) }}</div>
   </button>
   <button type="button" onclick="abrirHieloKpi('hoy')" class="kpi-card-clickable bg-gradient-to-br from-sky-50 to-cyan-50 border border-cyan-200 rounded-xl p-2.5 sm:p-3 shadow-2xs">
     <div class="flex items-center justify-between w-full gap-1 text-[10px] font-bold uppercase tracking-wider text-cyan-800">
@@ -1470,7 +1470,12 @@
         <div>
           <label class="label py-0.5 font-semibold text-slate-600">Categoría</label>
           <select id="eg-categoria" name="categoria" class="select select-bordered select-sm w-full bg-white">
-            {% for cat in CATEGORIAS_GASTO_HIELO %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+            {% for g_cod, cats in GU_CATEGORIAS_GRUPOS %}
+            {% set g_meta = GRUPOS_EGRESO_MAP[g_cod] %}
+            <optgroup label="{{ g_meta.icono }} {{ g_meta.nombre }}">
+              {% for cat in cats %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+            </optgroup>
+            {% endfor %}
           </select>
         </div>
       </div>
@@ -2003,9 +2008,11 @@
     flujo: {
       title: '💵 Flujo Neto Hielo ({{ "Histórico" if periodo == "TODOS" else periodo }})',
       rows: [
-        ['Cobrado en caja', 'S/ {{ "%.2f"|format(res.cobrado_total) }}'],
+        ['Periodo activo ({{ "Histórico" if periodo == "TODOS" else periodo }})', 'S/ {{ "%.2f"|format(res.flujo_neto) }} ({{ res.margen_caja_pct }}%)'],
+        ['Cobrado en el periodo', 'S/ {{ "%.2f"|format(res.cobrado_total) }}'],
         ['Gastos del periodo', '- S/ {{ "%.2f"|format(res.gastos_total) }}'],
-        ['Flujo neto', 'S/ {{ "%.2f"|format(res.flujo_neto) }} ({{ res.margen_caja_pct }}%)'],
+        ['Acumulado Año {{ res.anio_ref }} (reinicia cada año)', 'S/ {{ "%.2f"|format(res.flujo_neto_anual) }}'],
+        ['Saldo acumulado histórico de caja', 'S/ {{ "%.2f"|format(res.saldo_acumulado_caja) }}'],
         ['Preoperativo neto (hist.)', 'S/ {{ "%.2f"|format(res.resumen_fases.PREOPERATIVO.flujo_neto) }}'],
         ['Operativo neto (hist.)', 'S/ {{ "%.2f"|format(res.resumen_fases.OPERATIVO.flujo_neto) }}'],
       ],

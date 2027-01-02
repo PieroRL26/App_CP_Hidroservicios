@@ -89,22 +89,36 @@ def post_guardar_cliente(
     direccion: str = Form(""), zona: str = Form("Ancón Centro"),
     frecuencia_estimada_dias: Optional[str] = Form(None), meta_mensual: Optional[str] = Form(None),
     maps_url: str = Form(""), comentario: str = Form(""),
+    sede_nombre: str = Form(""), sede_distrito: str = Form(""),
+    sede_direccion: str = Form(""), sede_maps: str = Form(""),
     next_url: str = Form("/clientes"),
 ):
     try:
+        meta_val = to_float(meta_mensual)
+        meta_int = int(round(meta_val)) if (meta_val is not None and meta_val > 0) else None
         with db_session() as conn:
             user = require_module(request, conn, "clientes")
             cid = guardar_cliente(conn, {
                 "nombre": nombre, "doc_tipo": doc_tipo, "doc_num": doc_num,
                 "telefono": telefono, "direccion": direccion, "zona": zona,
                 "frecuencia_estimada_dias": to_float(frecuencia_estimada_dias),
-                "meta_mensual": int(meta_mensual) if meta_mensual else None,
+                "meta_mensual": meta_int,
                 "maps_url": maps_url, "comentario": comentario,
             }, cliente_id=int(cliente_id) if cliente_id else None)
+            if (sede_nombre or "").strip():
+                existentes = listar_sedes_cliente(conn, cid)
+                guardar_sede_cliente(conn, cid, {
+                    "nombre_sede": sede_nombre.strip(),
+                    "distrito": (sede_distrito or zona or "Ancón").strip(),
+                    "direccion": (sede_direccion or "").strip(),
+                    "maps_url": (sede_maps or "").strip(),
+                    "telefono": telefono,
+                    "es_principal": "1" if not existentes else "0",
+                })
             accion = "EDITAR" if cliente_id else "CREAR"
             security.log_audit(conn, user, "clientes", accion, "cliente", cid, f"{accion.title()} cliente {nombre} [{zona}]")
         return redir(safe_next_url(next_url, "/clientes"), msg="Cliente guardado correctamente.")
-    except BusinessError as e:
+    except (BusinessError, ValueError) as e:
         return redir(safe_next_url(next_url, "/clientes"), err=str(e))
 
 
@@ -115,14 +129,16 @@ def post_ajustar_frecuencia(
     meta_mensual: Optional[str] = Form(None),
     zona: str = Form("General"),
 ):
+    meta_val = to_float(meta_mensual)
+    meta_int = int(round(meta_val)) if (meta_val is not None and meta_val > 0) else None
     with db_session() as conn:
         user = require_module(request, conn, "clientes")
         conn.execute(
             "UPDATE clientes SET frecuencia_estimada_dias=?, meta_mensual=?, zona=? WHERE id=?",
-            (to_float(frecuencia_estimada_dias), int(meta_mensual) if meta_mensual else None, zona, cliente_id),
+            (to_float(frecuencia_estimada_dias), meta_int, zona, cliente_id),
         )
         security.log_audit(conn, user, "clientes", "EDITAR", "cliente", cliente_id,
-                           f"Ajustó frecuencia manual ({frecuencia_estimada_dias or 'auto'} d) y meta ({meta_mensual or 'def'})")
+                           f"Ajustó frecuencia manual ({frecuencia_estimada_dias or 'auto'} d) y meta ({meta_int or 'def'})")
     return redir(f"/clientes/{cliente_id}", msg="Parámetros de consumo y zona actualizados.")
 
 

@@ -96,12 +96,26 @@
         <select name="zona" id="cli-zona" data-catalogo="ZONA" class="select select-bordered select-sm bg-white">{% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select>
       </div>
       <input type="text" name="direccion" id="cli-dir" placeholder="Dirección de reparto" class="input input-bordered input-sm w-full bg-white" />
-      <input type="url" name="maps_url" id="cli-maps" placeholder="Link Google Maps (opcional: https://maps.app.goo.gl/...)" class="input input-bordered input-sm w-full bg-white" />
+      <input type="text" name="maps_url" id="cli-maps" placeholder="Link Google Maps o dirección/coordenadas (opc.)" class="input input-bordered input-sm w-full bg-white" />
       <div class="grid grid-cols-2 gap-2">
         <input type="number" step="0.5" name="frecuencia_estimada_dias" id="cli-frec" placeholder="Frecuencia manual (días)" class="input input-bordered input-sm bg-white" />
         <input type="number" name="meta_mensual" id="cli-meta" placeholder="Meta bidones/mes (4)" class="input input-bordered input-sm bg-white" />
       </div>
       <input type="text" name="comentario" id="cli-com" placeholder="Comentario opcional (ej. portón verde, llamar antes)" class="input input-bordered input-sm w-full bg-white" />
+      <details id="cli-sedes-panel" class="rounded-xl border border-cyan-200 bg-cyan-50/50 p-2.5 space-y-2">
+        <summary class="cursor-pointer font-bold text-cyan-950 text-[11.5px] flex items-center justify-between">
+          <span>📍 Sedes / Ubicaciones del Cliente</span>
+          <span id="cli-sedes-count-lbl" class="pill bg-white border border-cyan-200 text-cyan-800 py-0 text-[9.5px]">Opcional</span>
+        </summary>
+        <div id="cli-sedes-list" class="space-y-1 text-[11px] pt-1"></div>
+        <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-cyan-200/60">
+          <input type="text" name="sede_nombre" id="cli-sede-nombre" placeholder="Nueva sede (ej. Local Centro)" class="input input-bordered input-xs bg-white" />
+          <select name="sede_distrito" id="cli-sede-distrito" class="select select-bordered select-xs bg-white">{% for z in ZONAS %}<option value="{{ z }}">{{ z }}</option>{% endfor %}</select>
+          <input type="text" name="sede_direccion" id="cli-sede-dir" placeholder="Dirección de la sede (opc.)" class="input input-bordered input-xs bg-white" />
+          <input type="text" name="sede_maps" id="cli-sede-maps" placeholder="Link Google Maps sede (opc.)" class="input input-bordered input-xs bg-white" />
+        </div>
+        <p class="text-[10px] text-cyan-800">Si llenas "Nueva sede", se guarda automáticamente al presionar Guardar/Actualizar Cliente.</p>
+      </details>
       <div class="modal-action">
         <button type="button" onclick="closeModal('modal-cliente')" class="btn btn-ghost btn-sm">Cancelar</button>
         <button type="submit" id="cli-submit" class="btn btn-primary btn-sm text-white">Guardar Cliente</button>
@@ -148,6 +162,48 @@ function abrirNuevoCliente() {
   restaurarBorradorCliente();
   openModal('modal-cliente');
 }
+async function cargarSedesModalCliente(clienteId) {
+  const listEl = document.getElementById('cli-sedes-list');
+  const lblEl = document.getElementById('cli-sedes-count-lbl');
+  if (!listEl || !lblEl) return;
+  listEl.innerHTML = '';
+  if (!clienteId) {
+    lblEl.textContent = 'Opcional';
+    return;
+  }
+  lblEl.textContent = 'Cargando...';
+  try {
+    const r = await fetch(`/api/clientes/${encodeURIComponent(String(clienteId))}/sedes`);
+    if (!r.ok) { lblEl.textContent = '—'; return; }
+    const sedes = await r.json();
+    lblEl.textContent = `${sedes.length} sede${sedes.length === 1 ? '' : 's'}`;
+    if (!sedes.length) {
+      listEl.innerHTML = '<div class="text-slate-500 italic">Sin sedes adicionales aún. Agrega una abajo si aplica.</div>';
+      return;
+    }
+    sedes.forEach(s => {
+      const row = document.createElement('div');
+      row.className = 'flex items-center justify-between gap-2 bg-white border border-cyan-100 rounded-lg px-2 py-1';
+      const txt = document.createElement('span');
+      txt.className = 'truncate font-medium text-slate-800';
+      txt.textContent = `${s.es_principal ? '★ ' : ''}${s.nombre_sede} (${s.distrito || '—'})`;
+      row.appendChild(txt);
+      if (s.maps_link && /^https?:\/\//i.test(s.maps_link)) {
+        const a = document.createElement('a');
+        a.href = s.maps_link;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.className = 'text-emerald-700 font-bold shrink-0 hover:underline';
+        a.textContent = '🗺️ Maps';
+        row.appendChild(a);
+      }
+      listEl.appendChild(row);
+    });
+  } catch (_e) {
+    lblEl.textContent = '—';
+  }
+}
+
 function editarCliente(c) {
   document.getElementById('cli-title').textContent = `Editando: ${c.nombre}`;
   document.getElementById('cli-id').value = c.id;
@@ -155,19 +211,30 @@ function editarCliente(c) {
   document.getElementById('cli-doctipo').value = c.doc_tipo || '1';
   document.getElementById('cli-docnum').value = c.doc_num || '';
   document.getElementById('cli-tel').value = c.telefono || '';
-  document.getElementById('cli-zona').value = c.zona || 'Ancón';
+  const zSel = document.getElementById('cli-zona');
+  if (c.zona && !Array.from(zSel.options).some(o => o.value === c.zona)) {
+    zSel.add(new Option(c.zona, c.zona));
+  }
+  zSel.value = c.zona || 'Ancón';
   document.getElementById('cli-dir').value = c.direccion || '';
   document.getElementById('cli-maps').value = c.maps_url || '';
   document.getElementById('cli-frec').value = c.frecuencia_estimada_dias || '';
   document.getElementById('cli-meta').value = c.meta_mensual || '';
   document.getElementById('cli-com').value = c.comentario || '';
+  ['cli-sede-nombre','cli-sede-dir','cli-sede-maps'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  const sdSel = document.getElementById('cli-sede-distrito');
+  if (sdSel && c.zona && Array.from(sdSel.options).some(o => o.value === c.zona)) sdSel.value = c.zona;
+  const sp = document.getElementById('cli-sedes-panel');
+  if (sp) sp.open = Boolean(c.sedes_count);
+  cargarSedesModalCliente(c.id);
   document.getElementById('cli-submit').textContent = 'Actualizar Cliente';
   openModal('modal-cliente');
 }
 function resetClienteForm() {
   document.getElementById('cli-title').textContent = 'Nuevo Cliente CRM';
   document.getElementById('cli-id').value = '';
-  ['cli-nombre','cli-docnum','cli-tel','cli-dir','cli-maps','cli-frec','cli-meta','cli-com'].forEach(id => document.getElementById(id).value = '');
+  ['cli-nombre','cli-docnum','cli-tel','cli-dir','cli-maps','cli-frec','cli-meta','cli-com','cli-sede-nombre','cli-sede-dir','cli-sede-maps'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  cargarSedesModalCliente(null);
   document.getElementById('cli-submit').textContent = 'Guardar Cliente';
 }
 document.addEventListener('DOMContentLoaded', () => {
@@ -250,12 +317,14 @@ function abrirDetalleCliente(id) {
       { text: c.zona || 'Sin zona', cls: 'pill-slate' },
       ...(Number(c.cxc || 0) > 0.01 ? [{ text: `CxC: S/ ${Number(c.cxc).toFixed(2)}`, cls: 'pill-red' }] : []),
       ...(c.sedes_count ? [{ text: `📍 ${c.sedes_count} sede${c.sedes_count === 1 ? '' : 's'}`, cls: 'pill-sky' }] : []),
+      ...(c.semaforo_peor === 'ROJO' ? [{ text: '🔴 Reposición ROJO', cls: 'pill-red' }] : (c.semaforo_peor === 'AMBAR' ? [{ text: '🟡 Reposición ÁMBAR', cls: 'pill-amber' }] : [])),
     ],
     rows: [
       ['Documento', `${docLbl} ${c.doc_num || '-'}`],
       ['Zona / Distrito', c.zona || '—'],
       ['Teléfono / WhatsApp', c.telefono || '—'],
       ['Dirección', c.direccion || '—'],
+      ['Consumo habitual', c.consumo_resumen || '—'],
       ['Frecuencia', c.frecuencia_estimada_dias ? `${c.frecuencia_estimada_dias} días` : 'Auto'],
       ['Bidones prestados', String(c.bidones_prestados || 0)],
       ['Total compras', `S/ ${Number(c.total_compras || 0).toFixed(2)}`],

@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 import security
 from database import DOCS_DIR, db_session, rows
 from hielo_ops import calcular_costo_real_bolsa
-from models import CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_HIELO, MEDIOS_PAGO_COMPRA, TIPOS_DOC_COMPRA
+from models import CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_HIELO, CATEGORIAS_GASTO_HIELO_GRUPOS, GRUPOS_EGRESO, GRUPOS_EGRESO_MAP, MEDIOS_PAGO_COMPRA, TIPOS_DOC_COMPRA
 from routers.deps import base_ctx, read_upload_limited, redir, require_module, safe_mime_for_filename, safe_next_url, sanitize_filename, templates, to_float, validate_file_magic
 from services import (
     BusinessError,
@@ -36,6 +36,7 @@ from services import (
     r2,
     registrar_pago_personal,
     resumen_consolidado_negocio,
+    resumen_egresos_por_grupo,
     revertir_pago_cuota_prestamo,
     sincronizar_historial_costos,
     ventas_listado,
@@ -62,12 +63,14 @@ def compras_page(request: Request, anio: Optional[int] = None, fase: str = "TODO
             compras_filt = [c for c in compras_all if (c.get("periodo_contable") or "OPERATIVO").upper() == fase_ok]
         else:
             compras_filt = compras_all
+        egresos_unif = egresos_unificados_listado(conn, anio=anio, fase=fase_ok)
         ctx.update({
             "anio": anio,
             "fase": fase_ok,
             "anios": anios_disponibles(conn),
             "compras": compras_filt,
-            "egresos_unificados": egresos_unificados_listado(conn, anio=anio, fase=fase_ok),
+            "egresos_unificados": egresos_unif,
+            "resumen_grupos_egreso": resumen_egresos_por_grupo(egresos_unif),
             "total_compras_formales": r2(sum(float(c["total"] or 0.0) for c in compras_filt)),
             "consolidado": consolidado,
             "gastos_rapidos": consolidado["gastos_operativos"],
@@ -82,6 +85,9 @@ def compras_page(request: Request, anio: Optional[int] = None, fase: str = "TODO
             "pnl_total": fin["pnl_total"], "flujo_total": fin["flujo_total"],
             "TIPOS_DOC_COMPRA": TIPOS_DOC_COMPRA, "CATEGORIAS_GASTO": CATEGORIAS_GASTO,
             "CATEGORIAS_GASTO_HIELO": CATEGORIAS_GASTO_HIELO,
+            "CATEGORIAS_GASTO_HIELO_GRUPOS": CATEGORIAS_GASTO_HIELO_GRUPOS,
+            "GRUPOS_EGRESO": GRUPOS_EGRESO,
+            "GRUPOS_EGRESO_MAP": GRUPOS_EGRESO_MAP,
             "MEDIOS_PAGO_GASTO": ["EFECTIVO", "YAPE", "PLIN", "TRANSFERENCIA", "TARJETA"],
             "CATEGORIAS_ACTIVO": CATEGORIAS_ACTIVO, "MEDIOS_PAGO_COMPRA": MEDIOS_PAGO_COMPRA,
         })

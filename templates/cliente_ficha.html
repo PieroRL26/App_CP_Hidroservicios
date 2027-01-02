@@ -120,6 +120,89 @@
   {% endif %}
 </section>
 
+<!-- Control Interno de Consumo por Producto (por pedido y por mes) + Semáforo Rojo -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-2">
+      <h3 class="text-sm font-bold text-slate-900">📊 Control Interno de Consumo y Semáforo por Producto</h3>
+      <button type="button" class="erp-info-btn" aria-label="Información de semáforo" title="Ver cómo se calcula" onclick="abrirInfoAyuda('Semáforo de Reposición del Cliente', 'Mide cuánto compra este cliente por pedido y por mes. Compara los días desde su última compra contra su frecuencia (manual si la ajustas, o real según su historial): ROJO = venció el plazo, ÁMBAR = próximo (≥75%), VERDE = al día.')">i</button>
+    </div>
+    <button type="button" onclick="openModal('modal-ficha-editar')" class="btn btn-xs btn-outline border-sky-300 text-sky-700 bg-white no-print">⚙️ Ajustar Frecuencia (Semáforo)</button>
+  </div>
+  {% if ficha.consumo_por_producto %}
+  <div class="overflow-x-auto">
+    <table class="table table-xs w-full">
+      <thead>
+        <tr class="text-slate-500">
+          <th>Producto</th>
+          <th class="text-right">Pedidos</th>
+          <th class="text-right">Prom./Pedido</th>
+          <th class="text-right">Prom./Mes</th>
+          <th>Última Compra</th>
+          <th>Frec.</th>
+          <th>Semáforo</th>
+          <th class="no-print"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for cp in ficha.consumo_por_producto %}
+        <tr class="hover">
+          <td class="font-bold text-slate-900">{{ cp.nombre }} <span class="text-[10px] font-mono text-slate-400">{{ cp.codigo }}</span></td>
+          <td class="text-right tabular-nums">{{ cp.pedidos }} <span class="text-[10px] text-slate-400">({{ cp.unidades_total }} u.)</span></td>
+          <td class="text-right tabular-nums font-semibold text-sky-800">{{ '%.1f'|format(cp.prom_por_pedido) }}</td>
+          <td class="text-right tabular-nums font-semibold text-indigo-800">{{ '%.1f'|format(cp.prom_mensual) }}/mes</td>
+          <td class="tabular-nums whitespace-nowrap">{{ cp.ultima_fecha }} <span class="text-[10px] text-slate-500">(hace {{ cp.dias_sin_comprar }} d)</span></td>
+          <td class="tabular-nums whitespace-nowrap text-[11px]">cada {{ '%.0f'|format(cp.frecuencia_objetivo_dias) }} d{% if cp.frecuencia_real_dias and cp.frecuencia_real_dias != cp.frecuencia_objetivo_dias %} <span class="text-slate-400">(real {{ '%.0f'|format(cp.frecuencia_real_dias) }})</span>{% endif %}</td>
+          <td class="whitespace-nowrap">
+            {% if cp.semaforo == 'ROJO' %}
+            <span class="pill pill-red">🔴 ROJO ({{ cp.dias_restantes }}d)</span>
+            {% elif cp.semaforo == 'AMBAR' %}
+            <span class="pill pill-amber">🟡 ÁMBAR ({{ cp.dias_restantes }}d)</span>
+            {% else %}
+            <span class="pill pill-green">🟢 VERDE ({{ cp.dias_restantes }}d)</span>
+            {% endif %}
+          </td>
+          <td class="text-right no-print">
+            {% if cp.whatsapp_url and cp.semaforo in ('ROJO', 'AMBAR') %}
+            <a href="{{ cp.whatsapp_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-success text-white">💬 WA</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if ficha.consumo_mensual %}
+  <details class="erp-collapsible border-t border-slate-100 pt-2">
+    <summary class="text-[11.5px] font-semibold text-slate-700 flex items-center justify-between cursor-pointer">
+      <span>📅 Historial Mensual de Consumo (Últimos {{ ficha.consumo_mensual|length }} meses)</span>
+      <span class="erp-chevron">▾</span>
+    </summary>
+    <div class="overflow-x-auto pt-2">
+      <table class="table table-xs w-full">
+        <thead><tr class="text-slate-500"><th>Mes</th><th class="text-right">Pedidos</th><th class="text-right">Unidades</th><th>Productos comprados</th><th class="text-right">Total</th></tr></thead>
+        <tbody>
+          {% for cm in ficha.consumo_mensual %}
+          <tr class="hover">
+            <td class="font-mono font-semibold">{{ cm.periodo }}</td>
+            <td class="text-right tabular-nums">{{ cm.pedidos }}</td>
+            <td class="text-right tabular-nums font-bold">{{ cm.unidades }}</td>
+            <td class="text-[11px] text-slate-600">{{ cm.detalle_productos }}</td>
+            <td class="text-right tabular-nums font-bold text-slate-900">S/ {{ '%.2f'|format(cm.total_soles) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+  {% else %}
+  <div class="text-xs text-slate-400 bg-slate-50 border border-dashed border-slate-200 rounded-xl p-3 text-center">
+    Aún no hay pedidos entregados para calcular el promedio por pedido, por mes y el semáforo de este cliente.
+  </div>
+  {% endif %}
+</section>
+
 <!-- Historial Compras de Hielo + Oficiales -->
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
   <section class="bg-white border border-cyan-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
@@ -294,7 +377,7 @@
       <input type="text" name="telefono" value="{{ cli.telefono or '' }}" placeholder="WhatsApp" class="input input-bordered input-xs bg-white" />
       <select name="zona" data-catalogo="ZONA" class="select select-bordered select-xs bg-white">{% for z in ZONAS %}<option value="{{ z }}" {{ 'selected' if cli.zona==z }}>{{ z }}</option>{% endfor %}</select>
       <input type="text" name="direccion" value="{{ cli.direccion or '' }}" placeholder="Dirección" class="col-span-2 input input-bordered input-xs bg-white" />
-      <input type="url" name="maps_url" value="{{ cli.maps_url or '' }}" placeholder="Link Google Maps (opc.)" class="col-span-2 input input-bordered input-xs bg-white" />
+      <input type="text" name="maps_url" value="{{ cli.maps_url or '' }}" placeholder="Link Google Maps o dirección (opc.)" class="col-span-2 input input-bordered input-xs bg-white" />
       <input type="text" name="comentario" value="{{ cli.comentario or '' }}" placeholder="Comentario opcional" class="col-span-2 input input-bordered input-xs bg-white" />
       <button type="submit" class="col-span-2 btn btn-primary btn-xs text-white">Guardar Datos CRM</button>
     </form>

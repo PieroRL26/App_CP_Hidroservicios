@@ -31,13 +31,13 @@ import prediction_engine
 from database import PRODUCTOS_IMG_DIR, PRODUCTOS_SDS_DIR, cfg_float, get_config, reconciliar_kardex_hielo, rows
 from models import (
     BOM, CAPACIDAD_LPH, CATEGORIAS_ACTIVO, CATEGORIAS_GASTO, CATEGORIAS_GASTO_ALIAS, ENCARGADOS_CALIDAD,
-    ESTADOS_PORTAL_SUNAT, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
+    ESTADOS_PORTAL_SUNAT, GRUPOS_EGRESO, GRUPOS_EGRESO_MAP, IGV_RATE, LIMITE_BOLETAS_RUS_PCT,
     LIMITE_BOLETAS_RUS_UIT, LIMITES_MICRO, LIMITES_VMA, MEDIOS_BANCARIZADOS, MEDIOS_PAGO_VENTA,
     ORIGENES_PRODUCTO, PARAMETROS_QC, PRODUCTOS, PRODUCTOS_HIELO, CATEGORIAS_PRODUCTO,
     CATEGORIAS_PRODUCTO_MAP, SKU_DEFAULT_MAP, UBICACIONES_HIELO,
     UNIDADES_PRODUCTO, PUNTOS_MUESTREO, TASA_1RA_CATEGORIA, TASA_RETENCION_4TA,
     TIPOS_DOC_COMPRA, TIPOS_MOV_HIELO, UMBRAL_BANCARIZACION_PEN, UMBRAL_BANCARIZACION_USD, UMBRAL_BOLETA_DNI,
-    UMBRAL_RETENCION_4TA, VENTA_DIRECTA_ITEM, ZONAS, LoteIn, VentaIn, VentaItemIn,
+    UMBRAL_RETENCION_4TA, VENTA_DIRECTA_ITEM, ZONAS, LoteIn, VentaIn, VentaItemIn, clasificar_grupo_egreso,
 )
 
 
@@ -2054,10 +2054,9 @@ def guardar_cliente(conn, data: Dict[str, Any], cliente_id: Optional[int] = None
         raise BusinessError("El DNI debe tener 8 dígitos.")
     maps_url = (data.get("maps_url") or "").strip()
     if maps_url:
-        from urllib.parse import urlparse
-        parsed_maps = urlparse(maps_url)
-        if parsed_maps.scheme.lower() not in ("http", "https") or not parsed_maps.netloc:
-            raise BusinessError("La URL de Google Maps debe iniciar con https:// o http://")
+        low_m = maps_url.lower()
+        if low_m.startswith(("javascript:", "data:", "vbscript:", "file:")):
+            raise BusinessError("El enlace de Google Maps contiene un esquema no permitido.")
     vals = (
         nombre, doc_tipo, doc, data.get("telefono"), data.get("direccion"),
         data.get("zona") or "General",
@@ -2249,6 +2248,70 @@ def clientes_listado(conn) -> List[Dict]:
         c["maps_link"] = build_google_maps_link(
             c.get("maps_url", ""), c.get("direccion", ""), c.get("zona", ""), c.get("nombre", ""),
         )
+        c["consumo_resumen"] = ""
+        c["semaforo_peor"] = ""
+
+    # Resumen rápido de consumo por producto y peor semáforo para la lista de Clientes
+    prod_nom_map = {cod: info.get("nombre", cod) for cod, info in productos_map(conn, solo_activos=False).items()}
+    cons_cli: Dict[int, Dict[str, List[int]]] = defaultdict(lambda: defaultdict(list))
+    ult_cli: Dict[int, str] = {}
+    try:
+        for rh in conn.execute(
+            "SELECT cliente_id, producto, cantidad, fecha FROM hielo_ventas "
+            "WHERE cliente_id IS NOT NULL AND COALESCE(anulada,0)=0 AND COALESCE(estado_entrega,'ENTREGADO')='ENTREGADO'"
+        ):
+            cid_h = int(rh["cliente_id"])
+            cons_cli[cid_h][str(rh["producto"] or "")].append(int(rh["cantidad"] or 0))
+            fh = str(rh["fecha"] or "")
+            if fh > ult_cli.get(cid_h, ""):
+                ult_cli[cid_h] = fh
+    except sqlite3.OperationalError:
+        pass
+    try:
+        for rv in conn.execute(
+            "SELECT v.cliente_id, vi.producto, vi.cantidad, v.fecha FROM venta_items vi "
+            "JOIN ventas v ON v.id=vi.venta_id WHERE v.cliente_id IS NOT NULL"
+        ):
+            cid_v = int(rv["cliente_id"])
+            cons_cli[cid_v][str(rv["producto"] or "")].append(int(rv["cantidad"] or 0))
+            fv = str(rv["fecha"] or "")
+            if fv > ult_cli.get(cid_v, ""):
+                ult_cli[cid_v] = fv
+    except sqlite3.OperationalError:
+        pass
+    try:
+        rad_all = prediction_engine.calcular_radar(conn)
+        rad_sem: Dict[int, str] = {}
+        prio_sem = {"ROJO": 3, "AMBAR": 2, "VERDE": 1}
+        for rc in rad_all.get("clientes", []):
+            cid_r = rc.get("cliente_id")
+            if not cid_r:
+                continue
+            sem_r = str(rc.get("semaforo") or "").upper()
+            if prio_sem.get(sem_r, 0) > prio_sem.get(rad_sem.get(int(cid_r), ""), 0):
+                rad_sem[int(cid_r)] = sem_r
+    except Exception:
+        rad_sem = {}
+    hoy_dt = date.today()
+    for c in data:
+        cid_c = int(c["id"])
+        pmap = cons_cli.get(cid_c)
+        if pmap:
+            top_parts = []
+            for pcod, qlist in sorted(pmap.items(), key=lambda kv: sum(kv[1]), reverse=True)[:2]:
+                pnom = prod_nom_map.get(pcod, pcod).replace("Hielo bolsa ", "Hielo ").replace("Botella ", "")
+                prom = sum(qlist) / len(qlist)
+                top_parts.append(f"{pnom} ({prom:.1f}/ped.)")
+            c["consumo_resumen"] = " · ".join(top_parts)
+        sem = rad_sem.get(cid_c, "")
+        if not sem and cid_c in ult_cli:
+            try:
+                dias_ult = (hoy_dt - parse_date(ult_cli[cid_c])).days
+                freq_m = float(c.get("frecuencia_estimada_dias") or 0) or 15.0
+                sem = "ROJO" if dias_ult >= freq_m else ("AMBAR" if dias_ult >= freq_m * 0.75 else "VERDE")
+            except Exception:
+                sem = ""
+        c["semaforo_peor"] = sem
     return data
 
 
@@ -2732,6 +2795,110 @@ def ficha_cliente(conn, cliente_id: int) -> Dict[str, Any]:
     radar = prediction_engine.calcular_radar(conn)
     radar_items = [x for x in radar["clientes"] if x.get("cliente_id") == cliente_id]
     pred = radar_items[0] if radar_items else None
+
+    # Control interno de consumo por producto (por pedido y por mes) + semáforo de reposición
+    hoy_dt = date.today()
+    prods_info = productos_map(conn, solo_activos=False)
+    rad_by_prod = {str(ri.get("producto") or ""): ri for ri in radar_items}
+    freq_manual = float(c.get("frecuencia_estimada_dias") or 0) or None
+    agg_prod: Dict[str, Dict[str, Any]] = {}
+    agg_mes: Dict[str, Dict[str, Any]] = {}
+
+    def _add_consumo(cod: str, fecha_s: str, qty: int, monto_s: float) -> None:
+        if not cod or qty <= 0:
+            return
+        fs = str(fecha_s or "")[:10]
+        if len(fs) != 10:
+            return
+        ent = agg_prod.setdefault(cod, {
+            "codigo": cod,
+            "nombre": prods_info.get(cod, {}).get("nombre", cod),
+            "pedidos": 0,
+            "unidades_total": 0,
+            "total_soles": 0.0,
+            "fechas": [],
+        })
+        ent["pedidos"] += 1
+        ent["unidades_total"] += int(qty)
+        ent["total_soles"] = r2(ent["total_soles"] + float(monto_s or 0.0))
+        ent["fechas"].append(fs)
+        ym = fs[:7]
+        ment = agg_mes.setdefault(ym, {"periodo": ym, "pedidos": 0, "unidades": 0, "total_soles": 0.0, "prods": defaultdict(int)})
+        ment["pedidos"] += 1
+        ment["unidades"] += int(qty)
+        ment["total_soles"] = r2(ment["total_soles"] + float(monto_s or 0.0))
+        ment["prods"][cod] += int(qty)
+
+    for vh in ventas_hielo:
+        if not vh.get("anulada") and (vh.get("estado_entrega") or "ENTREGADO").upper() == "ENTREGADO":
+            _add_consumo(str(vh.get("producto") or ""), str(vh.get("fecha") or ""), int(vh.get("cantidad") or 0), float(vh.get("total") or 0.0))
+    for vt in ventas_cli:
+        for it in vt.get("items", []):
+            if float(it.get("subtotal") or 0.0) <= 0 and float(it.get("bono_unidades") or 0.0) > 0:
+                continue
+            _add_consumo(str(it.get("producto") or ""), str(vt.get("fecha") or ""), int(it.get("cantidad") or 0), float(it.get("subtotal") or 0.0))
+
+    consumo_por_producto: List[Dict[str, Any]] = []
+    for cod, d in sorted(agg_prod.items(), key=lambda kv: kv[1]["total_soles"], reverse=True):
+        fechas_unq = sorted(set(d["fechas"]))
+        f_prim = parse_date(fechas_unq[0])
+        f_ult = parse_date(fechas_unq[-1])
+        dias_sin = max(0, (hoy_dt - f_ult).days)
+        meses_act = max(1, (hoy_dt.year - f_prim.year) * 12 + (hoy_dt.month - f_prim.month) + 1)
+        freq_real = None
+        if len(fechas_unq) >= 2:
+            gaps = [(parse_date(fechas_unq[i]) - parse_date(fechas_unq[i - 1])).days for i in range(1, len(fechas_unq))]
+            gaps_pos = [g for g in gaps if g > 0]
+            if gaps_pos:
+                freq_real = round(sum(gaps_pos) / len(gaps_pos), 1)
+        freq_obj = freq_manual or freq_real or 15.0
+        ri = rad_by_prod.get(cod)
+        if ri and ri.get("semaforo"):
+            sem = str(ri["semaforo"]).upper()
+            dias_rest = ri.get("dias_restantes")
+            wa_url_p = ri.get("whatsapp_url") or ""
+        else:
+            if dias_sin >= freq_obj:
+                sem = "ROJO"
+            elif dias_sin >= freq_obj * 0.75:
+                sem = "AMBAR"
+            else:
+                sem = "VERDE"
+            dias_rest = int(round(freq_obj - dias_sin))
+            wa_url_p = ""
+        consumo_por_producto.append({
+            "codigo": cod,
+            "nombre": d["nombre"],
+            "pedidos": d["pedidos"],
+            "unidades_total": d["unidades_total"],
+            "prom_por_pedido": round(d["unidades_total"] / max(1, d["pedidos"]), 1),
+            "meses_activos": meses_act,
+            "prom_mensual": round(d["unidades_total"] / meses_act, 1),
+            "total_soles": d["total_soles"],
+            "ultima_fecha": fechas_unq[-1],
+            "dias_sin_comprar": dias_sin,
+            "frecuencia_real_dias": freq_real,
+            "frecuencia_objetivo_dias": round(freq_obj, 1),
+            "dias_restantes": dias_rest,
+            "semaforo": sem,
+            "whatsapp_url": wa_url_p,
+        })
+
+    consumo_mensual: List[Dict[str, Any]] = []
+    for ym in sorted(agg_mes.keys(), reverse=True)[:6]:
+        mm = agg_mes[ym]
+        det_p = ", ".join(
+            f"{qty}× {prods_info.get(pcod, {}).get('nombre', pcod)}"
+            for pcod, qty in sorted(mm["prods"].items(), key=lambda kv: kv[1], reverse=True)
+        )
+        consumo_mensual.append({
+            "periodo": ym,
+            "pedidos": mm["pedidos"],
+            "unidades": mm["unidades"],
+            "total_soles": mm["total_soles"],
+            "detalle_productos": det_p,
+        })
+
     return {
         "cliente": c, "sedes": sedes, "ventas": ventas_cli, "ventas_hielo": ventas_hielo,
         "total_hielo": total_hielo, "bolsas_hielo": bolsas_hielo,
@@ -2739,6 +2906,8 @@ def ficha_cliente(conn, cliente_id: int) -> Dict[str, Any]:
         "programados_hielo_bolsas": sum(int(x.get("cantidad") or 0) for x in prog_hielo),
         "envases": envases, "cxc": cxc, "total_comprado": total_comprado,
         "fidelizacion": fidelizacion, "radar": pred, "radar_items": radar_items,
+        "consumo_por_producto": consumo_por_producto,
+        "consumo_mensual": consumo_mensual,
     }
 
 
@@ -3060,7 +3229,9 @@ def anios_disponibles(conn) -> List[int]:
         "SELECT DISTINCT substr(fecha,1,4) y FROM ("
         "SELECT fecha FROM ventas UNION ALL SELECT fecha FROM compras "
         "UNION ALL SELECT fecha FROM capital UNION ALL SELECT fecha FROM lotes "
-        "UNION ALL SELECT fecha_adquisicion AS fecha FROM activos)"
+        "UNION ALL SELECT fecha_adquisicion AS fecha FROM activos "
+        "UNION ALL SELECT fecha FROM hielo_ventas "
+        "UNION ALL SELECT fecha FROM hielo_gastos)"
     ):
         if row[0] and str(row[0]).isdigit():
             years.add(int(row[0]))
@@ -3073,7 +3244,9 @@ def anio_predeterminado(conn) -> int:
         "SELECT COUNT(*) FROM ("
         "SELECT fecha FROM ventas UNION ALL SELECT fecha FROM compras "
         "UNION ALL SELECT fecha FROM capital UNION ALL SELECT fecha FROM lotes "
-        "UNION ALL SELECT fecha_adquisicion AS fecha FROM activos"
+        "UNION ALL SELECT fecha_adquisicion AS fecha FROM activos "
+        "UNION ALL SELECT fecha FROM hielo_ventas "
+        "UNION ALL SELECT fecha FROM hielo_gastos"
         ") WHERE substr(fecha,1,4)=?",
         (str(hoy_y),),
     ).fetchone()[0]
@@ -7645,6 +7818,7 @@ def egresos_unificados_listado(
             "fecha": g.get("fecha") or "",
             "fase": g.get("fase") or "PREOPERATIVO",
             "categoria": g.get("categoria") or "Otros",
+            "grupo_gerencial": clasificar_grupo_egreso(g.get("categoria") or "", "", g.get("item_id")),
             "descripcion": g.get("descripcion") or "",
             "proveedor": g.get("proveedor") or "",
             "medio_pago": g.get("medio_pago") or "EFECTIVO",
@@ -7674,6 +7848,7 @@ def egresos_unificados_listado(
             "fecha": c.get("fecha") or "",
             "fase": (c.get("periodo_contable") or "OPERATIVO").upper(),
             "categoria": c.get("categoria") or "",
+            "grupo_gerencial": clasificar_grupo_egreso(c.get("categoria") or "", c.get("grupo") or "", c.get("item_id")),
             "descripcion": c.get("descripcion") or c.get("categoria") or "",
             "proveedor": c.get("prov_nombre") or "",
             "medio_pago": c.get("medio_pago") or "",
@@ -7687,8 +7862,35 @@ def egresos_unificados_listado(
             "credito_fiscal": r2(float(c.get("credito_fiscal") or 0.0)),
             "tratamiento_renta": c.get("tratamiento_renta") or "",
         })
+    for u in unif:
+        meta_g = GRUPOS_EGRESO_MAP.get(u["grupo_gerencial"], {"nombre": "Otros", "icono": "📌"})
+        u["grupo_nombre"] = meta_g["nombre"]
+        u["grupo_icono"] = meta_g["icono"]
     unif.sort(key=lambda x: (x["fecha"], x["id"]), reverse=True)
     return unif
+
+
+def resumen_egresos_por_grupo(egresos: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Resume los egresos unificados en los 5 grupos gerenciales estándar con cantidad, total y %."""
+    agg: Dict[str, Dict[str, Any]] = {
+        cod: {"codigo": cod, "nombre": nom, "icono": ic, "cantidad": 0, "total": 0.0, "pct": 0.0}
+        for cod, nom, ic in GRUPOS_EGRESO
+    }
+    gran_total = 0.0
+    for e in egresos:
+        g = e.get("grupo_gerencial") or clasificar_grupo_egreso(e.get("categoria") or "", "", e.get("item_id"))
+        if g not in agg:
+            g = "OTROS"
+        m = float(e.get("monto") or 0.0)
+        agg[g]["cantidad"] += 1
+        agg[g]["total"] = r2(agg[g]["total"] + m)
+        gran_total = r2(gran_total + m)
+    out: List[Dict[str, Any]] = []
+    for cod, _, _ in GRUPOS_EGRESO:
+        row = agg[cod]
+        row["pct"] = round((row["total"] / gran_total) * 100.0, 1) if gran_total > 0 else 0.0
+        out.append(row)
+    return out
 
 
 def eliminar_gasto_hielo(conn, gasto_id: int) -> None:
@@ -8160,9 +8362,30 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
     utilidad_devengada = r2(ventas_total - gastos_total)
     margen_caja_pct = round((flujo_neto / cobrado_total) * 100.0, 1) if cobrado_total > 0 else 0.0
 
-    # Saldo acumulado histórico de la caja de hielo (independiente, excluye anuladas)
-    acum_cob = float(conn.execute("SELECT COALESCE(SUM(pagado), 0) FROM hielo_ventas WHERE COALESCE(anulada,0)=0").fetchone()[0] or 0)
-    acum_gas = float(conn.execute("SELECT COALESCE(SUM(monto), 0) FROM hielo_gastos").fetchone()[0] or 0)
+    # Flujo del año de referencia (reinicia cada año) y saldo acumulado histórico (respetando fase)
+    anio_ref = int(periodo[:4]) if (not es_todos and len(periodo) >= 4 and periodo[:4].isdigit()) else date.today().year
+    wh_fase_v = " AND COALESCE(periodo_contable,'PREOPERATIVO')=?" if fase_norm in ("PREOPERATIVO", "OPERATIVO") else ""
+    pr_fase_v = (fase_norm,) if fase_norm in ("PREOPERATIVO", "OPERATIVO") else ()
+    wh_fase_g = " WHERE COALESCE(periodo_contable,'PREOPERATIVO')=?" if fase_norm in ("PREOPERATIVO", "OPERATIVO") else ""
+
+    anual_cob = float(conn.execute(
+        f"SELECT COALESCE(SUM(pagado), 0) FROM hielo_ventas WHERE COALESCE(anulada,0)=0 AND substr(fecha,1,4)=?{wh_fase_v}",
+        (str(anio_ref), *pr_fase_v),
+    ).fetchone()[0] or 0)
+    anual_gas = float(conn.execute(
+        f"SELECT COALESCE(SUM(monto), 0) FROM hielo_gastos WHERE substr(fecha,1,4)=?{wh_fase_v}",
+        (str(anio_ref), *pr_fase_v),
+    ).fetchone()[0] or 0)
+    flujo_neto_anual = r2(anual_cob - anual_gas)
+
+    acum_cob = float(conn.execute(
+        f"SELECT COALESCE(SUM(pagado), 0) FROM hielo_ventas WHERE COALESCE(anulada,0)=0{wh_fase_v}",
+        pr_fase_v,
+    ).fetchone()[0] or 0)
+    acum_gas = float(conn.execute(
+        f"SELECT COALESCE(SUM(monto), 0) FROM hielo_gastos{wh_fase_g}",
+        pr_fase_v,
+    ).fetchone()[0] or 0)
     saldo_acumulado_caja = r2(acum_cob - acum_gas)
 
     # Productos habilitados en Gestión Paralela (siempre incluye ICE15KG e ICE3KG)
@@ -8478,6 +8701,8 @@ def resumen_hielo(conn, periodo: str, fase: str = "TODOS") -> Dict[str, Any]:
         "flujo_neto": flujo_neto,
         "utilidad_devengada": utilidad_devengada,
         "margen_caja_pct": margen_caja_pct,
+        "anio_ref": anio_ref,
+        "flujo_neto_anual": flujo_neto_anual,
         "saldo_acumulado_caja": saldo_acumulado_caja,
         "hoy_kpi": hoy_kpi,
         "por_producto": por_producto,
